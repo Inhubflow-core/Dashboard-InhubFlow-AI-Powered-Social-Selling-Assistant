@@ -4,109 +4,240 @@ import Checkbox from "@/components/form/input/Checkbox";
 import Input from "@/components/form/input/InputField";
 import Label from "@/components/form/Label";
 import Button from "@/components/ui/button/Button";
-import { Link } from "@/i18n/navigation";
-import { ChevronLeftIcon, EyeCloseIcon, EyeIcon } from "@/icons";
-import { useState } from "react";
+import { useAuth } from "@/context/AuthContext";
+import { Link, useRouter } from "@/i18n/navigation";
+import { EyeCloseIcon, EyeIcon } from "@/icons";
+import type { SaaSUser } from "@/lib/saas/types";
 import { useTranslations } from "next-intl";
+import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import React, { useState } from "react";
+
+function getSafeRedirectTarget(rawNext: string | null): string {
+  if (!rawNext) return "/";
+  if (!rawNext.startsWith("/") || rawNext.startsWith("//")) return "/";
+  if (rawNext.startsWith("/signin") || rawNext.startsWith("/signup")) return "/";
+  return rawNext;
+}
 
 export default function SignInForm() {
-  const [showPassword, setShowPassword] = useState(false);
-  const [isChecked, setIsChecked] = useState(false);
   const t = useTranslations("auth");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { syncAuthenticatedUser } = useAuth();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [keepMeLoggedIn, setKeepMeLoggedIn] = useState(true);
+  const [needsActivation, setNeedsActivation] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const mapErrorCodeToMessage = (errorCode?: string): string => {
+    switch (errorCode) {
+      case "MISSING_FIELDS":
+        return t("errors.missingFields");
+      case "INVALID_CREDENTIALS":
+        return t("errors.invalidCredentials");
+      case "PASSWORD_TOO_SHORT":
+        return t("errors.passwordTooShort");
+      case "ACCOUNT_NOT_FOUND":
+        return t("errors.accountNotFound");
+      case "ALREADY_ACTIVATED":
+        return t("errors.invalidCredentials");
+      default:
+        return t("errors.generic");
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      setErrorMessage(t("errors.missingFields"));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password,
+          keepLoggedIn: keepMeLoggedIn,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        user?: SaaSUser;
+        errorCode?: string;
+      };
+
+      if (!res.ok) {
+        if (data.errorCode === "PASSWORD_NOT_SET") {
+          if (password.length >= 8) {
+            setNeedsActivation(true);
+            setConfirmPassword("");
+          } else {
+            setNeedsActivation(true);
+            setErrorMessage(t("errors.passwordTooShort"));
+          }
+          return;
+        }
+        setErrorMessage(mapErrorCodeToMessage(data.errorCode));
+        return;
+      }
+
+      if (data.user) {
+        syncAuthenticatedUser(data.user);
+      }
+      const nextTarget = getSafeRedirectTarget(searchParams.get("next"));
+      router.replace(nextTarget);
+      router.refresh();
+    } catch {
+      setErrorMessage(t("errors.generic"));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleActivateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password || !confirmPassword) {
+      setErrorMessage(t("errors.missingFields"));
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMessage(t("errors.passwordTooShort"));
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMessage(t("errors.passwordsMismatch"));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password,
+          keepLoggedIn: keepMeLoggedIn,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        user?: SaaSUser;
+        errorCode?: string;
+      };
+
+      if (!res.ok) {
+        setErrorMessage(mapErrorCodeToMessage(data.errorCode));
+        return;
+      }
+
+      if (data.user) {
+        syncAuthenticatedUser(data.user);
+      }
+      const nextTarget = getSafeRedirectTarget(searchParams.get("next"));
+      router.replace(nextTarget);
+      router.refresh();
+    } catch {
+      setErrorMessage(t("errors.generic"));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
-    <div className="flex w-full flex-1 flex-col lg:w-1/2">
-      <div className="mx-auto mb-5 w-full max-w-md sm:pt-10">
-        <Link
-          href="/"
-          className="inline-flex items-center text-sm text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"
-        >
-          <ChevronLeftIcon className="rtl:rotate-180" />
-          {t("backToDashboard")}
-        </Link>
-      </div>
+    <div className="flex w-full flex-1 flex-col lg:w-1/2 py-8 px-2 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
+        <div className="mb-8 flex justify-start lg:hidden">
+          <Image
+            width={170}
+            height={38}
+            src="/images/logo/inhubflow-logo-dark.png"
+            alt="InhubFlow"
+            className="h-9 w-auto object-contain dark:hidden"
+            priority
+          />
+          <Image
+            width={170}
+            height={38}
+            src="/images/logo/inhubflow-logo-light.png"
+            alt="InhubFlow"
+            className="hidden h-9 w-auto object-contain dark:block"
+            priority
+          />
+        </div>
+
         <div>
-          <div className="mb-5 sm:mb-8">
+          <div className="mb-6 sm:mb-8">
             <h1 className="mb-2 text-title-sm font-semibold text-gray-800 sm:text-title-md dark:text-white/90">
-              {t("signInTitle")}
+              {needsActivation ? t("activateTitle") : t("signInTitle")}
             </h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              {t("signInSubtitle")}
+              {needsActivation ? t("activateSubtitle") : t("signInSubtitle")}
             </p>
           </div>
-          <div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5">
-              <button className="inline-flex items-center justify-center gap-3 rounded-lg bg-gray-100 px-7 py-3 text-sm font-normal text-gray-700 transition-colors hover:bg-gray-200 hover:text-gray-800 dark:bg-white/5 dark:text-white/90 dark:hover:bg-white/10">
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M18.7511 10.1944C18.7511 9.47495 18.6915 8.94995 18.5626 8.40552H10.1797V11.6527H15.1003C15.0011 12.4597 14.4654 13.675 13.2749 14.4916L13.2582 14.6003L15.9087 16.6126L16.0924 16.6305C17.7788 15.1041 18.7511 12.8583 18.7511 10.1944Z"
-                    fill="#4285F4"
-                  />
-                  <path
-                    d="M10.1788 18.75C12.5895 18.75 14.6133 17.9722 16.0915 16.6305L13.274 14.4916C12.5201 15.0068 11.5081 15.3666 10.1788 15.3666C7.81773 15.3666 5.81379 13.8402 5.09944 11.7305L4.99473 11.7392L2.23868 13.8295L2.20264 13.9277C3.67087 16.786 6.68674 18.75 10.1788 18.75Z"
-                    fill="#34A853"
-                  />
-                  <path
-                    d="M5.10014 11.7305C4.91165 11.186 4.80257 10.6027 4.80257 9.99992C4.80257 9.3971 4.91165 8.81379 5.09022 8.26935L5.08523 8.1534L2.29464 6.02954L2.20333 6.0721C1.5982 7.25823 1.25098 8.5902 1.25098 9.99992C1.25098 11.4096 1.5982 12.7415 2.20333 13.9277L5.10014 11.7305Z"
-                    fill="#FBBC05"
-                  />
-                  <path
-                    d="M10.1789 4.63331C11.8554 4.63331 12.9864 5.34303 13.6312 5.93612L16.1511 3.525C14.6035 2.11528 12.5895 1.25 10.1789 1.25C6.68676 1.25 3.67088 3.21387 2.20264 6.07218L5.08953 8.26943C5.81381 6.15972 7.81776 4.63331 10.1789 4.63331Z"
-                    fill="#EB4335"
-                  />
-                </svg>
-                {t("signInWithGoogle")}
-              </button>
-              <button className="inline-flex items-center justify-center gap-3 rounded-lg bg-gray-100 px-7 py-3 text-sm font-normal text-gray-700 transition-colors hover:bg-gray-200 hover:text-gray-800 dark:bg-white/5 dark:text-white/90 dark:hover:bg-white/10">
-                <svg
-                  width="21"
-                  className="fill-current"
-                  height="20"
-                  viewBox="0 0 21 20"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path d="M15.6705 1.875H18.4272L12.4047 8.75833L19.4897 18.125H13.9422L9.59717 12.4442L4.62554 18.125H1.86721L8.30887 10.7625L1.51221 1.875H7.20054L11.128 7.0675L15.6705 1.875ZM14.703 16.475H16.2305L6.37054 3.43833H4.73137L14.703 16.475Z" />
-                </svg>
-                {t("signInWithX")}
-              </button>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mb-5 rounded-lg border border-error-300 bg-error-50 px-4 py-3 text-sm text-error-700 dark:border-error-800 dark:bg-error-950/40 dark:text-error-300"
+            >
+              {errorMessage}
             </div>
-            <div className="relative py-3 sm:py-5">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-gray-300 dark:border-gray-800"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="bg-white p-2 text-gray-400 sm:px-5 sm:py-2 dark:bg-gray-900">
-                  {t("or")}
-                </span>
-              </div>
-            </div>
-            <form>
+          )}
+
+          {!needsActivation ? (
+            <form onSubmit={handleLoginSubmit} noValidate>
               <div className="space-y-6">
                 <div>
-                  <Label>
-                    {t("email")} <span className="text-error-500">*</span>{" "}
+                  <Label htmlFor="signin-email">
+                    {t("email")} <span className="text-error-500">*</span>
                   </Label>
-                  <Input placeholder="info@gmail.com" />
+                  <Input
+                    id="signin-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="nombre@empresa.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={isSubmitting}
+                  />
                 </div>
                 <div>
-                  <Label>
-                    {t("password")} <span className="text-error-500">*</span>{" "}
+                  <Label htmlFor="signin-password">
+                    {t("password")} <span className="text-error-500">*</span>
                   </Label>
                   <div className="relative">
                     <Input
+                      id="signin-password"
+                      name="password"
                       type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
                       placeholder={t("passwordPlaceholder")}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      disabled={isSubmitting}
                     />
-                    <span
+                    <button
+                      type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label="Toggle password visibility"
                       className="inset-e-4 absolute top-1/2 z-30 -translate-y-1/2 cursor-pointer"
                     >
                       {showPassword ? (
@@ -114,12 +245,15 @@ export default function SignInForm() {
                       ) : (
                         <EyeCloseIcon className="fill-gray-500 dark:fill-gray-400" />
                       )}
-                    </span>
+                    </button>
                   </div>
                 </div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <Checkbox checked={isChecked} onChange={setIsChecked} />
+                    <Checkbox
+                      checked={keepMeLoggedIn}
+                      onChange={setKeepMeLoggedIn}
+                    />
                     <span className="block text-theme-sm font-normal text-gray-700 dark:text-gray-400">
                       {t("keepMeLoggedIn")}
                     </span>
@@ -132,24 +266,110 @@ export default function SignInForm() {
                   </Link>
                 </div>
                 <div>
-                  <Button className="w-full" size="sm">
-                    {t("signInButton")}
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    size="sm"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? t("signingIn") : t("signInButton")}
                   </Button>
                 </div>
               </div>
             </form>
+          ) : (
+            <form onSubmit={handleActivateSubmit} noValidate>
+              <div className="space-y-5">
+                <div>
+                  <Label htmlFor="activate-email">
+                    {t("email")} <span className="text-error-500">*</span>
+                  </Label>
+                  <Input
+                    id="activate-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={isSubmitting}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="activate-password">
+                    {t("password")} <span className="text-error-500">*</span>
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="activate-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      placeholder={t("passwordPlaceholder")}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      hint={t("passwordHint")}
+                      disabled={isSubmitting}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label="Toggle password visibility"
+                      className="inset-e-4 absolute top-3.5 z-30 cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeIcon className="fill-gray-500 dark:fill-gray-400" />
+                      ) : (
+                        <EyeCloseIcon className="fill-gray-500 dark:fill-gray-400" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="activate-confirm">
+                    {t("confirmPassword")} <span className="text-error-500">*</span>
+                  </Label>
+                  <Input
+                    id="activate-confirm"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder={t("confirmPasswordPlaceholder")}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    disabled={isSubmitting}
+                  />
+                </div>
+                <div className="space-y-3">
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    size="sm"
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? t("activating") : t("activateButton")}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNeedsActivation(false);
+                      setConfirmPassword("");
+                      setErrorMessage(null);
+                    }}
+                    className="w-full text-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                  >
+                    {t("backToSignIn")}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
 
-            <div className="mt-5">
-              <p className="text-center text-sm font-normal text-gray-700 sm:text-start dark:text-gray-400">
-                {t("noAccount")}{" "}
-                <Link
-                  href="/signup"
-                  className="text-brand-500 hover:text-brand-600 dark:text-brand-400"
-                >
-                  {t("signUpButton")}
-                </Link>
-              </p>
-            </div>
+          <div className="mt-6">
+            <p className="text-center text-sm font-normal text-gray-700 sm:text-start dark:text-gray-400">
+              {t("noAccount")}{" "}
+              <Link
+                href="/signup"
+                className="text-brand-500 hover:text-brand-600 dark:text-brand-400"
+              >
+                {t("signUpButton")}
+              </Link>
+            </p>
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useMemo } from "react";
+import React, { createContext, useContext, useEffect, useState, useMemo, useCallback } from "react";
 import type { SaaSUser, UserCapacity, PlanTier, SwitchableAccountItem } from "@/lib/saas/types";
 import {
   getCurrentUser,
@@ -9,6 +9,8 @@ import {
   setSessionUserId,
   getUserCapacity,
   getStoredUsers,
+  upsertStoredUser,
+  clearAuthStorage,
   updateSubscriber,
   subscribeToSaaSStore,
   canAddAccountForUser,
@@ -30,6 +32,8 @@ interface AuthContextType {
   switchUser: (userId: string) => void;
   resetToSessionUser: () => void;
   switchSessionUser: (userId: string) => void;
+  syncAuthenticatedUser: (user: SaaSUser) => void;
+  logout: () => Promise<void>;
   updateUserPlan: (planTier: PlanTier, customSlots?: number) => void;
   refreshUserData: () => void;
 }
@@ -42,20 +46,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [allUsers, setAllUsers] = useState<SaaSUser[]>(() => getStoredUsers());
   const [capacity, setCapacity] = useState<UserCapacity>(() => getUserCapacity());
 
-  const syncState = () => {
+  const syncState = useCallback(() => {
     const sUser = getSessionUser();
     const cUser = getCurrentUser();
     setSessionUser(sUser);
     setUser(cUser);
     setAllUsers(getStoredUsers());
     setCapacity(getUserCapacity(cUser.id));
-  };
+  }, []);
+
+  const syncAuthenticatedUser = useCallback(
+    (user: SaaSUser) => {
+      upsertStoredUser(user);
+      setSessionUserId(user.id);
+      setCurrentUserId(user.id);
+      const targetAcc = getActiveAccountForUser(user);
+      if (targetAcc) {
+        setActiveAccountId(targetAcc.id);
+      }
+      syncState();
+    },
+    [syncState]
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // ignore network error and still clear local state
+    }
+    clearAuthStorage();
+    syncState();
+  }, [syncState]);
 
   useEffect(() => {
     syncState();
     const unsubscribe = subscribeToSaaSStore(syncState);
-    return () => unsubscribe();
-  }, []);
+
+    let cancelled = false;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { authenticated?: boolean; user?: SaaSUser | null };
+      })
+      .then((data) => {
+        if (cancelled || !data?.authenticated || !data.user) return;
+        const remoteUser = data.user;
+        upsertStoredUser(remoteUser);
+        const prevSessionId = getSessionUser().id;
+        setSessionUserId(remoteUser.id);
+        if (remoteUser.role !== "super_admin" || prevSessionId !== remoteUser.id) {
+          setCurrentUserId(remoteUser.id);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [syncState]);
 
   const isImpersonating = useMemo(() => {
     return currentUser.id !== sessionUser.id;
@@ -132,6 +182,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         switchUser,
         resetToSessionUser,
         switchSessionUser,
+        syncAuthenticatedUser,
+        logout,
         updateUserPlan,
         refreshUserData: syncState,
       }}
@@ -148,4 +200,3 @@ export const useAuth = (): AuthContextType => {
   }
   return context;
 };
-

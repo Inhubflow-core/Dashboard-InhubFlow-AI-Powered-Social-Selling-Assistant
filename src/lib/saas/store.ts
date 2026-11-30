@@ -197,6 +197,36 @@ export function saveStoredUsers(users: SaaSUser[]): void {
   }
 }
 
+export function upsertStoredUser(user: SaaSUser): void {
+  if (typeof window === "undefined") return;
+  try {
+    const users = getStoredUsers();
+    const index = users.findIndex(
+      (u) => u.id === user.id || u.email.toLowerCase() === user.email.toLowerCase()
+    );
+    const nextUsers =
+      index >= 0
+        ? users.map((u, i) => (i === index ? { ...u, ...user } : u))
+        : [...users, user];
+    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(nextUsers));
+    notifyListeners();
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAuthStorage(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(SESSION_USER_ID_KEY);
+    localStorage.removeItem(CURRENT_USER_ID_KEY);
+    localStorage.removeItem("inhubflow_master_user_id");
+    notifyListeners();
+  } catch {
+    // ignore
+  }
+}
+
 export function getSessionUserId(): string {
   if (typeof window === "undefined") return initialSaaSUsers[0].id;
   try {

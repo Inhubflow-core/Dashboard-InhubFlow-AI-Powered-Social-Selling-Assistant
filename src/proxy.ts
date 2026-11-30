@@ -1,10 +1,57 @@
 import createMiddleware from "next-intl/middleware";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { routing } from "./i18n/routing";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "./lib/auth/token";
 
 const handleI18nRouting = createMiddleware(routing);
 
-export function proxy(request: NextRequest) {
+const PUBLIC_PATHS = new Set([
+  "/signin",
+  "/signup",
+  "/reset-password",
+  "/auth/linkedin-callback",
+  "/error-404",
+]);
+
+function stripLocalePrefix(pathname: string): string {
+  for (const locale of routing.locales) {
+    if (pathname === `/${locale}`) return "/";
+    if (pathname.startsWith(`/${locale}/`)) {
+      return pathname.slice(locale.length + 1);
+    }
+  }
+  return pathname;
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  const cleanPath = stripLocalePrefix(pathname);
+  const isPublicPath = PUBLIC_PATHS.has(cleanPath);
+
+  const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(rawToken);
+
+  if (!session && !isPublicPath) {
+    const signInUrl = request.nextUrl.clone();
+    signInUrl.pathname = "/signin";
+    signInUrl.search = "";
+    if (cleanPath !== "/") {
+      signInUrl.searchParams.set("next", `${cleanPath}${search}`);
+    }
+    const res = NextResponse.redirect(signInUrl);
+    if (rawToken) {
+      res.cookies.set(SESSION_COOKIE_NAME, "", { path: "/", maxAge: 0 });
+    }
+    return res;
+  }
+
+  if (session && (cleanPath === "/signin" || cleanPath === "/signup")) {
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = "/";
+    homeUrl.search = "";
+    return NextResponse.redirect(homeUrl);
+  }
+
   return handleI18nRouting(request);
 }
 

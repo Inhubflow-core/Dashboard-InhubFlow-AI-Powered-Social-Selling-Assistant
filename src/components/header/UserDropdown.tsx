@@ -1,6 +1,6 @@
 "use client";
 
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { ChevronDownIcon } from "@/icons";
 import Image from "next/image";
 import { useEffect, useState } from "react";
@@ -31,13 +31,22 @@ export default function UserDropdown() {
     setMounted(true);
   }, []);
 
+  const router = useRouter();
   const {
     currentUser,
     sessionUser,
     capacity,
     switchableUsers,
     switchUser,
+    logout,
   } = useAuth();
+
+  const handleSignOut = async () => {
+    closeDropdown();
+    await logout();
+    router.replace("/signin");
+    router.refresh();
+  };
 
   useEffect(() => {
     const updateAccount = () => {
@@ -356,16 +365,16 @@ export default function UserDropdown() {
           </div>
         </div>
 
-        <Link
-          href="/signin"
-          onClick={closeDropdown}
-          className="group menu-item menu-item-inactive mt-2 justify-center border border-gray-300 dark:border-gray-800"
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="group menu-item menu-item-inactive mt-2 w-full justify-center border border-gray-300 dark:border-gray-800"
         >
           <span className="menu-item-icon-inactive">
             <LogOut className="size-4.5" />
           </span>
           <span className="menu-item-text">{t("signOut")}</span>
-        </Link>
+        </button>
       </Dropdown>
     </div>
   );

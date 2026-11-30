@@ -1,0 +1,225 @@
+"use client";
+
+import Input from "@/components/form/input/InputField";
+import Label from "@/components/form/Label";
+import Button from "@/components/ui/button/Button";
+import { useAuth } from "@/context/AuthContext";
+import { Link, useRouter } from "@/i18n/navigation";
+import { EyeCloseIcon, EyeIcon } from "@/icons";
+import type { SaaSUser } from "@/lib/saas/types";
+import { useTranslations } from "next-intl";
+import Image from "next/image";
+import React, { useState } from "react";
+
+export default function ResetPasswordForm() {
+  const t = useTranslations("auth");
+  const router = useRouter();
+  const { syncAuthenticatedUser } = useAuth();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setInfoMessage(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password || !confirmPassword) {
+      setErrorMessage(t("errors.missingFields"));
+      return;
+    }
+    if (password.length < 8) {
+      setErrorMessage(t("errors.passwordTooShort"));
+      return;
+    }
+    if (password !== confirmPassword) {
+      setErrorMessage(t("errors.passwordsMismatch"));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/activate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password,
+          keepLoggedIn: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        user?: SaaSUser;
+        errorCode?: string;
+      };
+
+      if (!res.ok) {
+        if (data.errorCode === "ALREADY_ACTIVATED") {
+          setInfoMessage(t("resetAlreadyActivatedNotice"));
+          return;
+        }
+        if (data.errorCode === "ACCOUNT_NOT_FOUND") {
+          setErrorMessage(t("errors.accountNotFound"));
+          return;
+        }
+        setErrorMessage(t("errors.generic"));
+        return;
+      }
+
+      if (data.user) {
+        syncAuthenticatedUser(data.user);
+      }
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setErrorMessage(t("errors.generic"));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="flex w-full flex-1 flex-col lg:w-1/2 py-8 px-2 sm:px-6">
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
+        <div className="mb-8 flex justify-start lg:hidden">
+          <Image
+            width={170}
+            height={38}
+            src="/images/logo/inhubflow-logo-dark.png"
+            alt="InhubFlow"
+            className="h-9 w-auto object-contain dark:hidden"
+            priority
+          />
+          <Image
+            width={170}
+            height={38}
+            src="/images/logo/inhubflow-logo-light.png"
+            alt="InhubFlow"
+            className="hidden h-9 w-auto object-contain dark:block"
+            priority
+          />
+        </div>
+
+        <div>
+          <div className="mb-6 sm:mb-8">
+            <h1 className="mb-2 text-title-sm font-semibold text-gray-800 sm:text-title-md dark:text-white/90">
+              {t("resetTitle")}
+            </h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {t("resetSubtitle")}
+            </p>
+          </div>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="mb-5 rounded-lg border border-error-300 bg-error-50 px-4 py-3 text-sm text-error-700 dark:border-error-800 dark:bg-error-950/40 dark:text-error-300"
+            >
+              {errorMessage}
+            </div>
+          )}
+
+          {infoMessage && (
+            <div
+              role="status"
+              className="mb-5 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-700 dark:border-brand-800 dark:bg-brand-950/40 dark:text-brand-300"
+            >
+              {infoMessage}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="space-y-5">
+              <div>
+                <Label htmlFor="reset-email">
+                  {t("email")} <span className="text-error-500">*</span>
+                </Label>
+                <Input
+                  id="reset-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="nombre@empresa.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={isSubmitting}
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="reset-password">
+                  {t("password")} <span className="text-error-500">*</span>
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="reset-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder={t("passwordPlaceholder")}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    hint={t("passwordHint")}
+                    disabled={isSubmitting}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label="Toggle password visibility"
+                    className="inset-e-4 absolute top-3.5 z-30 cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeIcon className="fill-gray-500 dark:fill-gray-400" />
+                    ) : (
+                      <EyeCloseIcon className="fill-gray-500 dark:fill-gray-400" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="reset-confirm">
+                  {t("confirmPassword")} <span className="text-error-500">*</span>
+                </Label>
+                <Input
+                  id="reset-confirm"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder={t("confirmPasswordPlaceholder")}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  disabled={isSubmitting}
+                />
+              </div>
+
+              <div>
+                <Button
+                  type="submit"
+                  className="w-full"
+                  size="sm"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? t("activating") : t("activateButton")}
+                </Button>
+              </div>
+            </div>
+          </form>
+
+          <div className="mt-6">
+            <Link
+              href="/signin"
+              className="text-sm text-brand-500 hover:text-brand-600 dark:text-brand-400"
+            >
+              {t("backToSignIn")}
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

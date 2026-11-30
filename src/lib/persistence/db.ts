@@ -428,6 +428,11 @@ function ensureSaasSubscribersSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_saas_subscribers_lemon_sub ON saas_subscribers(lemon_subscription_id);
   `);
 
+  const columns = db.prepare("PRAGMA table_info(saas_subscribers)").all() as { name: string }[];
+  if (!columns.some((col) => col.name === "password_hash")) {
+    db.exec("ALTER TABLE saas_subscribers ADD COLUMN password_hash TEXT;");
+  }
+
   const countRow = db.prepare("SELECT COUNT(*) as total FROM saas_subscribers").get() as { total: number };
   if (countRow.total === 0) {
     const insert = db.prepare(`

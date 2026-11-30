@@ -17,6 +17,7 @@ interface SubscriberRow {
   billing_period: string | null;
   avatar_url: string | null;
   assigned_account_id: string | null;
+  password_hash?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +55,76 @@ export function getSaasSubscriberByEmail(email: string): SaaSUser | null {
     .prepare("SELECT * FROM saas_subscribers WHERE LOWER(email) = LOWER(?)")
     .get(email.trim()) as SubscriberRow | undefined;
   return row ? mapRowToUser(row) : null;
+}
+
+export function getSaasSubscriberById(id: string): SaaSUser | null {
+  const db = getSocialSellingDb();
+  const row = db
+    .prepare("SELECT * FROM saas_subscribers WHERE id = ?")
+    .get(id) as SubscriberRow | undefined;
+  return row ? mapRowToUser(row) : null;
+}
+
+export function getSubscriberAuthRecordByEmail(
+  email: string
+): { user: SaaSUser; passwordHash: string | null } | null {
+  const db = getSocialSellingDb();
+  const row = db
+    .prepare("SELECT * FROM saas_subscribers WHERE LOWER(email) = LOWER(?)")
+    .get(email.trim()) as SubscriberRow | undefined;
+  if (!row) return null;
+  return {
+    user: mapRowToUser(row),
+    passwordHash: row.password_hash ?? null,
+  };
+}
+
+export function setSubscriberPasswordHash(
+  id: string,
+  passwordHash: string
+): SaaSUser | null {
+  const db = getSocialSellingDb();
+  const now = new Date().toISOString();
+  const result = db
+    .prepare("UPDATE saas_subscribers SET password_hash = ?, updated_at = ? WHERE id = ?")
+    .run(passwordHash, now, id);
+  if (result.changes === 0) return null;
+  return getSaasSubscriberById(id);
+}
+
+export function registerOrActivateSubscriber(input: {
+  email: string;
+  firstName: string;
+  lastName: string;
+  companyName?: string;
+  passwordHash: string;
+}): SaaSUser {
+  const db = getSocialSellingDb();
+  const cleanEmail = input.email.trim().toLowerCase();
+  const fullName = `${input.firstName.trim()} ${input.lastName.trim()}`.trim();
+  const existing = getSubscriberAuthRecordByEmail(cleanEmail);
+
+  if (existing) {
+    if (existing.passwordHash) {
+      throw new Error("EMAIL_ALREADY_REGISTERED");
+    }
+    const now = new Date().toISOString();
+    db.prepare(
+      "UPDATE saas_subscribers SET password_hash = ?, name = COALESCE(NULLIF(?, ''), name), updated_at = ? WHERE id = ?"
+    ).run(input.passwordHash, fullName, now, existing.user.id);
+    return getSaasSubscriberById(existing.user.id)!;
+  }
+
+  const created = createSaasSubscriber({
+    email: cleanEmail,
+    name: fullName || cleanEmail.split("@")[0],
+    companyName: (input.companyName || fullName || cleanEmail.split("@")[0]).trim(),
+    planTier: "starter",
+    slotsLimit: 1,
+    subscriptionStatus: "trial",
+  });
+
+  return setSubscriberPasswordHash(created.id, input.passwordHash)!;
 }
 
 export function createSaasSubscriber(input: {
