@@ -13,6 +13,8 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import React, { useState } from "react";
 
+const LANDING_URL = process.env.NEXT_PUBLIC_LANDING_URL || "https://inhubflow.online";
+
 function getSafeRedirectTarget(rawNext: string | null): string {
   if (!rawNext) return "/";
   if (!rawNext.startsWith("/") || rawNext.startsWith("//")) return "/";
@@ -363,12 +365,12 @@ export default function SignInForm() {
           <div className="mt-6">
             <p className="text-center text-sm font-normal text-gray-700 sm:text-start dark:text-gray-400">
               {t("noAccount")}{" "}
-              <Link
-                href="/signup"
+              <a
+                href={`${LANDING_URL}/#precios`}
                 className="text-brand-500 hover:text-brand-600 dark:text-brand-400"
               >
-                {t("signUpButton")}
-              </Link>
+                {t("viewPlans")}
+              </a>
             </p>
           </div>
         </div>

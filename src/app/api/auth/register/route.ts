@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hashPassword } from "@/lib/auth/password";
 import { attachSessionCookie } from "@/lib/auth/session";
-import { registerOrActivateSubscriber } from "@/lib/saas/subscribers-db";
+import {
+  getSubscriberAuthRecordByEmail,
+  setSubscriberPasswordHash,
+} from "@/lib/saas/subscribers-db";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -10,7 +13,6 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const firstName = String(body?.firstName || "").trim();
     const lastName = String(body?.lastName || "").trim();
-    const companyName = String(body?.companyName || "").trim();
     const email = String(body?.email || "").trim().toLowerCase();
     const password = String(body?.password || "");
     const acceptedTerms = Boolean(body?.acceptedTerms);
@@ -43,27 +45,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const passwordHash = hashPassword(password);
-    const user = registerOrActivateSubscriber({
-      email,
-      firstName,
-      lastName,
-      companyName,
-      passwordHash,
-    });
+    const existing = getSubscriberAuthRecordByEmail(email);
+    if (!existing) {
+      return NextResponse.json(
+        {
+          errorCode: "SUBSCRIPTION_REQUIRED",
+          error: "An active subscription is required before activating an account.",
+        },
+        { status: 403 }
+      );
+    }
 
-    const res = NextResponse.json(
-      {
-        success: true,
-        user,
-      },
-      { status: 201 }
-    );
-    await attachSessionCookie(res, user, true, req);
-    return res;
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg === "EMAIL_ALREADY_REGISTERED") {
+    if (existing.passwordHash) {
       return NextResponse.json(
         {
           errorCode: "EMAIL_ALREADY_REGISTERED",
@@ -72,10 +65,29 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
     }
+
+    const updated = setSubscriberPasswordHash(existing.user.id, hashPassword(password));
+    if (!updated) {
+      return NextResponse.json(
+        { errorCode: "SERVER_ERROR", error: "Could not activate account." },
+        { status: 500 }
+      );
+    }
+
+    const res = NextResponse.json(
+      {
+        success: true,
+        user: updated,
+      },
+      { status: 201 }
+    );
+    await attachSessionCookie(res, updated, true, req);
+    return res;
+  } catch (error: unknown) {
     return NextResponse.json(
       {
         errorCode: "SERVER_ERROR",
-        error: msg || "Registration failed.",
+        error: error instanceof Error ? error.message : "Activation failed.",
       },
       { status: 500 }
     );

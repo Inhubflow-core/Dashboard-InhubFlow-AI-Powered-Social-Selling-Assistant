@@ -957,6 +957,7 @@
     "forgotPassword": "Esqueceu sua senha?",
     "signInButton": "Entrar",
     "signUpButton": "Cadastrar",
+    "viewPlans": "Ver planos",
     "noAccount": "Não tem uma conta?",
     "haveAccount": "Já tem uma conta?",
     "agreeTo": "Ao criar uma conta, você concorda com os",
@@ -988,6 +989,7 @@
       "invalidCredentials": "E-mail ou senha incorretos.",
       "emailAlreadyRegistered": "Já existe uma conta registrada com este e-mail.",
       "accountNotFound": "Nenhuma conta encontrada com esse e-mail.",
+      "subscriptionRequired": "Não encontramos uma assinatura ativa para este e-mail. Escolha um plano primeiro para ativar sua conta.",
       "generic": "Ocorreu um erro ao processar sua solicitação. Tente novamente."
     },
     "callback": {

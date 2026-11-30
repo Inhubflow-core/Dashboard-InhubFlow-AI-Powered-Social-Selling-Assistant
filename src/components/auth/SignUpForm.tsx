@@ -13,6 +13,7 @@ import Image from "next/image";
 import React, { useState } from "react";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LANDING_URL = process.env.NEXT_PUBLIC_LANDING_URL || "https://inhubflow.online";
 
 export default function SignUpForm() {
   const t = useTranslations("auth");
@@ -41,6 +42,8 @@ export default function SignUpForm() {
         return t("errors.termsRequired");
       case "EMAIL_ALREADY_REGISTERED":
         return t("errors.emailAlreadyRegistered");
+      case "SUBSCRIPTION_REQUIRED":
+        return t("errors.subscriptionRequired");
       default:
         return t("errors.generic");
     }
@@ -276,7 +279,7 @@ export default function SignUpForm() {
             </div>
           </form>
 
-          <div className="mt-6">
+          <div className="mt-6 space-y-2">
             <p className="text-center text-sm font-normal text-gray-700 sm:text-start dark:text-gray-400">
               {t("haveAccount")}{" "}
               <Link
@@ -285,6 +288,15 @@ export default function SignUpForm() {
               >
                 {t("signInButton")}
               </Link>
+            </p>
+            <p className="text-center text-sm font-normal text-gray-700 sm:text-start dark:text-gray-400">
+              {t("noAccount")}{" "}
+              <a
+                href={`${LANDING_URL}/#precios`}
+                className="text-brand-500 hover:text-brand-600 dark:text-brand-400"
+              >
+                {t("viewPlans")}
+              </a>
             </p>
           </div>
         </div>

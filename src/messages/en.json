@@ -957,6 +957,7 @@
     "forgotPassword": "Forgot password?",
     "signInButton": "Sign In",
     "signUpButton": "Sign Up",
+    "viewPlans": "View plans",
     "noAccount": "Don't have an account?",
     "haveAccount": "Already have an account?",
     "agreeTo": "By creating an account means you agree to the",
@@ -988,6 +989,7 @@
       "invalidCredentials": "Invalid email or password.",
       "emailAlreadyRegistered": "An account with this email already exists.",
       "accountNotFound": "No account found with that email address.",
+      "subscriptionRequired": "We could not find an active subscription for this email. Choose a plan first to activate your account.",
       "generic": "Something went wrong. Please try again."
     },
     "callback": {
