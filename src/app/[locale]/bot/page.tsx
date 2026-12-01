@@ -2526,12 +2526,12 @@ export default function InhubBotAppPage() {
       >
         {/* Top bar del sidebar */}
         <div className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#0099ff] shadow-[0_0_10px_#0099ff]" />
-            <span className={`text-sm font-semibold tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
-              Inhub
-            </span>
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={isLight ? "/images/logo/inhubflow-logo-dark.png" : "/images/logo/inhubflow-logo-light.png"}
+            alt="InhubFlow"
+            className="h-8 w-auto max-w-[180px] object-contain select-none"
+          />
           <button
             type="button"
             onClick={() => setIsSessionsMenuOpen(false)}
