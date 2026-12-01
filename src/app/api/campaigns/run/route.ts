@@ -1,3 +1,4 @@
+import { requireAuth, requireCronOrAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import {
   executeCampaignStepForLead,
@@ -15,19 +16,20 @@ import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { unipile } from "@/lib/unipile/client";
 
-function persistExecutionLogs(logs: CampaignExecutionLog[]) {
+function persistExecutionLogs(logs: CampaignExecutionLog[], workspaceId = "default") {
   if (!logs || logs.length === 0) return;
   try {
     const db = getSocialSellingDb();
     const stmt = db.prepare(`
       INSERT OR REPLACE INTO campaign_execution_logs_v2 (
-        id, campaign_id, lead_id, lead_name, node_id, node_label, node_type, timestamp, status, message, details_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, workspace_id, campaign_id, lead_id, lead_name, node_id, node_label, node_type, timestamp, status, message, details_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const tx = db.transaction((items: CampaignExecutionLog[]) => {
       for (const l of items) {
         stmt.run(
           l.id,
+          workspaceId,
           l.campaignId,
           l.leadId,
           l.leadName,
@@ -91,12 +93,14 @@ function persistPacingToDb(accountId: string) {
   }
 }
 
-function getPersistedLogs(limit = 50): CampaignExecutionLog[] {
+function getPersistedLogs(limit = 50, workspaceId = "default"): CampaignExecutionLog[] {
   try {
     const db = getSocialSellingDb();
     const rows = db
-      .prepare("SELECT * FROM campaign_execution_logs_v2 ORDER BY timestamp DESC LIMIT ?")
-      .all(limit) as any[];
+      .prepare(
+        "SELECT * FROM campaign_execution_logs_v2 WHERE workspace_id = ? ORDER BY timestamp DESC LIMIT ?"
+      )
+      .all(workspaceId, limit) as any[];
     if (rows.length > 0) {
       return rows.map((r) => {
         let details: Record<string, unknown> | undefined;
@@ -127,6 +131,10 @@ function getPersistedLogs(limit = 50): CampaignExecutionLog[] {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireCronOrAuth(req);
+  if (!auth.ok) return auth.response;
+  const activeWs = auth.workspaceId || "default";
+
   try {
     const body = await req.json().catch(() => ({}));
 
@@ -195,14 +203,14 @@ export async function POST(req: NextRequest) {
         });
 
         persistPacingToDb(resolvedAccountId);
-        persistExecutionLogs(result.logs);
+        persistExecutionLogs(result.logs, activeWs);
 
         return NextResponse.json({
           ok: true,
           mode: "linear_all",
           dryRun: isDryRun,
           result,
-          logs: getPersistedLogs(50),
+          logs: getPersistedLogs(50, activeWs),
           timestamp: new Date().toISOString(),
         });
       }
@@ -216,14 +224,14 @@ export async function POST(req: NextRequest) {
       });
 
       persistPacingToDb(resolvedAccountId);
-      if (result.log) persistExecutionLogs([result.log]);
+      if (result.log) persistExecutionLogs([result.log], activeWs);
 
       return NextResponse.json({
         ok: true,
         mode: "linear_step",
         dryRun: isDryRun,
         result,
-        logs: getPersistedLogs(50),
+        logs: getPersistedLogs(50, activeWs),
         timestamp: new Date().toISOString(),
       });
     }
@@ -237,13 +245,13 @@ export async function POST(req: NextRequest) {
     });
 
     persistPacingToDb(resolvedAccountId);
-    if (result.log) persistExecutionLogs([result.log]);
+    if (result.log) persistExecutionLogs([result.log], activeWs);
 
     return NextResponse.json({
       ok: true,
       mode: "classic_workflow",
       result,
-      logs: getPersistedLogs(50),
+      logs: getPersistedLogs(50, activeWs),
       timestamp: new Date().toISOString(),
     });
   } catch (error: unknown) {
@@ -252,8 +260,11 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET() {
-  const logs = getPersistedLogs(50);
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
+  const logs = getPersistedLogs(50, auth.workspaceId);
   return NextResponse.json({
     ok: true,
     count: logs.length,
@@ -262,11 +273,14 @@ export async function GET() {
   });
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   clearCampaignExecutionLogs();
   try {
     const db = getSocialSellingDb();
-    db.prepare("DELETE FROM campaign_execution_logs_v2").run();
+    db.prepare("DELETE FROM campaign_execution_logs_v2 WHERE workspace_id = ?").run(auth.workspaceId);
   } catch {}
   return NextResponse.json({
     ok: true,

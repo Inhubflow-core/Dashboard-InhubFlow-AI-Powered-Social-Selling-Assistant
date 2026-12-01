@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/lib/auth/session";
 import { handleUnipileWebhook } from "@/lib/unipile/webhooks";
 import { getDemoWebhookEvents, listDemoInbox, listDemoLeads } from "@/lib/persistence/webhook-service";
 import type { UnipileWebhookPayload } from "@/lib/unipile/types";
@@ -10,6 +11,8 @@ export async function POST(request: NextRequest) {
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE !== "true" || process.env.NODE_ENV === "production") {
     return NextResponse.json({ error: "Simulacion persistente solo disponible en desarrollo con INHUBFLOW_DEMO_PERSISTENCE=true." }, { status: 404 });
   }
+  const auth = await requireSuperAdmin(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();

@@ -1,12 +1,16 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const db = getSocialSellingDb();
     const rows = db
-      .prepare("SELECT payload_json FROM pipeline_deals_v2 ORDER BY updated_at DESC")
-      .all() as Array<{ payload_json: string }>;
+      .prepare("SELECT payload_json FROM pipeline_deals_v2 WHERE workspace_id = ? ORDER BY updated_at DESC")
+      .all(auth.workspaceId) as Array<{ payload_json: string }>;
 
     const deals = rows
       .map((r) => {
@@ -26,6 +30,9 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const list = Array.isArray(body.deals)
@@ -46,17 +53,24 @@ export async function PUT(req: NextRequest) {
 
     const tx = db.transaction((items: Array<Record<string, unknown>>) => {
       if (Array.isArray(body.deals)) {
-        db.prepare("DELETE FROM pipeline_deals_v2").run();
+        db.prepare("DELETE FROM pipeline_deals_v2 WHERE workspace_id = ?").run(auth.workspaceId);
       }
       const stmt = db.prepare(`
-        INSERT OR REPLACE INTO pipeline_deals_v2 (
-          id, lead_id, stage_id, updated_at, payload_json
-        ) VALUES (?, ?, ?, ?, ?)
+        INSERT INTO pipeline_deals_v2 (
+          id, workspace_id, lead_id, stage_id, updated_at, payload_json
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          lead_id = excluded.lead_id,
+          stage_id = excluded.stage_id,
+          updated_at = excluded.updated_at,
+          payload_json = excluded.payload_json
+        WHERE pipeline_deals_v2.workspace_id = excluded.workspace_id
       `);
       for (const deal of items) {
         if (!deal || typeof deal.id !== "string" || !deal.id.trim()) continue;
         stmt.run(
           deal.id,
+          auth.workspaceId,
           typeof deal.leadId === "string" ? deal.leadId : null,
           String(deal.stageId || "lead_captured"),
           now,
@@ -74,6 +88,9 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
@@ -81,7 +98,10 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Se requiere 'id'." }, { status: 400 });
     }
     const db = getSocialSellingDb();
-    db.prepare("DELETE FROM pipeline_deals_v2 WHERE id = ?").run(id);
+    db.prepare("DELETE FROM pipeline_deals_v2 WHERE id = ? AND workspace_id = ?").run(
+      id,
+      auth.workspaceId
+    );
     return NextResponse.json({ ok: true });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al eliminar deal";

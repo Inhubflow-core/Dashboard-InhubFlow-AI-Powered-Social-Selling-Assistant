@@ -1,3 +1,5 @@
+import { requireAuth } from '@/lib/auth/session';
+import { getSocialSellingDb } from '@/lib/persistence/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 import type { UnipileProxyConfig } from '@/lib/unipile/types';
@@ -61,6 +63,9 @@ function parseProxyString(raw?: string): UnipileProxyConfig | undefined {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const {
@@ -165,6 +170,33 @@ export async function POST(req: NextRequest) {
       unipile.deleteAccount(reconnectAccountId).catch((err) => {
         console.warn(`[auth-native] No se pudo purgar cuenta previa obsoleta ${reconnectAccountId} en Unipile:`, err);
       });
+    }
+
+    if (remoteId) {
+      try {
+        const db = getSocialSellingDb();
+        const now = new Date().toISOString();
+        const localId = `acc-li-${remoteId}`;
+        const accName = String(name || username || auth.effectiveUser.name || "Cuenta LinkedIn");
+        const payload = JSON.stringify({
+          id: localId,
+          unipileAccountId: remoteId,
+          name: accName,
+          status: "OK",
+          authMode: mode === "cookie" ? "cookie" : "credentials",
+          connectedAt: now,
+          ownerId: auth.workspaceId,
+          assignedUserId: auth.effectiveUser.id,
+          assignedUserName: auth.effectiveUser.name,
+        });
+        db.prepare(`
+          INSERT OR IGNORE INTO linkedin_accounts_v2 (
+            id, workspace_id, unipile_account_id, name, status, updated_at, payload_json
+          ) VALUES (?, ?, ?, ?, 'OK', ?, ?)
+        `).run(localId, auth.workspaceId, remoteId, accName, now, payload);
+      } catch (dbErr) {
+        console.warn("[auth-native] Error asociando cuenta al workspace en SQLite:", dbErr);
+      }
     }
 
     invalidateAccountsCache();

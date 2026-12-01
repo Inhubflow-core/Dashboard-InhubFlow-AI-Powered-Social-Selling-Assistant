@@ -1,3 +1,4 @@
+import { requireAuth, requireSuperAdmin } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getTemplateCategories,
@@ -8,6 +9,9 @@ import {
 } from "@/lib/templates/globalTemplatesRepo";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   const { searchParams } = req.nextUrl;
   const action = searchParams.get("action");
   const slug = searchParams.get("slug");
@@ -54,6 +58,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const { title, document, width, height, category, categoryName, tags, orientation, thumbnailUrl, createdBy, isFeatured } = body;
@@ -101,6 +108,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   const { searchParams } = req.nextUrl;
   const slug = searchParams.get("slug") || searchParams.get("id");
 

@@ -1,6 +1,7 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { KnowledgeSource, SdrPendingAction } from "@/lib/sdr/types";
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 export type OnboardingStepId =
   | "connect_linkedin"
@@ -29,14 +30,18 @@ export interface CopilotAccountStatus {
   nextRecommendedStep: OnboardingStepId;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const db = getSocialSellingDb();
+    const ws = auth.workspaceId;
 
     // 1. LinkedIn Accounts
     const accRows = db
-      .prepare("SELECT name, status, payload_json FROM linkedin_accounts_v2 ORDER BY updated_at DESC")
-      .all() as Array<{ name: string; status: string; payload_json: string }>;
+      .prepare("SELECT name, status, payload_json FROM linkedin_accounts_v2 WHERE workspace_id = ? ORDER BY updated_at DESC")
+      .all(ws) as Array<{ name: string; status: string; payload_json: string }>;
 
     const connectedAccountNames: string[] = [];
     for (const r of accRows) {
@@ -55,9 +60,10 @@ export async function GET() {
     const hasLinkedInAccount = connectedAccountNames.length > 0;
 
     // 2. SDR Knowledge Base & Pending Copilot Drafts
+    const kbKey = ws === "default" ? "knowledge" : `${ws}:knowledge`;
     const kbRow = db
-      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'knowledge'")
-      .get() as { payload_json: string } | undefined;
+      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+      .get(kbKey, ws) as { payload_json: string } | undefined;
 
     let knowledgeDocs: KnowledgeSource[] = [];
     if (kbRow?.payload_json) {
@@ -85,9 +91,10 @@ export async function GET() {
       trainedCompanyName = m ? m[1].trim() : customDoc.title;
     }
 
+    const pendingKey = ws === "default" ? "pending" : `${ws}:pending`;
     const pendingRow = db
-      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
-      .get() as { payload_json: string } | undefined;
+      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+      .get(pendingKey, ws) as { payload_json: string } | undefined;
     let pendingCopilotDrafts = 0;
     if (pendingRow?.payload_json) {
       try {
@@ -101,19 +108,19 @@ export async function GET() {
     // 3. Counts across Viral Posts, Signal Monitors, Leads, Campaigns, Inbox
     const countQuery = (sql: string): number => {
       try {
-        const row = db.prepare(sql).get() as { cnt: number } | undefined;
+        const row = db.prepare(sql).get(ws) as { cnt: number } | undefined;
         return Number(row?.cnt || 0);
       } catch {
         return 0;
       }
     };
 
-    const viralPostsCount = countQuery("SELECT COUNT(*) as cnt FROM viral_posts");
-    const signalMonitorsCount = countQuery("SELECT COUNT(*) as cnt FROM signal_monitors");
-    const leadsCount = countQuery("SELECT COUNT(*) as cnt FROM crm_leads_360");
-    const campaignsCount = countQuery("SELECT COUNT(*) as cnt FROM linear_campaigns");
+    const viralPostsCount = countQuery("SELECT COUNT(*) as cnt FROM viral_posts WHERE workspace_id = ?");
+    const signalMonitorsCount = countQuery("SELECT COUNT(*) as cnt FROM signal_monitors WHERE workspace_id = ?");
+    const leadsCount = countQuery("SELECT COUNT(*) as cnt FROM crm_leads_360 WHERE workspace_id = ?");
+    const campaignsCount = countQuery("SELECT COUNT(*) as cnt FROM linear_campaigns WHERE workspace_id = ?");
     const unreadInboxCount = countQuery(
-      "SELECT COUNT(*) as cnt FROM inbox_conversations_v2 WHERE unread > 0"
+      "SELECT COUNT(*) as cnt FROM inbox_conversations_v2 WHERE workspace_id = ? AND unread > 0"
     );
 
     // 4. Determine recommended next onboarding step

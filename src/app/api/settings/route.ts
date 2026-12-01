@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { requireAdminOrSuperAdmin, requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -66,12 +67,24 @@ function readSettings(key: string): WorkspaceSettingsPayload {
   }
 }
 
+function resolveSettingsKey(workspaceId: string): string {
+  return workspaceId === "default" ? DEFAULT_SETTINGS_KEY : workspaceId;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get("workspaceId")?.trim() || DEFAULT_SETTINGS_KEY;
-    const settings = readSettings(workspaceId);
-    return NextResponse.json({ ok: true, settings });
+    const auth = await requireAuth(req, searchParams.get("workspaceId"));
+    if (!auth.ok) return auth.response;
+
+    const settingsKey = resolveSettingsKey(auth.workspaceId);
+    const settings = readSettings(settingsKey);
+    const safeSettings =
+      !auth.isSuperAdmin && auth.effectiveUser.role === "member"
+        ? { ...settings, apiKey: "ihf_live_sk_••••••••" }
+        : settings;
+
+    return NextResponse.json({ ok: true, settings: safeSettings });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al cargar configuración";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
@@ -81,10 +94,14 @@ export async function GET(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const workspaceId =
+    const requestedWs =
       typeof body.workspaceId === "string" && body.workspaceId.trim()
         ? body.workspaceId.trim()
-        : DEFAULT_SETTINGS_KEY;
+        : null;
+    const auth = await requireAdminOrSuperAdmin(req, requestedWs);
+    if (!auth.ok) return auth.response;
+
+    const workspaceId = resolveSettingsKey(auth.workspaceId);
 
     const current = readSettings(workspaceId);
     const updated: WorkspaceSettingsPayload = {
@@ -125,10 +142,14 @@ export async function PATCH(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const workspaceId =
+    const requestedWs =
       typeof body.workspaceId === "string" && body.workspaceId.trim()
         ? body.workspaceId.trim()
-        : DEFAULT_SETTINGS_KEY;
+        : null;
+    const auth = await requireAdminOrSuperAdmin(req, requestedWs);
+    if (!auth.ok) return auth.response;
+
+    const workspaceId = resolveSettingsKey(auth.workspaceId);
     const action = String(body.action || "");
 
     if (action === "regenerate_api_key") {

@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import { unipile } from "@/lib/unipile/client";
 import { detectLeadLanguage } from "@/lib/signals/language-detector";
@@ -19,6 +20,9 @@ export interface SyncedLeadData {
  * y recalcula con precisión el idioma del prospecto.
  */
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const targets: Array<{

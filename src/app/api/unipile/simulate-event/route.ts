@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSuperAdmin } from '@/lib/auth/session';
 import { handleUnipileWebhook } from '@/lib/unipile/webhooks';
 import type { UnipileWebhookPayload } from '@/lib/unipile/types';
 
@@ -7,6 +8,8 @@ export async function POST(req: NextRequest) {
     if (process.env.NODE_ENV === 'production' && process.env.INHUBFLOW_ENABLE_WEBHOOK_SIMULATOR !== 'true') {
       return NextResponse.json({ ok: false, error: 'Simulador disponible solo en entornos locales o con habilitacion explicita.' }, { status: 404 });
     }
+    const auth = await requireSuperAdmin(req);
+    if (!auth.ok) return auth.response;
     const body = await req.json();
     const type = body.type || 'incoming_message';
 

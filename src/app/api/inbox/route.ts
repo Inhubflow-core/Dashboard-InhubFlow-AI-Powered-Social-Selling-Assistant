@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { ChatConversation } from "@/lib/inbox/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -20,12 +21,15 @@ function rowToConversation(row: any): ChatConversation {
   } as ChatConversation;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const db = getSocialSellingDb();
     const rows = db
-      .prepare("SELECT * FROM inbox_conversations_v2 ORDER BY updated_at DESC")
-      .all();
+      .prepare("SELECT * FROM inbox_conversations_v2 WHERE workspace_id = ? ORDER BY updated_at DESC")
+      .all(auth.workspaceId);
 
     return NextResponse.json({
       ok: true,
@@ -39,6 +43,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const incoming: ChatConversation[] = Array.isArray(body.conversations)
@@ -57,9 +64,18 @@ export async function POST(req: NextRequest) {
     const db = getSocialSellingDb();
     const nowIso = new Date().toISOString();
     const upsertStmt = db.prepare(`
-      INSERT OR REPLACE INTO inbox_conversations_v2 (
-        id, lead_id, lead_name, unipile_chat_id, crm_stage_id, unread, updated_at, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO inbox_conversations_v2 (
+        id, workspace_id, lead_id, lead_name, unipile_chat_id, crm_stage_id, unread, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        lead_id = excluded.lead_id,
+        lead_name = excluded.lead_name,
+        unipile_chat_id = excluded.unipile_chat_id,
+        crm_stage_id = excluded.crm_stage_id,
+        unread = excluded.unread,
+        updated_at = excluded.updated_at,
+        metadata_json = excluded.metadata_json
+      WHERE inbox_conversations_v2.workspace_id = excluded.workspace_id
     `);
 
     let synced = 0;
@@ -68,6 +84,7 @@ export async function POST(req: NextRequest) {
         if (!conv || typeof conv.id !== "string" || !conv.id.trim()) continue;
         upsertStmt.run(
           conv.id.trim(),
+          auth.workspaceId,
           conv.leadId || "",
           conv.leadName || "Contacto",
           conv.unipileChatId || null,

@@ -1,8 +1,12 @@
+import { requireAuth } from '@/lib/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 import { invalidateAccountsCache } from '@/lib/unipile/accounts-cache';
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const { remoteAccountId, code } = body;

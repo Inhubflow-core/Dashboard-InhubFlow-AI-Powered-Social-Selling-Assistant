@@ -1,4 +1,5 @@
-﻿import { NextRequest, NextResponse } from 'next/server';
+﻿import { requireAuth } from '@/lib/auth/session';
+import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 
 export interface CompetitorSearchResult {
@@ -41,6 +42,9 @@ function resultMatchesQuery(item: CompetitorSearchResult, query: string): boolea
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const query = (searchParams.get('query') || searchParams.get('q') || '').trim();

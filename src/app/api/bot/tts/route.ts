@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth/session";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { getBotLocale } from "@/lib/bot/i18n";
 import { cleanTextForSpeech, resolveNeuralVoiceId } from "@/lib/bot/voice-engine";
@@ -7,6 +8,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   let tts: MsEdgeTTS | null = null;
   try {
     const body = await req.json();

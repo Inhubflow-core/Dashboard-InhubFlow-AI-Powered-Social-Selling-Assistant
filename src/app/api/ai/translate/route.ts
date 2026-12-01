@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { NextResponse } from "next/server";
 
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -8,6 +9,9 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const { text = "", targetLanguage = "es" } = body;

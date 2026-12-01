@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   clearSessionCookie,
-  getAuthenticatedUserFromRequest,
+  getSessionContext,
 } from "@/lib/auth/session";
 
 export async function GET(req: NextRequest) {
-  const user = await getAuthenticatedUserFromRequest(req);
-  if (!user) {
+  const ctx = await getSessionContext(req);
+  if (!ctx) {
     const res = NextResponse.json(
-      { authenticated: false, user: null },
+      { authenticated: false, user: null, actingUser: null },
       { status: 401 }
     );
     clearSessionCookie(res);
@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     authenticated: true,
-    user,
+    user: ctx.sessionUser,
+    actingUser: ctx.effectiveUser,
+    workspaceId: ctx.workspaceId,
   });
 }

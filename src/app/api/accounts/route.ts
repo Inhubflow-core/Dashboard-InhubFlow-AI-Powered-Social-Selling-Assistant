@@ -1,22 +1,45 @@
+import { requireAdminOrSuperAdmin, requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const db = getSocialSellingDb();
-    const rows = db
-      .prepare("SELECT payload_json FROM linkedin_accounts_v2 ORDER BY updated_at DESC")
-      .all() as Array<{ payload_json: string }>;
+    const isUnscopedSuperAdmin =
+      auth.isSuperAdmin && auth.effectiveUser.id === auth.sessionUser.id;
 
-    const accounts = rows
-      .map((r) => {
+    const rows = isUnscopedSuperAdmin
+      ? (db
+          .prepare("SELECT workspace_id, payload_json FROM linkedin_accounts_v2 ORDER BY updated_at DESC")
+          .all() as Array<{ workspace_id: string; payload_json: string }>)
+      : (db
+          .prepare(
+            "SELECT workspace_id, payload_json FROM linkedin_accounts_v2 WHERE workspace_id = ? ORDER BY updated_at DESC"
+          )
+          .all(auth.workspaceId) as Array<{ workspace_id: string; payload_json: string }>);
+
+    let accounts = rows
+      .map((r): Record<string, unknown> | null => {
         try {
-          return JSON.parse(r.payload_json);
+          const parsed = JSON.parse(r.payload_json) as Record<string, unknown>;
+          return { ...parsed, ownerId: parsed.ownerId || r.workspace_id };
         } catch {
           return null;
         }
       })
-      .filter(Boolean);
+      .filter((a): a is Record<string, unknown> => a !== null);
+
+    if (!auth.isSuperAdmin && auth.effectiveUser.role === "member") {
+      const assignedId = auth.effectiveUser.assignedAccountId;
+      accounts = accounts.filter(
+        (acc) =>
+          acc.assignedUserId === auth.effectiveUser.id ||
+          (assignedId && (acc.id === assignedId || acc.unipileAccountId === assignedId))
+      );
+    }
 
     return NextResponse.json({ ok: true, accounts });
   } catch (error: unknown) {
@@ -26,6 +49,9 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await requireAdminOrSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const db = getSocialSellingDb();
@@ -45,21 +71,36 @@ export async function PUT(req: NextRequest) {
     }
 
     const stmt = db.prepare(`
-      INSERT OR REPLACE INTO linkedin_accounts_v2 (
-        id, unipile_account_id, name, status, updated_at, payload_json
-      ) VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO linkedin_accounts_v2 (
+        id, workspace_id, unipile_account_id, name, status, updated_at, payload_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        workspace_id = excluded.workspace_id,
+        unipile_account_id = excluded.unipile_account_id,
+        name = excluded.name,
+        status = excluded.status,
+        updated_at = excluded.updated_at,
+        payload_json = excluded.payload_json
+      WHERE linkedin_accounts_v2.workspace_id = excluded.workspace_id OR ? = 1
     `);
 
     const tx = db.transaction((items: Array<Record<string, unknown>>) => {
       for (const acc of items) {
         if (!acc || typeof acc.id !== "string" || !acc.id.trim()) continue;
+        const targetWs =
+          auth.isSuperAdmin && typeof acc.ownerId === "string" && acc.ownerId.trim()
+            ? acc.ownerId.trim()
+            : auth.workspaceId;
+        const scopedAcc = { ...acc, ownerId: targetWs };
         stmt.run(
           acc.id,
+          targetWs,
           typeof acc.unipileAccountId === "string" ? acc.unipileAccountId : null,
           String(acc.name || "LinkedIn Account"),
           String(acc.status || "OK"),
           now,
-          JSON.stringify(acc)
+          JSON.stringify(scopedAcc),
+          auth.isSuperAdmin ? 1 : 0
         );
       }
     });
@@ -73,21 +114,34 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireAdminOrSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     const unipileAccountId = searchParams.get("unipileAccountId");
     if (!id && !unipileAccountId) {
-      return NextResponse.json({ ok: false, error: "Se requiere 'id' o 'unipileAccountId'." }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "Se requiere 'id' o 'unipileAccountId'." },
+        { status: 400 }
+      );
     }
     const db = getSocialSellingDb();
     const cleanId = (id || "").trim();
     const cleanRemoteId = (unipileAccountId || cleanId.replace(/^acc-li-/, "")).trim();
-    db.prepare("DELETE FROM linkedin_accounts_v2 WHERE id = ? OR unipile_account_id = ? OR id = ?").run(
-      cleanId,
-      cleanRemoteId,
-      `acc-li-${cleanRemoteId}`
-    );
+
+    if (auth.isSuperAdmin && auth.effectiveUser.id === auth.sessionUser.id) {
+      db.prepare("DELETE FROM linkedin_accounts_v2 WHERE id = ? OR unipile_account_id = ? OR id = ?").run(
+        cleanId,
+        cleanRemoteId,
+        `acc-li-${cleanRemoteId}`
+      );
+    } else {
+      db.prepare(
+        "DELETE FROM linkedin_accounts_v2 WHERE workspace_id = ? AND (id = ? OR unipile_account_id = ? OR id = ?)"
+      ).run(auth.workspaceId, cleanId, cleanRemoteId, `acc-li-${cleanRemoteId}`);
+    }
     return NextResponse.json({ ok: true });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al eliminar cuenta";

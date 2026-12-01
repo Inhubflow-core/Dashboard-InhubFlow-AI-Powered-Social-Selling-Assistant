@@ -53,6 +53,7 @@ export default function PlansPricingPage() {
     }
 
     // SuperAdmin: actualización directa para administración o pruebas
+    if (!isSuperAdmin) return;
     updateUserPlan(tier);
     try {
       await fetch("/api/saas/subscribers", {

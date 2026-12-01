@@ -175,6 +175,20 @@ function applyInitialSchema(db: Database.Database): void {
   })();
 }
 
+function ensureWorkspaceIdColumn(
+  db: Database.Database,
+  tableName: string,
+  indexName?: string
+): void {
+  const columns = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (!columns.some((col) => col.name === "workspace_id")) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default';`);
+  }
+  if (indexName) {
+    db.exec(`CREATE INDEX IF NOT EXISTS ${indexName} ON ${tableName}(workspace_id);`);
+  }
+}
+
 function ensureViralPostsSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS viral_posts (
@@ -205,6 +219,7 @@ function ensureSignalMonitorsSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS signal_monitors (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       level TEXT NOT NULL,
       title TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active',
@@ -217,12 +232,14 @@ function ensureSignalMonitorsSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_signal_monitors_level_status ON signal_monitors(level, status);
   `);
+  ensureWorkspaceIdColumn(db, "signal_monitors", "idx_signal_monitors_ws");
 }
 
 function ensureLeadsCrmSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS crm_lead_lists (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       name TEXT NOT NULL,
       signal_level TEXT NOT NULL DEFAULT 'level_1',
       leads_count INTEGER NOT NULL DEFAULT 0,
@@ -233,6 +250,7 @@ function ensureLeadsCrmSchema(db: Database.Database): void {
     );
     CREATE TABLE IF NOT EXISTS crm_leads_360 (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       list_id TEXT,
       full_name TEXT NOT NULL,
       linkedin_url TEXT,
@@ -246,12 +264,15 @@ function ensureLeadsCrmSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_crm_leads_list_stage ON crm_leads_360(list_id, stage);
   `);
+  ensureWorkspaceIdColumn(db, "crm_lead_lists", "idx_crm_lead_lists_ws");
+  ensureWorkspaceIdColumn(db, "crm_leads_360", "idx_crm_leads_360_ws");
 }
 
 function ensureLinearCampaignsSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS linear_campaigns (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       name TEXT NOT NULL,
       code TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active',
@@ -269,6 +290,7 @@ function ensureLinearCampaignsSchema(db: Database.Database): void {
     );
     CREATE TABLE IF NOT EXISTS campaign_execution_logs_v2 (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       campaign_id TEXT NOT NULL,
       lead_id TEXT NOT NULL,
       lead_name TEXT NOT NULL,
@@ -282,12 +304,15 @@ function ensureLinearCampaignsSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_campaign_logs_v2_time ON campaign_execution_logs_v2(timestamp DESC);
   `);
+  ensureWorkspaceIdColumn(db, "linear_campaigns", "idx_linear_campaigns_ws");
+  ensureWorkspaceIdColumn(db, "campaign_execution_logs_v2", "idx_campaign_logs_v2_ws");
 }
 
 function ensureInboxSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS inbox_conversations_v2 (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       lead_id TEXT,
       lead_name TEXT NOT NULL,
       unipile_chat_id TEXT,
@@ -298,16 +323,19 @@ function ensureInboxSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_inbox_conv_v2_updated ON inbox_conversations_v2(updated_at DESC);
   `);
+  ensureWorkspaceIdColumn(db, "inbox_conversations_v2", "idx_inbox_conv_v2_ws");
 }
 
 function ensureSdrSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS sdr_state_v2 (
       key TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       updated_at TEXT NOT NULL,
       payload_json TEXT NOT NULL DEFAULT '{}'
     );
   `);
+  ensureWorkspaceIdColumn(db, "sdr_state_v2", "idx_sdr_state_v2_ws");
 }
 
 function ensureWorkspaceSettingsSchema(db: Database.Database): void {
@@ -344,6 +372,7 @@ function ensureLinkedInAccountsV2Schema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS linkedin_accounts_v2 (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       unipile_account_id TEXT,
       name TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'OK',
@@ -351,6 +380,7 @@ function ensureLinkedInAccountsV2Schema(db: Database.Database): void {
       payload_json TEXT NOT NULL DEFAULT '{}'
     );
   `);
+  ensureWorkspaceIdColumn(db, "linkedin_accounts_v2", "idx_linkedin_accounts_v2_ws");
 
   const jimmyPayload = JSON.stringify({
     id: "acc-li-acc_01m87cbk01fvqa4n010bz6kak5",
@@ -380,22 +410,42 @@ function ensureLinkedInAccountsV2Schema(db: Database.Database): void {
 
   db.prepare(`
     INSERT OR IGNORE INTO linkedin_accounts_v2 (
-      id, unipile_account_id, name, status, updated_at, payload_json
-    ) VALUES (?, ?, ?, ?, ?, ?)
+      id, workspace_id, unipile_account_id, name, status, updated_at, payload_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(
     "acc-li-acc_01m87cbk01fvqa4n010bz6kak5",
+    "usr-client-jimmy-guerra",
     "acc_01m87cbk01fvqa4n010bz6kak5",
     "Jimmy Guerra",
     "OK",
     "2026-11-24T18:16:28.502Z",
     jimmyPayload
   );
+
+  // Backfill workspace_id para cuentas existentes según ownerId en payload_json
+  const rows = db
+    .prepare("SELECT id, workspace_id, payload_json FROM linkedin_accounts_v2 WHERE workspace_id = 'default'")
+    .all() as Array<{ id: string; workspace_id: string; payload_json: string }>;
+  for (const r of rows) {
+    try {
+      const parsed = JSON.parse(r.payload_json) as { ownerId?: string };
+      if (parsed.ownerId && parsed.ownerId.trim() && parsed.ownerId !== "default") {
+        db.prepare("UPDATE linkedin_accounts_v2 SET workspace_id = ? WHERE id = ?").run(
+          parsed.ownerId.trim(),
+          r.id
+        );
+      }
+    } catch {
+      // ignore malformed json
+    }
+  }
 }
 
 function ensurePipelineSchema(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS pipeline_deals_v2 (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
       lead_id TEXT,
       stage_id TEXT NOT NULL DEFAULT 'lead_captured',
       updated_at TEXT NOT NULL,
@@ -403,6 +453,7 @@ function ensurePipelineSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_pipeline_deals_v2_stage ON pipeline_deals_v2(stage_id);
   `);
+  ensureWorkspaceIdColumn(db, "pipeline_deals_v2", "idx_pipeline_deals_v2_ws");
 }
 
 function ensureSaasSubscribersSchema(db: Database.Database): void {

@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 
 function isDisallowedHost(hostname: string): boolean {
@@ -18,6 +19,9 @@ function isDisallowedHost(hostname: string): boolean {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   const url = req.nextUrl.searchParams.get("url");
   const inlinePdfRequested = req.nextUrl.searchParams.get("inline") === "1";
 

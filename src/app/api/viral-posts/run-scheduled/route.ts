@@ -1,7 +1,11 @@
+import { requireCronOrAuth } from "@/lib/auth/session";
 import { executeScheduledDispatch, type SchedulablePost } from "@/lib/viral-posts/scheduler";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireCronOrAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const result = await executeScheduledDispatch([]);
     return NextResponse.json(result);
@@ -15,6 +19,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireCronOrAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const duePosts: SchedulablePost[] = Array.isArray(body.duePosts) ? body.duePosts : [];

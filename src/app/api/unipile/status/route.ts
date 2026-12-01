@@ -1,7 +1,11 @@
-import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth/session';
+import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   const isConfigured = unipile.isConfigured();
 
   if (!isConfigured) {

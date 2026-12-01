@@ -1,3 +1,5 @@
+import { requireAuth } from '@/lib/auth/session';
+import { getSocialSellingDb } from '@/lib/persistence/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 import type { ConnectedLinkedInAccount } from '@/lib/unipile/types';
@@ -157,7 +159,61 @@ async function fetchLiveAccountsPayload() {
     };
 }
 
+type LiveAccountsPayload = Awaited<ReturnType<typeof fetchLiveAccountsPayload>>;
+
+function scopeLivePayloadForAuth(
+  payload: LiveAccountsPayload,
+  auth: Extract<Awaited<ReturnType<typeof requireAuth>>, { ok: true }>
+): LiveAccountsPayload {
+  const isUnscopedSuperAdmin =
+    auth.isSuperAdmin && auth.effectiveUser.id === auth.sessionUser.id;
+  if (isUnscopedSuperAdmin) return payload;
+
+  const allowedIds = new Set<string>();
+  const allowedRemoteIds = new Set<string>();
+  try {
+    const db = getSocialSellingDb();
+    const rows = db
+      .prepare("SELECT id, unipile_account_id FROM linkedin_accounts_v2 WHERE workspace_id = ?")
+      .all(auth.workspaceId) as Array<{ id: string; unipile_account_id: string | null }>;
+    for (const r of rows) {
+      if (r.id) allowedIds.add(r.id);
+      if (r.unipile_account_id) allowedRemoteIds.add(r.unipile_account_id);
+    }
+  } catch {
+    // ignore db error
+  }
+
+  let scopedAccounts = (payload.accounts || []).filter(
+    (acc) =>
+      allowedIds.has(acc.id) ||
+      allowedRemoteIds.has(acc.unipileAccountId) ||
+      acc.ownerId === auth.workspaceId
+  );
+
+  if (!auth.isSuperAdmin && auth.effectiveUser.role === "member") {
+    const assignedId = auth.effectiveUser.assignedAccountId;
+    scopedAccounts = scopedAccounts.filter(
+      (acc) =>
+        acc.assignedUserId === auth.effectiveUser.id ||
+        (assignedId && (acc.id === assignedId || acc.unipileAccountId === assignedId))
+    );
+  }
+
+  const visibleRemoteIds = new Set(scopedAccounts.map((a) => a.unipileAccountId));
+  const scopedItems = (payload.items || []).filter((item) => visibleRemoteIds.has(item.id));
+
+  return {
+    ...payload,
+    items: scopedItems,
+    accounts: scopedAccounts,
+  };
+}
+
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     if (!unipile.isConfigured()) {
       return NextResponse.json({
@@ -168,12 +224,12 @@ export async function GET(req: NextRequest) {
     }
 
     const forceRefresh = req.nextUrl.searchParams.get('refresh') === '1';
-    const cached = !forceRefresh ? getCachedAccountsPayload() : null;
+    const cached = (!forceRefresh ? getCachedAccountsPayload() : null) as LiveAccountsPayload | null;
     if (cached) {
-      return NextResponse.json(cached);
+      return NextResponse.json(scopeLivePayloadForAuth(cached, auth));
     }
 
-    let inFlight = getInFlightAccountsFetch();
+    let inFlight = getInFlightAccountsFetch() as Promise<LiveAccountsPayload> | null;
     if (!inFlight) {
       inFlight = fetchLiveAccountsPayload().finally(() => {
         setInFlightAccountsFetch(null);
@@ -184,7 +240,7 @@ export async function GET(req: NextRequest) {
     const payload = await inFlight;
     setCachedAccountsPayload(payload);
 
-    return NextResponse.json(payload);
+    return NextResponse.json(scopeLivePayloadForAuth(payload, auth));
   } catch (error: unknown) {
     console.error('[api/unipile/accounts] Error listando cuentas:', error);
     return NextResponse.json(

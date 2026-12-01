@@ -1,10 +1,14 @@
+import { requireAdminOrSuperAdmin, requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const workspaceId = searchParams.get("workspaceId")?.trim() || "default";
+    const auth = await requireAuth(req, searchParams.get("workspaceId"));
+    if (!auth.ok) return auth.response;
+
+    const workspaceId = auth.workspaceId;
     const db = getSocialSellingDb();
 
     const memberRows = db
@@ -47,10 +51,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const workspaceId =
+    const requestedWs =
       typeof body.workspaceId === "string" && body.workspaceId.trim()
         ? body.workspaceId.trim()
-        : "default";
+        : null;
+    const auth = await requireAdminOrSuperAdmin(req, requestedWs);
+    if (!auth.ok) return auth.response;
+
+    const workspaceId = auth.workspaceId;
     const db = getSocialSellingDb();
     const now = new Date().toISOString();
 
@@ -101,6 +109,9 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
+    const auth = await requireAdminOrSuperAdmin(req, searchParams.get("workspaceId"));
+    if (!auth.ok) return auth.response;
+
     const kind = searchParams.get("kind");
     const id = searchParams.get("id");
     if (!id || (kind !== "member" && kind !== "invitation")) {
@@ -112,14 +123,20 @@ export async function DELETE(req: NextRequest) {
 
     const db = getSocialSellingDb();
     if (kind === "member") {
-      db.prepare("DELETE FROM team_members_v2 WHERE id = ?").run(id);
+      db.prepare("DELETE FROM team_members_v2 WHERE id = ? AND workspace_id = ?").run(
+        id,
+        auth.workspaceId
+      );
     } else {
-      db.prepare("DELETE FROM team_invitations_v2 WHERE id = ?").run(id);
+      db.prepare("DELETE FROM team_invitations_v2 WHERE id = ? AND workspace_id = ?").run(
+        id,
+        auth.workspaceId
+      );
     }
 
     return NextResponse.json({ ok: true });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Error al eliminar registro";
+    const message = error instanceof Error ? error.message : "Error al eliminar elemento del equipo";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

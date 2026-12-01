@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 
 export interface PixabayNormalizedItem {
@@ -296,6 +297,9 @@ const CURATED_FALLBACK_RESOURCES: Record<string, PixabayNormalizedItem[]> = {
 };
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   const { searchParams } = req.nextUrl;
 
   const testMode = searchParams.get("test") === "true";

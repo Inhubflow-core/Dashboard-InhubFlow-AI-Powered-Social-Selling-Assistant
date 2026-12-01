@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { unipile } from "@/lib/unipile/client";
 import { extractUnipilePostMedia } from "@/lib/unipile/post-media";
 import { getStoredAccounts } from "@/lib/unipile/store";
@@ -376,6 +377,9 @@ function generateQueryVariations(rawKeywords: string, targetMarket: string, targ
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const keywords = (body.keywords || "Social Selling").trim();

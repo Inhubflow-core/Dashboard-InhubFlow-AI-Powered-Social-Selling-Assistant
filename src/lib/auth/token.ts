@@ -4,6 +4,7 @@ export interface SessionPayload {
   userId: string;
   email: string;
   role: string;
+  actingUserId?: string;
   iat: number;
   exp: number;
 }

@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { resolveDashboardModuleInfo, type DashboardPresencePayload } from "@/lib/bot/dashboard-presence";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
@@ -17,9 +18,13 @@ function readPresenceRow(key: string): DashboardPresencePayload | null {
 }
 
 export async function GET(req: NextRequest) {
-  const userId = req.nextUrl.searchParams.get("userId")?.trim();
-  const specific = userId ? readPresenceRow(`presence:${userId}`) : null;
-  const latest = readPresenceRow("presence:latest");
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
+  const requestedUserId = req.nextUrl.searchParams.get("userId")?.trim();
+  const targetUserId = auth.isSuperAdmin && requestedUserId ? requestedUserId : auth.effectiveUser.id;
+  const specific = readPresenceRow(`presence:${targetUserId}`);
+  const latest = auth.isSuperAdmin ? readPresenceRow("presence:latest") : null;
   const presence = specific || latest;
   return NextResponse.json({
     ok: true,
@@ -28,6 +33,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const pathname = typeof body.pathname === "string" ? body.pathname.trim() : "";

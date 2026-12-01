@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -20,12 +21,15 @@ function rowToLinearCampaign(row: any): LinearSequenceCampaign {
   } as LinearSequenceCampaign;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const db = getSocialSellingDb();
     const rows = db
-      .prepare("SELECT * FROM linear_campaigns ORDER BY code ASC")
-      .all();
+      .prepare("SELECT * FROM linear_campaigns WHERE workspace_id = ? ORDER BY code ASC")
+      .all(auth.workspaceId);
 
     return NextResponse.json({
       ok: true,
@@ -39,6 +43,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const incoming: LinearSequenceCampaign[] = Array.isArray(body.campaigns)
@@ -58,9 +65,16 @@ export async function POST(req: NextRequest) {
     const nowIso = new Date().toISOString();
 
     const upsertStmt = db.prepare(`
-      INSERT OR REPLACE INTO linear_campaigns (
-        id, name, code, status, created_at, updated_at, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO linear_campaigns (
+        id, workspace_id, name, code, status, created_at, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        code = excluded.code,
+        status = excluded.status,
+        updated_at = excluded.updated_at,
+        metadata_json = excluded.metadata_json
+      WHERE linear_campaigns.workspace_id = excluded.workspace_id
     `);
 
     let synced = 0;
@@ -69,6 +83,7 @@ export async function POST(req: NextRequest) {
         if (!camp || typeof camp.id !== "string" || !camp.id.trim()) continue;
         upsertStmt.run(
           camp.id.trim(),
+          auth.workspaceId,
           camp.name || "Secuencia",
           camp.code || "01_lists",
           camp.status || "active",

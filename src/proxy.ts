@@ -52,6 +52,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(homeUrl);
   }
 
+  if (session && cleanPath.startsWith("/admin") && session.role !== "super_admin") {
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = "/";
+    homeUrl.search = "";
+    return NextResponse.redirect(homeUrl);
+  }
+
   return handleI18nRouting(request);
 }
 

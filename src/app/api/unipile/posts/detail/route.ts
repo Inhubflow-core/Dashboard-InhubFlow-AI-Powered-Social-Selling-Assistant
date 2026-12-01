@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { unipile } from "@/lib/unipile/client";
 import { extractUnipilePostMedia } from "@/lib/unipile/post-media";
 import { getStoredAccounts } from "@/lib/unipile/store";
@@ -21,6 +22,9 @@ const isAccountHealthy = (acc: any) => {
  * de PDF/documento o diapositivas que la búsqueda general no siempre incluye.
  */
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const postId = typeof body?.postId === "string" ? body.postId.trim() : "";

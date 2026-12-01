@@ -89,13 +89,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!res.ok) return null;
         return (await res.json()) as { authenticated?: boolean; user?: SaaSUser | null };
       })
-      .then((data) => {
+      .then((data: { authenticated?: boolean; user?: SaaSUser | null; actingUser?: SaaSUser | null } | null) => {
         if (cancelled || !data?.authenticated || !data.user) return;
         const remoteUser = data.user;
         upsertStoredUser(remoteUser);
-        const prevSessionId = getSessionUser().id;
         setSessionUserId(remoteUser.id);
-        if (remoteUser.role !== "super_admin" || prevSessionId !== remoteUser.id) {
+        if (remoteUser.role === "super_admin" && data.actingUser && data.actingUser.id !== remoteUser.id) {
+          upsertStoredUser(data.actingUser);
+          setCurrentUserId(data.actingUser.id);
+        } else if (remoteUser.role !== "super_admin") {
+          setCurrentUserId(remoteUser.id);
+        } else {
           setCurrentUserId(remoteUser.id);
         }
       })
@@ -132,6 +136,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [currentUser, sessionUser, allUsers]);
 
   const switchUser = (userId: string) => {
+    if (sessionUser.role !== "super_admin" && userId !== sessionUser.id) {
+      return;
+    }
     setCurrentUserId(userId);
     const targetUser = getStoredUsers().find((u) => u.id === userId);
     if (targetUser) {
@@ -140,6 +147,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveAccountId(targetAcc.id);
       }
     }
+    if (sessionUser.role === "super_admin") {
+      fetch("/api/auth/switch-workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: userId }),
+      }).catch(() => {});
+    }
   };
 
   const resetToSessionUser = () => {
@@ -147,6 +161,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchSessionUser = (newSessionUserId: string) => {
+    if (sessionUser.role !== "super_admin" && newSessionUserId !== sessionUser.id) {
+      return;
+    }
     setSessionUserId(newSessionUserId);
     setCurrentUserId(newSessionUserId);
     const targetUser = getStoredUsers().find((u) => u.id === newSessionUserId);

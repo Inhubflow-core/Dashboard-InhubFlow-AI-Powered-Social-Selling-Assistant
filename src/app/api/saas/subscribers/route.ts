@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/lib/auth/session";
 import {
   listSaasSubscribers,
   createSaasSubscriber,
@@ -9,7 +10,10 @@ import {
 import { getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier, SubscriptionStatus } from "@/lib/saas/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const subscribers = listSaasSubscribers();
     const stats = getGlobalSaaSStatsFromDb();
@@ -31,6 +35,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const { email, name, companyName, planTier, slotsLimit, subscriptionStatus } = body;
@@ -75,6 +82,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     const { id, companyName, name, planTier, slotsLimit, subscriptionStatus } = body;
@@ -117,6 +127,9 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

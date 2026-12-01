@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -64,6 +65,9 @@ function rowToMonitorPayload(row: any) {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const level = searchParams.get("level");
@@ -77,8 +81,8 @@ export async function GET(req: NextRequest) {
         );
       }
       const rows = db
-        .prepare("SELECT * FROM signal_monitors WHERE level = ? ORDER BY updated_at DESC")
-        .all(level);
+        .prepare("SELECT * FROM signal_monitors WHERE workspace_id = ? AND level = ? ORDER BY updated_at DESC")
+        .all(auth.workspaceId, level);
       return NextResponse.json({
         ok: true,
         level,
@@ -87,8 +91,8 @@ export async function GET(req: NextRequest) {
     }
 
     const rows = db
-      .prepare("SELECT * FROM signal_monitors ORDER BY updated_at DESC")
-      .all();
+      .prepare("SELECT * FROM signal_monitors WHERE workspace_id = ? ORDER BY updated_at DESC")
+      .all(auth.workspaceId);
 
     return NextResponse.json({
       ok: true,
@@ -102,6 +106,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const level = String(body.level || "level_1") as SignalMonitorLevel;
@@ -130,8 +137,9 @@ export async function POST(req: NextRequest) {
     const nowIso = new Date().toISOString();
 
     const upsertStmt = db.prepare(`
-      INSERT OR REPLACE INTO signal_monitors (
+      INSERT INTO signal_monitors (
         id,
+        workspace_id,
         level,
         title,
         status,
@@ -141,7 +149,17 @@ export async function POST(req: NextRequest) {
         created_at,
         updated_at,
         metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        level = excluded.level,
+        title = excluded.title,
+        status = excluded.status,
+        leads_count = excluded.leads_count,
+        last_scan_at = excluded.last_scan_at,
+        last_scan_at_iso = excluded.last_scan_at_iso,
+        updated_at = excluded.updated_at,
+        metadata_json = excluded.metadata_json
+      WHERE signal_monitors.workspace_id = excluded.workspace_id
     `);
 
     let synced = 0;
@@ -157,6 +175,7 @@ export async function POST(req: NextRequest) {
 
         upsertStmt.run(
           mon.id.trim(),
+          auth.workspaceId,
           level,
           title,
           status,
@@ -186,6 +205,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     let id = searchParams.get("id");
@@ -203,7 +225,9 @@ export async function DELETE(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
-    const info = db.prepare("DELETE FROM signal_monitors WHERE id = ?").run(id.trim());
+    const info = db
+      .prepare("DELETE FROM signal_monitors WHERE id = ? AND workspace_id = ?")
+      .run(id.trim(), auth.workspaceId);
 
     return NextResponse.json({
       ok: true,

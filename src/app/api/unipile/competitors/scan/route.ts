@@ -1,4 +1,5 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+﻿import { requireAuth } from "@/lib/auth/session";
+import { NextRequest, NextResponse } from "next/server";
 import { unipile } from "@/lib/unipile/client";
 
 function extractIdentifier(url: string): string {
@@ -29,6 +30,9 @@ import {
 import { detectLeadLanguage } from "@/lib/signals/language-detector";
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json();
     let accountId = String(body.accountId || "").replace(/^acc-li-/, "").trim();

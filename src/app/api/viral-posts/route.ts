@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { CreatedPost } from "@/lib/viral-posts/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -56,12 +57,15 @@ function rowToCreatedPost(row: any): CreatedPost {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const db = getSocialSellingDb();
     const rows = db
-      .prepare("SELECT * FROM viral_posts ORDER BY created_at DESC")
-      .all();
+      .prepare("SELECT * FROM viral_posts WHERE workspace_id = ? ORDER BY created_at DESC")
+      .all(auth.workspaceId);
 
     return NextResponse.json({
       ok: true,
@@ -77,6 +81,9 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const incomingList: CreatedPost[] = Array.isArray(body.posts)
@@ -94,7 +101,7 @@ export async function POST(req: NextRequest) {
 
     const db = getSocialSellingDb();
     const upsertStmt = db.prepare(`
-      INSERT OR REPLACE INTO viral_posts (
+      INSERT INTO viral_posts (
         id,
         workspace_id,
         title,
@@ -114,6 +121,23 @@ export async function POST(req: NextRequest) {
         auto_like_comment,
         metadata_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title,
+        format = excluded.format,
+        content = excluded.content,
+        status = excluded.status,
+        scheduled_at = excluded.scheduled_at,
+        published_at = excluded.published_at,
+        target_account_id = excluded.target_account_id,
+        target_language = excluded.target_language,
+        linkedin_post_id = excluded.linkedin_post_id,
+        post_url = excluded.post_url,
+        lead_magnet_keyword = excluded.lead_magnet_keyword,
+        auto_dm_enabled = excluded.auto_dm_enabled,
+        auto_dm_message = excluded.auto_dm_message,
+        auto_like_comment = excluded.auto_like_comment,
+        metadata_json = excluded.metadata_json
+      WHERE viral_posts.workspace_id = excluded.workspace_id
     `);
 
     let synced = 0;
@@ -144,7 +168,7 @@ export async function POST(req: NextRequest) {
 
         upsertStmt.run(
           id,
-          "default",
+          auth.workspaceId,
           title,
           format || "text",
           content || "",
@@ -182,6 +206,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const id = req.nextUrl.searchParams.get("id");
     if (!id) {
@@ -192,7 +219,9 @@ export async function DELETE(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
-    const res = db.prepare("DELETE FROM viral_posts WHERE id = ?").run(id);
+    const res = db
+      .prepare("DELETE FROM viral_posts WHERE id = ? AND workspace_id = ?")
+      .run(id, auth.workspaceId);
 
     return NextResponse.json({
       ok: true,

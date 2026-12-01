@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSessionContext, requireSuperAdmin } from '@/lib/auth/session';
 import { handleUnipileWebhook, verifyUnipileSignature, getRecentWebhookEvents } from '@/lib/unipile/webhooks';
 import type { UnipileWebhookPayload } from '@/lib/unipile/types';
 import { getDemoWebhookEvents } from '@/lib/persistence/webhook-service';
@@ -16,12 +17,21 @@ export async function POST(req: NextRequest) {
     const signatureHeader = req.headers.get('unipile-signature') || req.headers.get('x-unipile-signature') || '';
     const secret = process.env.UNIPILE_WEBHOOK_SECRET || '';
 
-    // Si hay un secret configurado en .env, verificar firma (omitiendo si es prueba interna explicita)
-    const isInternalSimulation = req.headers.get('x-internal-simulation') === 'true';
-    if (process.env.NODE_ENV === 'production' && !secret) {
+    const simulationHeader = req.headers.get('x-internal-simulation') === 'true';
+    let allowSimulationBypass = false;
+    if (simulationHeader) {
+      if (process.env.NODE_ENV !== 'production' && process.env.INHUBFLOW_ENABLE_WEBHOOK_SIMULATOR === 'true') {
+        allowSimulationBypass = true;
+      } else {
+        const ctx = await getSessionContext(req);
+        allowSimulationBypass = Boolean(ctx?.isSuperAdmin);
+      }
+    }
+
+    if (process.env.NODE_ENV === 'production' && !secret && !allowSimulationBypass) {
       return NextResponse.json({ error: 'UNIPILE_WEBHOOK_SECRET no esta configurado.' }, { status: 503 });
     }
-    if (secret && !isInternalSimulation) {
+    if (secret && !allowSimulationBypass) {
       const isValid = verifyUnipileSignature(rawBody, signatureHeader, secret);
       if (!isValid) {
         return NextResponse.json({ error: 'Firma de webhook invalida o expirada' }, { status: 401 });
@@ -41,7 +51,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const auth = await requireSuperAdmin(req);
+  if (!auth.ok) return auth.response;
+
   const events = getRecentWebhookEvents(20);
   return NextResponse.json({
     status: 'online',

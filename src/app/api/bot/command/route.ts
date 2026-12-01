@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import {
   callGeminiMultimodal,
   executeApprovedAction,
@@ -806,6 +807,9 @@ async function getLinkedInAccountsDetails(): Promise<
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const locale = getBotLocale(typeof body.locale === "string" ? body.locale : undefined);

@@ -1,8 +1,12 @@
+import { requireAuth } from "@/lib/auth/session";
 import { unipile } from "@/lib/unipile/client";
 import { getStoredAccounts } from "@/lib/unipile/store";
 import { NextResponse } from "next/server";
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const { text, attachments } = body;

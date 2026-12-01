@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { Lead360Item, LeadListGroup } from "@/lib/leads/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -42,15 +43,26 @@ function rowToList(row: any): LeadListGroup {
 }
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const listId = searchParams.get("listId");
     const db = getSocialSellingDb();
 
-    const listRows = db.prepare("SELECT * FROM crm_lead_lists ORDER BY updated_at DESC").all();
+    const listRows = db
+      .prepare("SELECT * FROM crm_lead_lists WHERE workspace_id = ? ORDER BY updated_at DESC")
+      .all(auth.workspaceId);
     const leadRows = listId
-      ? db.prepare("SELECT * FROM crm_leads_360 WHERE list_id = ? ORDER BY updated_at DESC").all(listId)
-      : db.prepare("SELECT * FROM crm_leads_360 ORDER BY updated_at DESC").all();
+      ? db
+          .prepare(
+            "SELECT * FROM crm_leads_360 WHERE workspace_id = ? AND list_id = ? ORDER BY updated_at DESC"
+          )
+          .all(auth.workspaceId, listId)
+      : db
+          .prepare("SELECT * FROM crm_leads_360 WHERE workspace_id = ? ORDER BY updated_at DESC")
+          .all(auth.workspaceId);
 
     return NextResponse.json({
       ok: true,
@@ -65,6 +77,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const body = await req.json().catch(() => ({}));
     const incomingLists: LeadListGroup[] = Array.isArray(body.lists)
@@ -89,15 +104,34 @@ export async function POST(req: NextRequest) {
     const nowIso = new Date().toISOString();
 
     const upsertList = db.prepare(`
-      INSERT OR REPLACE INTO crm_lead_lists (
-        id, name, signal_level, leads_count, assigned_campaign, created_at, updated_at, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO crm_lead_lists (
+        id, workspace_id, name, signal_level, leads_count, assigned_campaign, created_at, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        signal_level = excluded.signal_level,
+        leads_count = excluded.leads_count,
+        assigned_campaign = excluded.assigned_campaign,
+        updated_at = excluded.updated_at,
+        metadata_json = excluded.metadata_json
+      WHERE crm_lead_lists.workspace_id = excluded.workspace_id
     `);
 
     const upsertLead = db.prepare(`
-      INSERT OR REPLACE INTO crm_leads_360 (
-        id, list_id, full_name, linkedin_url, stage, sequence_status, intent_score, language, created_at, updated_at, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO crm_leads_360 (
+        id, workspace_id, list_id, full_name, linkedin_url, stage, sequence_status, intent_score, language, created_at, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        list_id = excluded.list_id,
+        full_name = excluded.full_name,
+        linkedin_url = excluded.linkedin_url,
+        stage = excluded.stage,
+        sequence_status = excluded.sequence_status,
+        intent_score = excluded.intent_score,
+        language = excluded.language,
+        updated_at = excluded.updated_at,
+        metadata_json = excluded.metadata_json
+      WHERE crm_leads_360.workspace_id = excluded.workspace_id
     `);
 
     let syncedLists = 0;
@@ -108,6 +142,7 @@ export async function POST(req: NextRequest) {
         if (!lg || typeof lg.id !== "string" || !lg.id.trim()) continue;
         upsertList.run(
           lg.id.trim(),
+          auth.workspaceId,
           lg.name || "Lista Inteligente",
           lg.signalLevel || "level_1",
           Number(lg.leadsCount || 0),
@@ -123,6 +158,7 @@ export async function POST(req: NextRequest) {
         if (!lead || typeof lead.id !== "string" || !lead.id.trim()) continue;
         upsertLead.run(
           lead.id.trim(),
+          auth.workspaceId,
           lead.listId || "",
           lead.fullName || "Contacto",
           lead.linkedinUrl || "",
@@ -153,6 +189,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const body = await req.json().catch(() => ({}));
@@ -170,14 +209,20 @@ export async function DELETE(req: NextRequest) {
     let deletedCount = 0;
 
     if (leadId) {
-      const info = db.prepare("DELETE FROM crm_leads_360 WHERE id = ?").run(String(leadId).trim());
+      const info = db
+        .prepare("DELETE FROM crm_leads_360 WHERE id = ? AND workspace_id = ?")
+        .run(String(leadId).trim(), auth.workspaceId);
       deletedCount += info.changes;
     }
 
     if (listId) {
       const tx = db.transaction((targetListId: string) => {
-        const lInfo = db.prepare("DELETE FROM crm_lead_lists WHERE id = ?").run(targetListId);
-        const cInfo = db.prepare("DELETE FROM crm_leads_360 WHERE list_id = ?").run(targetListId);
+        const lInfo = db
+          .prepare("DELETE FROM crm_lead_lists WHERE id = ? AND workspace_id = ?")
+          .run(targetListId, auth.workspaceId);
+        const cInfo = db
+          .prepare("DELETE FROM crm_leads_360 WHERE list_id = ? AND workspace_id = ?")
+          .run(targetListId, auth.workspaceId);
         return lInfo.changes + cInfo.changes;
       });
       deletedCount += tx(String(listId).trim());
