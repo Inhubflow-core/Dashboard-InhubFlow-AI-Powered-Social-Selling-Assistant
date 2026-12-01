@@ -100,6 +100,7 @@ const settingsItems: NavItem[] = [
       { key: "linkedinAccounts", path: "/linkedin-accounts" },
       { key: "workspaceSettings", path: "/settings" },
       { key: "plans", path: "/plans" },
+      { key: "mobileApp", path: "/settings/app" },
     ],
   },
 ];
