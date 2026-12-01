@@ -2071,11 +2071,11 @@ export default function InhubBotAppPage() {
       : "w-14 h-14 sm:w-16 sm:h-16";
     const iconSizeClass = isHero ? "w-8 h-8" : "w-6 h-6 sm:w-7 sm:h-7";
     const idleButtonStyle = {
-      background: "#222222",
-      border: "1px solid rgba(255,255,255,0.12)",
+      background: "#000000",
+      border: "1.5px solid rgba(0,153,255,0.38)",
       boxShadow: isHero
-        ? "0 8px 24px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.1)"
-        : "0 6px 18px rgba(0,0,0,0.55), inset 0 1px 1px rgba(255,255,255,0.1)",
+        ? "0 0 20px rgba(0,153,255,0.18), inset 0 1px 1px rgba(255,255,255,0.06)"
+        : "0 0 16px rgba(0,153,255,0.15), inset 0 1px 1px rgba(255,255,255,0.06)",
     };
 
     return (
@@ -2121,7 +2121,7 @@ export default function InhubBotAppPage() {
                 className={`relative z-10 flex items-center justify-center rounded-full transition-all duration-150 select-none touch-none cursor-pointer disabled:opacity-40 ${circleSizeClass} ${
                   micActive
                     ? "scale-110 bg-red-500 text-white shadow-[0_0_32px_rgba(239,68,68,0.6)]"
-                    : "text-white hover:scale-105 active:scale-95"
+                    : "text-[#0099ff] hover:scale-105 active:scale-95"
                 }`}
                 style={!micActive ? idleButtonStyle : {}}
               >
@@ -2152,7 +2152,7 @@ export default function InhubBotAppPage() {
                 className={`relative z-10 flex items-center justify-center rounded-full transition-all duration-150 select-none touch-none cursor-pointer disabled:opacity-40 ${circleSizeClass} ${
                   liveMode
                     ? "scale-110 text-white shadow-[0_0_32px_rgba(16,185,129,0.6)]"
-                    : "text-white hover:scale-105 active:scale-95"
+                    : "text-[#0099ff] hover:scale-105 active:scale-95"
                 }`}
                 style={
                   liveMode
