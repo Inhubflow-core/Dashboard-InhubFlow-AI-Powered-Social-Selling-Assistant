@@ -88,23 +88,26 @@ export default function ResetPasswordForm() {
   return (
     <div className="flex w-full flex-1 flex-col lg:w-1/2 py-8 px-2 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
-        <div className="mb-8 flex justify-start lg:hidden">
+        <div className="mb-8 flex flex-col items-start gap-2.5">
           <Image
-            width={170}
-            height={38}
+            width={185}
+            height={42}
             src="/images/logo/inhubflow-logo-dark.png"
             alt="InhubFlow"
-            className="h-9 w-auto object-contain dark:hidden"
+            className="h-10 w-auto object-contain dark:hidden"
             priority
           />
           <Image
-            width={170}
-            height={38}
+            width={185}
+            height={42}
             src="/images/logo/inhubflow-logo-light.png"
             alt="InhubFlow"
-            className="hidden h-9 w-auto object-contain dark:block"
+            className="hidden h-10 w-auto object-contain dark:block"
             priority
           />
+          <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+            {t("brandTagline")}
+          </p>
         </div>
 
         <div>
