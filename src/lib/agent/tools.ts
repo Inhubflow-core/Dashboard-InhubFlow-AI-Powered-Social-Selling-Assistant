@@ -443,8 +443,8 @@ export const AGENT_GEMINI_TOOLS = [
 function wsFilter(tableAlias = ""): { clause: string; params: (ws: string) => unknown[] } {
   const col = tableAlias ? `${tableAlias}.workspace_id` : "workspace_id";
   return {
-    clause: `(${col} = ? OR ? = 'default')`,
-    params: (ws: string) => [ws, ws],
+    clause: `${col} = ?`,
+    params: (ws: string) => [ws],
   };
 }
 
@@ -459,15 +459,7 @@ function getPlatformSummaryScoped(workspaceId: string) {
         .get(...ws.params(workspaceId)) as { c: number } | undefined;
       return Number(r?.c || 0);
     } catch {
-      try {
-        const where = extraWhere ? `WHERE ${extraWhere}` : "";
-        const r = db.prepare(`SELECT COUNT(*) as c FROM ${table} ${where}`).get() as
-          | { c: number }
-          | undefined;
-        return Number(r?.c || 0);
-      } catch {
-        return 0;
-      }
+      return 0;
     }
   };
 
