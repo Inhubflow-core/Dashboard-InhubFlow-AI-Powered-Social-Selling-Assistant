@@ -270,10 +270,11 @@ export function getStoredLinearCampaigns(): LinearSequenceCampaign[] {
       return initialLinearCampaigns;
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       localStorage.setItem(LINEAR_CAMPAIGNS_KEY, JSON.stringify(initialLinearCampaigns));
       return initialLinearCampaigns;
     }
+    if (parsed.length === 0) return [];
     const sanitized = parsed.map(sanitizeLinearCampaign);
     if (
       /unipile/i.test(raw) ||

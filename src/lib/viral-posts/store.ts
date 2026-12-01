@@ -80,31 +80,10 @@ export function getStoredCreatedPosts(): CreatedPost[] {
         !p.title?.toLowerCase().includes("20 lugares. cierro el lunes") &&
         !p.title?.toLowerCase().includes("buscando 20 empresas b2b")
     );
-    const merged = [...clean];
-    let hadModifications = clean.length !== parsed.length;
-
-    for (const initPost of initialCreatedPosts) {
-      const existingIdx = merged.findIndex(
-        (p) =>
-          p.id === initPost.id ||
-          (p.linkedinPostId && initPost.linkedinPostId && p.linkedinPostId === initPost.linkedinPostId) ||
-          (p.title && initPost.title && p.title.trim().toLowerCase() === initPost.title.trim().toLowerCase())
-      );
-      if (existingIdx === -1) {
-        merged.push(initPost);
-        hadModifications = true;
-      } else {
-        if (!merged[existingIdx].postUrl && initPost.postUrl) {
-          merged[existingIdx].postUrl = initPost.postUrl;
-          hadModifications = true;
-        }
-      }
+    if (clean.length !== parsed.length) {
+      localStorage.setItem(CREATED_POSTS_KEY, JSON.stringify(clean));
     }
-
-    if (hadModifications) {
-      localStorage.setItem(CREATED_POSTS_KEY, JSON.stringify(merged));
-    }
-    return merged;
+    return clean;
   } catch {
     return initialCreatedPosts;
   }

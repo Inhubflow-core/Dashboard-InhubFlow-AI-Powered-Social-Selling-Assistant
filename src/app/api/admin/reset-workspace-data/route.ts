@@ -77,6 +77,13 @@ export async function POST(req: NextRequest) {
       safeDelete("webhook_events");
       safeDelete("agent_messages_v1");
       safeDelete("agent_sessions_v1");
+
+      // 6. Registrar marca de reset global para propagar limpieza a todos los navegadores
+      const resetNow = new Date().toISOString();
+      db.prepare(
+        `INSERT OR REPLACE INTO workspace_settings_v2 (key, updated_at, payload_json)
+         VALUES ('global_reset_at', ?, ?)`
+      ).run(resetNow, JSON.stringify({ resetAt: resetNow }));
     })();
 
     // Devolver los posts publicados preservados para sincronizar el navegador limpio

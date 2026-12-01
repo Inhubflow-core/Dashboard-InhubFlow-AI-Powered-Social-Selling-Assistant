@@ -90,8 +90,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!res.ok) return null;
         return (await res.json()) as { authenticated?: boolean; user?: SaaSUser | null };
       })
-      .then((data: { authenticated?: boolean; user?: SaaSUser | null; actingUser?: SaaSUser | null } | null) => {
+      .then((data: { authenticated?: boolean; user?: SaaSUser | null; actingUser?: SaaSUser | null; globalResetAt?: string | null } | null) => {
         if (cancelled || !data?.authenticated || !data.user) return;
+        if (typeof window !== "undefined" && data.globalResetAt) {
+          try {
+            const lastApplied = localStorage.getItem("inhubflow_last_applied_reset_at") || "";
+            if (data.globalResetAt > lastApplied) {
+              const emptyKeys = [
+                "inhubflow_leads_360",
+                "inhubflow_leads_lists",
+                "inhubflow_signals_l1",
+                "inhubflow_signals_l2",
+                "inhubflow_signals_l3",
+                "inhubflow_signals_l3_groups",
+                "inhubflow_signals_leads",
+                "inhubflow_linear_campaigns",
+                "inhubflow_campaign_leads_tracker_v1",
+                "inhubflow_pipeline_deals",
+                "inhubflow_pipeline_deleted_deals",
+                "inhubflow_inbox_conversations",
+                "inhubflow_created_posts",
+              ];
+              for (const k of emptyKeys) localStorage.setItem(k, "[]");
+              const removeKeys = [
+                "inhubflow_active_campaign",
+                "inhubflow_modeling_template",
+                "inhubflow_editing_created_post",
+                "inhubflow_viral_radar_cache",
+                "inhubbot_sessions_v1",
+                "inhubbot_active_session_v1",
+              ];
+              for (const k of removeKeys) localStorage.removeItem(k);
+              localStorage.setItem("inhubflow_last_applied_reset_at", data.globalResetAt);
+            }
+          } catch {}
+        }
         const remoteUser = data.user;
         upsertStoredUser(remoteUser);
         setSessionUserId(remoteUser.id);
