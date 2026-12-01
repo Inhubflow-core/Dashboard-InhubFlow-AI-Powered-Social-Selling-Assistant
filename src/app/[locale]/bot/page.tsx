@@ -2071,10 +2071,11 @@ export default function InhubBotAppPage() {
       : "w-14 h-14 sm:w-16 sm:h-16";
     const iconSizeClass = isHero ? "w-8 h-8" : "w-6 h-6 sm:w-7 sm:h-7";
     const idleButtonStyle = {
-      background: "linear-gradient(135deg, #00aaff 0%, #0070cc 100%)",
+      background: "#222222",
+      border: "1px solid rgba(255,255,255,0.12)",
       boxShadow: isHero
-        ? "0 0 28px rgba(0,153,255,0.48), inset 0 1px 1px rgba(255,255,255,0.3)"
-        : "0 0 22px rgba(0,153,255,0.42), inset 0 1px 1px rgba(255,255,255,0.28)",
+        ? "0 8px 24px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.1)"
+        : "0 6px 18px rgba(0,0,0,0.55), inset 0 1px 1px rgba(255,255,255,0.1)",
     };
 
     return (
