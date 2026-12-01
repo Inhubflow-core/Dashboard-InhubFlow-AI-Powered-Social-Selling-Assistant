@@ -5,6 +5,7 @@ import { cn } from "@/utils";
 import { useTranslations } from "next-intl";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import BetaBadge from "../components/common/BetaBadge";
 import { useSidebar } from "../context/SidebarContext";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -354,7 +355,7 @@ const AppSidebar: React.FC = () => {
       <div className="flex shrink-0 h-[76px] items-center justify-center border-b border-gray-300 dark:border-gray-800 -mx-5 px-5 transition-all duration-300">
         <Link href="/" className="flex items-center justify-center w-full">
           {isExpanded || isHovered || isMobileOpen ? (
-            <div className="flex items-center justify-center">
+            <div className="flex items-center justify-center gap-2">
               <Image
                 className="dark:hidden h-10 w-auto object-contain transition-all duration-200"
                 src="/images/logo/inhubflow-logo-dark.png"
@@ -371,6 +372,7 @@ const AppSidebar: React.FC = () => {
                 height={42}
                 priority
               />
+              <BetaBadge />
             </div>
           ) : (
             <div className="flex items-center justify-center">

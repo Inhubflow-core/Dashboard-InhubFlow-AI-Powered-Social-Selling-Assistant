@@ -1,5 +1,6 @@
 "use client";
 
+import BetaBadge from "@/components/common/BetaBadge";
 import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import NotificationDropdown from "@/components/header/NotificationDropdown";
 import LanguageSwitcher from "@/components/header/LanguageSwitcher";
@@ -76,7 +77,7 @@ const AppHeader: React.FC = () => {
             )}
           </button>
 
-          <Link href="/" className="xl:hidden">
+          <Link href="/" className="flex items-center gap-2 xl:hidden">
             <Image
               width={140}
               height={32}
@@ -93,6 +94,7 @@ const AppHeader: React.FC = () => {
               alt="InhubFlow"
               style={{ width: "auto", height: "32px" }}
             />
+            <BetaBadge />
           </Link>
 
           <button
