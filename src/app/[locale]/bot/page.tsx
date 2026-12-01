@@ -750,6 +750,15 @@ export default function InhubBotAppPage() {
   const [liveMode, setLiveMode] = useState(false);
   const [isBotSpeaking, setIsBotSpeaking] = useState(false);
   const [isVoiceMenuOpen, setIsVoiceMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [loggedUser, setLoggedUser] = useState<{
+    name: string;
+    email: string;
+    avatarUrl?: string;
+    companyName?: string;
+    planTier?: string;
+  } | null>(null);
+  const [userAvatarFailed, setUserAvatarFailed] = useState(false);
   const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>("");
   const [emotion, setEmotion] = useState<InHubEmotion>("idle");
   const [recognitionSupported, setRecognitionSupported] = useState(true);
@@ -946,6 +955,29 @@ export default function InhubBotAppPage() {
       setSelectedVoiceUri(savedVoice);
     } catch {}
   }, [locale]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.authenticated) return;
+        const u = data.actingUser || data.user;
+        if (!u) return;
+        setUserAvatarFailed(false);
+        setLoggedUser({
+          name: String(u.name || u.email || "Usuario"),
+          email: String(u.email || ""),
+          avatarUrl: typeof u.avatarUrl === "string" && u.avatarUrl.trim() ? u.avatarUrl.trim() : undefined,
+          companyName: typeof u.companyName === "string" && u.companyName.trim() ? u.companyName.trim() : undefined,
+          planTier: typeof u.planTier === "string" ? u.planTier : undefined,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -2230,6 +2262,117 @@ export default function InhubBotAppPage() {
           >
             <RotateCcw className="w-4 h-4" />
           </button>
+
+          {/* Avatar del usuario logado */}
+          {loggedUser && (() => {
+            const initials = loggedUser.name
+              .split(/\s+/)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() || "")
+              .join("") || "U";
+            const rawAvatar = loggedUser.avatarUrl;
+            const resolvedAvatar =
+              rawAvatar && rawAvatar.startsWith("http") && rawAvatar.includes("licdn.com")
+                ? `/api/proxy-image?url=${encodeURIComponent(rawAvatar)}`
+                : rawAvatar;
+
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsVoiceMenuOpen(false);
+                  setIsAccountMenuOpen((prev) => !prev);
+                }}
+                className={`relative flex items-center justify-center w-9 h-9 rounded-full overflow-hidden border transition cursor-pointer shrink-0 ${
+                  isAccountMenuOpen
+                    ? "border-[#0099ff] ring-2 ring-[#0099ff]/40"
+                    : "border-[#0099ff]/45 hover:border-[#0099ff]"
+                }`}
+                title={`${loggedUser.name}${loggedUser.email ? ` (${loggedUser.email})` : ""}`}
+                aria-label={loggedUser.name}
+              >
+                {resolvedAvatar && !userAvatarFailed ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={resolvedAvatar}
+                    alt={loggedUser.name}
+                    onError={() => setUserAvatarFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="w-full h-full flex items-center justify-center bg-[#0099ff]/25 text-white text-xs font-bold">
+                    {initials}
+                  </span>
+                )}
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-black" />
+              </button>
+            );
+          })()}
+
+          {isAccountMenuOpen && loggedUser && (
+            <>
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setIsAccountMenuOpen(false)}
+              />
+              <div
+                className="absolute right-0 top-11 z-40 w-64 rounded-2xl border border-[#0099ff]/25 p-3 shadow-2xl space-y-2.5"
+                style={{ background: "rgba(10, 14, 22, 0.97)", backdropFilter: "blur(16px)" }}
+              >
+                <div className="flex items-center gap-2.5 pb-2 border-b border-white/10">
+                  <div className="w-10 h-10 rounded-full overflow-hidden border border-[#0099ff]/40 shrink-0 flex items-center justify-center bg-[#0099ff]/20 text-white text-xs font-bold">
+                    {loggedUser.avatarUrl && !userAvatarFailed ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={
+                          loggedUser.avatarUrl.startsWith("http") && loggedUser.avatarUrl.includes("licdn.com")
+                            ? `/api/proxy-image?url=${encodeURIComponent(loggedUser.avatarUrl)}`
+                            : loggedUser.avatarUrl
+                        }
+                        alt={loggedUser.name}
+                        onError={() => setUserAvatarFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      loggedUser.name.slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-white truncate">{loggedUser.name}</p>
+                    {loggedUser.email && (
+                      <p className="text-[11px] text-slate-400 truncate">{loggedUser.email}</p>
+                    )}
+                    {loggedUser.companyName && loggedUser.companyName !== loggedUser.name && (
+                      <p className="text-[10px] text-[#70c4ff] truncate">{loggedUser.companyName}</p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <a
+                    href={`/${locale}`}
+                    className="w-full text-left px-2.5 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-white/8 hover:text-white transition flex items-center justify-between"
+                  >
+                    <span>
+                      {locale === "en" ? "Open Dashboard" : locale === "pt-BR" ? "Abrir Dashboard" : "Ir al Dashboard"}
+                    </span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[#5abaff]" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await fetch("/api/auth/logout", { method: "POST" });
+                      } catch {}
+                      window.location.href = `/${locale}/signin`;
+                    }}
+                    className="w-full text-left px-2.5 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/15 transition cursor-pointer"
+                  >
+                    {locale === "en" ? "Sign out" : locale === "pt-BR" ? "Sair da conta" : "Cerrar sesión"}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
 
           {isVoiceMenuOpen && (
             <>
