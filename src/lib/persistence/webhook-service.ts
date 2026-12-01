@@ -229,6 +229,8 @@ function handleProductionInboundMessage(
     meta.lastMessageAt = sentAt;
     meta.crmStageId = "active_conversation";
     if (chatId) meta.unipileChatId = chatId;
+    const inboundAccId = getString(payload.account_id, data.account_id);
+    if (inboundAccId && !meta.accountId) meta.accountId = inboundAccId;
     meta.messages = messages;
 
     db.prepare(
@@ -242,11 +244,13 @@ function handleProductionInboundMessage(
     ).run(chatId || null, nowIso, JSON.stringify(meta), existingConv.id, workspaceId);
   } else if (body) {
     const newConvId = chatId ? `conv-${chatId}` : `conv-${randomUUID()}`;
+    const inboundAccId = getString(payload.account_id, data.account_id);
     const newConvMeta = {
       id: newConvId,
       leadId: matchedLead?.id || "",
       leadName: senderName,
       unipileChatId: chatId || undefined,
+      ...(inboundAccId ? { accountId: inboundAccId } : {}),
       crmStageId: "active_conversation",
       unread: true,
       lastMessage: body,

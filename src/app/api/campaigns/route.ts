@@ -1,4 +1,9 @@
 import { requireAuth } from "@/lib/auth/session";
+import {
+  getMemberScopeContext,
+  matchesMemberScope,
+  stampMemberOwnership,
+} from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,13 +32,18 @@ export async function GET(req: NextRequest) {
 
   try {
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     const rows = db
       .prepare("SELECT * FROM linear_campaigns WHERE workspace_id = ? ORDER BY code ASC")
       .all(auth.workspaceId);
 
+    const campaigns = rows
+      .map(rowToLinearCampaign)
+      .filter((c) => matchesMemberScope(c as unknown as Record<string, unknown>, scope));
+
     return NextResponse.json({
       ok: true,
-      campaigns: rows.map(rowToLinearCampaign),
+      campaigns,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al consultar campañas";
@@ -62,6 +72,7 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     const nowIso = new Date().toISOString();
 
     const upsertStmt = db.prepare(`
@@ -79,8 +90,12 @@ export async function POST(req: NextRequest) {
 
     let synced = 0;
     const tx = db.transaction((items: LinearSequenceCampaign[]) => {
-      for (const camp of items) {
-        if (!camp || typeof camp.id !== "string" || !camp.id.trim()) continue;
+      for (const rawCamp of items) {
+        if (!rawCamp || typeof rawCamp.id !== "string" || !rawCamp.id.trim()) continue;
+        const camp = stampMemberOwnership(
+          rawCamp as unknown as Record<string, unknown>,
+          scope
+        ) as unknown as LinearSequenceCampaign;
         upsertStmt.run(
           camp.id.trim(),
           auth.workspaceId,

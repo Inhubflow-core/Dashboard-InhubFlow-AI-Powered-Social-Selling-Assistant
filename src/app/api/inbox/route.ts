@@ -1,4 +1,9 @@
 import { requireAuth } from "@/lib/auth/session";
+import {
+  getMemberScopeContext,
+  matchesMemberScope,
+  stampMemberOwnership,
+} from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { ChatConversation } from "@/lib/inbox/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,13 +32,18 @@ export async function GET(req: NextRequest) {
 
   try {
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     const rows = db
       .prepare("SELECT * FROM inbox_conversations_v2 WHERE workspace_id = ? ORDER BY updated_at DESC")
       .all(auth.workspaceId);
 
+    const conversations = rows
+      .map(rowToConversation)
+      .filter((c) => matchesMemberScope(c as unknown as Record<string, unknown>, scope));
+
     return NextResponse.json({
       ok: true,
-      conversations: rows.map(rowToConversation),
+      conversations,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al consultar inbox";
@@ -62,6 +72,7 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     const nowIso = new Date().toISOString();
     const upsertStmt = db.prepare(`
       INSERT INTO inbox_conversations_v2 (
@@ -80,8 +91,12 @@ export async function POST(req: NextRequest) {
 
     let synced = 0;
     const tx = db.transaction((items: ChatConversation[]) => {
-      for (const conv of items) {
-        if (!conv || typeof conv.id !== "string" || !conv.id.trim()) continue;
+      for (const rawConv of items) {
+        if (!rawConv || typeof rawConv.id !== "string" || !rawConv.id.trim()) continue;
+        const conv = stampMemberOwnership(
+          rawConv as unknown as Record<string, unknown>,
+          scope
+        ) as unknown as ChatConversation;
         upsertStmt.run(
           conv.id.trim(),
           auth.workspaceId,

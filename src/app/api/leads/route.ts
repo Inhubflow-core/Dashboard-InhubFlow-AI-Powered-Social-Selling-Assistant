@@ -1,4 +1,9 @@
 import { requireAuth } from "@/lib/auth/session";
+import {
+  getMemberScopeContext,
+  matchesMemberScope,
+  stampMemberOwnership,
+} from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { Lead360Item, LeadListGroup } from "@/lib/leads/types";
 import { NextRequest, NextResponse } from "next/server";
@@ -50,6 +55,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const listId = searchParams.get("listId");
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
 
     const listRows = db
       .prepare("SELECT * FROM crm_lead_lists WHERE workspace_id = ? ORDER BY updated_at DESC")
@@ -64,10 +70,17 @@ export async function GET(req: NextRequest) {
           .prepare("SELECT * FROM crm_leads_360 WHERE workspace_id = ? ORDER BY updated_at DESC")
           .all(auth.workspaceId);
 
+    const lists = listRows
+      .map(rowToList)
+      .filter((l) => matchesMemberScope(l as unknown as Record<string, unknown>, scope));
+    const leads = leadRows
+      .map(rowToLead)
+      .filter((l) => matchesMemberScope(l as unknown as Record<string, unknown>, scope));
+
     return NextResponse.json({
       ok: true,
-      lists: listRows.map(rowToList),
-      leads: leadRows.map(rowToLead),
+      lists,
+      leads,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al consultar leads";
@@ -101,6 +114,7 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     const nowIso = new Date().toISOString();
 
     const upsertList = db.prepare(`
@@ -138,8 +152,12 @@ export async function POST(req: NextRequest) {
     let syncedLeads = 0;
 
     const tx = db.transaction(() => {
-      for (const lg of incomingLists) {
-        if (!lg || typeof lg.id !== "string" || !lg.id.trim()) continue;
+      for (const rawLg of incomingLists) {
+        if (!rawLg || typeof rawLg.id !== "string" || !rawLg.id.trim()) continue;
+        const lg = stampMemberOwnership(
+          rawLg as unknown as Record<string, unknown>,
+          scope
+        ) as unknown as LeadListGroup;
         upsertList.run(
           lg.id.trim(),
           auth.workspaceId,
@@ -154,8 +172,12 @@ export async function POST(req: NextRequest) {
         syncedLists += 1;
       }
 
-      for (const lead of incomingLeads) {
-        if (!lead || typeof lead.id !== "string" || !lead.id.trim()) continue;
+      for (const rawLead of incomingLeads) {
+        if (!rawLead || typeof rawLead.id !== "string" || !rawLead.id.trim()) continue;
+        const lead = stampMemberOwnership(
+          rawLead as unknown as Record<string, unknown>,
+          scope
+        ) as unknown as Lead360Item;
         upsertLead.run(
           lead.id.trim(),
           auth.workspaceId,

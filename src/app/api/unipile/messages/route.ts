@@ -1,4 +1,6 @@
 import { requireAuth } from '@/lib/auth/session';
+import { getMemberScopeContext, isAccountAllowedForAuth } from '@/lib/auth/member-scope';
+import { getSocialSellingDb } from '@/lib/persistence/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 
@@ -23,14 +25,33 @@ export async function POST(req: NextRequest) {
       targetAccountId = targetAccountId.replace(/^acc-li-/, '').trim() || undefined;
     }
 
+    const db = getSocialSellingDb();
+    const memberScope = getMemberScopeContext(db, auth);
+    if (targetAccountId && !isAccountAllowedForAuth(db, auth, targetAccountId)) {
+      return NextResponse.json(
+        { ok: false, error: 'No tienes permiso para operar esta cuenta de LinkedIn.' },
+        { status: 403 }
+      );
+    }
+
+    if (!targetAccountId && memberScope.scoped) {
+      if (!memberScope.primaryAccountId) {
+        return NextResponse.json(
+          { ok: false, error: 'Tu usuario aún no tiene una cuenta de LinkedIn asignada.' },
+          { status: 403 }
+        );
+      }
+      targetAccountId = memberScope.primaryAccountId.replace(/^acc-li-/, '').trim();
+    }
+
     if (!targetAccountId) {
       try {
         const accounts = await unipile.listAccounts();
         const accList = Array.isArray(accounts) ? accounts : ((accounts as any).items || []);
-        const activeAcc =
-          accList.find((a: any) => a.status === 'OK' || a.status === 'CONNECTED' || a.id) ||
-          accList[0];
-        if (activeAcc) targetAccountId = activeAcc.id;
+        const scopedAcc = accList.find((a: any) =>
+          a?.id && isAccountAllowedForAuth(db, auth, String(a.id))
+        );
+        if (scopedAcc) targetAccountId = scopedAcc.id;
       } catch (err) {
         console.warn('[api/unipile/messages] Error buscando cuenta Unipile:', err);
       }
@@ -163,6 +184,13 @@ export async function GET(req: NextRequest) {
     }
 
     if (accountId) {
+      const db = getSocialSellingDb();
+      if (!isAccountAllowedForAuth(db, auth, accountId)) {
+        return NextResponse.json(
+          { ok: false, error: 'No tienes permiso para consultar chats de esta cuenta.' },
+          { status: 403 }
+        );
+      }
       const chats = await unipile.listChats(accountId);
       return NextResponse.json({ ok: true, data: chats });
     }

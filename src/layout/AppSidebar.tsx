@@ -134,6 +134,7 @@ const AppSidebar: React.FC = () => {
   const t = useTranslations("sidebar");
 
   const isMember = currentUser?.role === "member";
+  const canManageTeam = isSuperAdmin || (!isMember && (currentUser?.slotsLimit ?? 1) > 1);
   const visibleNavItems = useMemo(() => {
     if (isMember) {
       return navItems.filter((item) => item.key !== "team");
@@ -448,8 +449,8 @@ const AppSidebar: React.FC = () => {
                 </Link>
               )}
 
-              {/* Admin / Team Link for Workspace Owners */}
-              {!isMember && (
+              {/* Admin / Team Link only for Multi-Slot Admins (5/10 slots) & SuperAdmin */}
+              {canManageTeam && (
                 <Link
                   href="/team"
                   title={!isExpanded && !isHovered ? t("items.teamAdmin") : undefined}

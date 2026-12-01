@@ -3791,6 +3791,22 @@ assert(
   'Controles de simulación restringidos a SuperAdmin/desarrollo en MyPosts y Campaigns'
 );
 
+const sidebarCode = fs.readFileSync('src/layout/AppSidebar.tsx', 'utf8');
+const campaignsApiCode = fs.readFileSync('src/app/api/campaigns/route.ts', 'utf8');
+const inboxApiCode = fs.readFileSync('src/app/api/inbox/route.ts', 'utf8');
+const leadsApiCode = fs.readFileSync('src/app/api/leads/route.ts', 'utf8');
+const unipileMsgCode = fs.readFileSync('src/app/api/unipile/messages/route.ts', 'utf8');
+assert(
+  fs.existsSync('src/lib/auth/member-scope.ts') &&
+    sidebarCode.includes('canManageTeam') &&
+    sidebarCode.includes('slotsLimit') &&
+    campaignsApiCode.includes('matchesMemberScope') &&
+    inboxApiCode.includes('matchesMemberScope') &&
+    leadsApiCode.includes('matchesMemberScope') &&
+    unipileMsgCode.includes('isAccountAllowedForAuth'),
+  'Roles: 1-slot oculta /team y miembros quedan aislados en campañas, inbox, leads y mensajes Unipile'
+);
+
 // Limpieza de base de datos de test
 
 db.close();
