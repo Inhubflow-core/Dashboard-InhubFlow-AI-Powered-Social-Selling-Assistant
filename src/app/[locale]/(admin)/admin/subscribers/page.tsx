@@ -53,6 +53,7 @@ export default function AdminSubscribersPage() {
   const [editModalInitialTab, setEditModalInitialTab] = useState<UserModalTab>("profile");
   const [selectedUser, setSelectedUser] = useState<SaaSUser | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isResettingData, setIsResettingData] = useState(false);
 
   // Formulario de Creación
   const [newEmail, setNewEmail] = useState("");
@@ -193,6 +194,74 @@ export default function AdminSubscribersPage() {
     setTimeout(() => setNotice(null), 3500);
   };
 
+  const handleResetOperationalData = async () => {
+    const confirmed = confirm(
+      "¿Resetear TODOS los leads, listas, pipeline, campañas, radares de señales, inbox y borradores?\n\nSe conservarán intactos:\n• Toda tu configuración y Base de Conocimiento del Asistente SDR IA\n• Tus publicaciones ya publicadas en LinkedIn\n• Usuarios y cuentas conectadas"
+    );
+    if (!confirmed) return;
+
+    setIsResettingData(true);
+    try {
+      const res = await fetch("/api/admin/reset-workspace-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "all" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo completar el reset.");
+      }
+
+      if (typeof window !== "undefined") {
+        // Poner explícitamente en [] las cachés operativas para evitar que se recarguen datos mock
+        const emptyArrayKeys = [
+          "inhubflow_leads_360",
+          "inhubflow_leads_lists",
+          "inhubflow_signals_l1",
+          "inhubflow_signals_l2",
+          "inhubflow_signals_l3",
+          "inhubflow_signals_l3_groups",
+          "inhubflow_signals_leads",
+          "inhubflow_linear_campaigns",
+          "inhubflow_campaign_leads_tracker_v1",
+          "inhubflow_pipeline_deals",
+          "inhubflow_pipeline_deleted_deals",
+          "inhubflow_inbox_conversations",
+        ];
+        for (const k of emptyArrayKeys) {
+          localStorage.setItem(k, "[]");
+        }
+        // Conservar en el navegador únicamente los posts ya publicados en LinkedIn
+        const published = Array.isArray(data.publishedPosts) ? data.publishedPosts : [];
+        localStorage.setItem("inhubflow_created_posts", JSON.stringify(published));
+
+        const removeKeys = [
+          "inhubflow_active_campaign",
+          "inhubflow_modeling_template",
+          "inhubflow_editing_created_post",
+          "inhubflow_viral_radar_cache",
+          "inhubbot_sessions_v1",
+          "inhubbot_active_session_v1",
+        ];
+        for (const k of removeKeys) {
+          localStorage.removeItem(k);
+        }
+      }
+
+      await loadData();
+      refreshUserData();
+      setNotice(
+        `Reset completado: datos operativos limpiados. Preservados: ${data.preserved?.publishedPosts ?? 0} posts publicados y la configuración del Asistente SDR IA.`
+      );
+      setTimeout(() => setNotice(null), 6000);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Error al resetear datos.");
+      setTimeout(() => setNotice(null), 5000);
+    } finally {
+      setIsResettingData(false);
+    }
+  };
+
   const handleDelete = async (id: string, email: string) => {
     if (confirm(t("confirmDelete", { email }))) {
       try {
@@ -255,10 +324,21 @@ export default function AdminSubscribersPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isResettingData}
+              onClick={handleResetOperationalData}
+              className="inline-flex items-center gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-400 cursor-pointer"
+              title="Limpia leads, campañas, radares, inbox y borradores preservando SDR IA y posts publicados"
+            >
+              <Trash2 className="size-4" />
+              <span>{isResettingData ? "Limpiando..." : "Resetear Datos"}</span>
+            </button>
+
             <button
               onClick={() => setIsCreateModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2.5 text-sm font-medium text-white shadow-theme-xs transition hover:bg-[#0088e6]"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2.5 text-sm font-medium text-white shadow-theme-xs transition hover:bg-[#0088e6] cursor-pointer"
             >
               <Plus className="size-4" />
               <span>{t("newSubscriberBtn")}</span>
