@@ -1,5 +1,6 @@
 "use client";
 
+import AuthBrandHeader from "@/components/auth/AuthBrandHeader";
 import Input from "@/components/form/input/InputField";
 import Label from "@/components/form/Label";
 import Button from "@/components/ui/button/Button";
@@ -8,7 +9,6 @@ import { Link, useRouter } from "@/i18n/navigation";
 import { EyeCloseIcon, EyeIcon } from "@/icons";
 import type { SaaSUser } from "@/lib/saas/types";
 import { useTranslations } from "next-intl";
-import Image from "next/image";
 import React, { useState } from "react";
 
 export default function ResetPasswordForm() {
@@ -88,27 +88,7 @@ export default function ResetPasswordForm() {
   return (
     <div className="flex w-full flex-1 flex-col lg:w-1/2 py-8 px-2 sm:px-6">
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center">
-        <div className="mb-8 flex flex-col items-start gap-2.5">
-          <Image
-            width={185}
-            height={42}
-            src="/images/logo/inhubflow-logo-dark.png"
-            alt="InhubFlow"
-            className="h-10 w-auto object-contain dark:hidden"
-            priority
-          />
-          <Image
-            width={185}
-            height={42}
-            src="/images/logo/inhubflow-logo-light.png"
-            alt="InhubFlow"
-            className="hidden h-10 w-auto object-contain dark:block"
-            priority
-          />
-          <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-            {t("brandTagline")}
-          </p>
-        </div>
+        <AuthBrandHeader />
 
         <div>
           <div className="mb-6 sm:mb-8">
