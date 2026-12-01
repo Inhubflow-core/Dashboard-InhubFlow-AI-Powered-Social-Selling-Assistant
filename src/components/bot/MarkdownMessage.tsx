@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-function renderInline(text: string): React.ReactNode {
+function renderInline(text: string, isLight: boolean): React.ReactNode {
   const tokenRegex =
     /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s]+|\*[^*\n]+\*)/g;
   const parts = text.split(tokenRegex);
@@ -13,7 +13,7 @@ function renderInline(text: string): React.ReactNode {
 
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-white">
+        <strong key={idx} className={`font-semibold ${isLight ? "text-slate-900" : "text-white"}`}>
           {part.slice(2, -2)}
         </strong>
       );
@@ -23,7 +23,11 @@ function renderInline(text: string): React.ReactNode {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-black/50 border border-white/10 text-[#70c4ff] text-[12px] font-mono"
+          className={`px-1.5 py-0.5 rounded border text-[12px] font-mono ${
+            isLight
+              ? "bg-slate-200/80 border-slate-300 text-[#0070cc]"
+              : "bg-black/50 border-white/10 text-[#70c4ff]"
+          }`}
         >
           {part.slice(1, -1)}
         </code>
@@ -38,7 +42,9 @@ function renderInline(text: string): React.ReactNode {
           href={mdLinkMatch[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#5abaff] underline underline-offset-2 hover:text-white break-all"
+          className={`underline underline-offset-2 break-all ${
+            isLight ? "text-[#0070cc] hover:text-[#0099ff]" : "text-[#5abaff] hover:text-white"
+          }`}
         >
           {mdLinkMatch[1]}
         </a>
@@ -54,7 +60,9 @@ function renderInline(text: string): React.ReactNode {
             href={cleaned}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#5abaff] underline underline-offset-2 hover:text-white break-all"
+            className={`underline underline-offset-2 break-all ${
+              isLight ? "text-[#0070cc] hover:text-[#0099ff]" : "text-[#5abaff] hover:text-white"
+            }`}
           >
             {cleaned}
           </a>
@@ -65,7 +73,7 @@ function renderInline(text: string): React.ReactNode {
 
     if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
       return (
-        <em key={idx} className="italic text-slate-200">
+        <em key={idx} className={`italic ${isLight ? "text-slate-700" : "text-slate-200"}`}>
           {part.slice(1, -1)}
         </em>
       );
@@ -75,7 +83,7 @@ function renderInline(text: string): React.ReactNode {
   });
 }
 
-function CodeBlock({ code, lang }: { code: string; lang?: string }) {
+function CodeBlock({ code, lang, isLight }: { code: string; lang?: string; isLight: boolean }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -85,7 +93,11 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   };
 
   return (
-    <div className="my-2 rounded-xl overflow-hidden border border-white/10 bg-black/60">
+    <div
+      className={`my-2 rounded-xl overflow-hidden border ${
+        isLight ? "border-slate-200 bg-slate-900" : "border-white/10 bg-black/60"
+      }`}
+    >
       <div className="flex items-center justify-between px-3 py-1.5 bg-white/5 border-b border-white/8 text-[10px] text-slate-400">
         <span className="uppercase tracking-wider">{lang || "texto"}</span>
         <button
@@ -104,7 +116,7 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   );
 }
 
-export function MarkdownMessage({ text }: { text: string }) {
+export function MarkdownMessage({ text, isLight = false }: { text: string; isLight?: boolean }) {
   const blocks: React.ReactNode[] = [];
   const lines = text.split("\n");
   let i = 0;
@@ -112,7 +124,6 @@ export function MarkdownMessage({ text }: { text: string }) {
   while (i < lines.length) {
     const line = lines[i];
 
-    // Bloque de código ```
     if (line.trim().startsWith("```")) {
       const lang = line.trim().slice(3).trim();
       const codeLines: string[] = [];
@@ -121,45 +132,46 @@ export function MarkdownMessage({ text }: { text: string }) {
         codeLines.push(lines[i]);
         i++;
       }
-      i++; // saltar cierre ```
-      blocks.push(<CodeBlock key={`code-${i}`} code={codeLines.join("\n")} lang={lang} />);
+      i++;
+      blocks.push(
+        <CodeBlock key={`code-${i}`} code={codeLines.join("\n")} lang={lang} isLight={isLight} />
+      );
       continue;
     }
 
-    // Encabezados ### / ## / #
     const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const cls =
         level === 1
-          ? "text-base font-bold text-white mt-2.5 mb-1"
+          ? `text-base font-bold mt-2.5 mb-1 ${isLight ? "text-slate-900" : "text-white"}`
           : level === 2
-            ? "text-[15px] font-semibold text-white mt-2 mb-1"
-            : "text-sm font-semibold text-[#70c4ff] mt-2 mb-0.5";
+            ? `text-[15px] font-semibold mt-2 mb-1 ${isLight ? "text-slate-900" : "text-white"}`
+            : `text-sm font-semibold mt-2 mb-0.5 ${isLight ? "text-[#0070cc]" : "text-[#70c4ff]"}`;
       blocks.push(
         <div key={`h-${i}`} className={cls}>
-          {renderInline(headingMatch[2])}
+          {renderInline(headingMatch[2], isLight)}
         </div>
       );
       i++;
       continue;
     }
 
-    // Cita >
     if (line.trim().startsWith("> ")) {
       blocks.push(
         <blockquote
           key={`q-${i}`}
-          className="my-1.5 pl-3 border-l-2 border-[#0099ff]/60 text-slate-300 italic text-[13px]"
+          className={`my-1.5 pl-3 border-l-2 border-[#0099ff]/60 italic text-[13px] ${
+            isLight ? "text-slate-600" : "text-slate-300"
+          }`}
         >
-          {renderInline(line.trim().slice(2))}
+          {renderInline(line.trim().slice(2), isLight)}
         </blockquote>
       );
       i++;
       continue;
     }
 
-    // Lista no ordenada (- / * / •)
     if (/^\s*[-*•]\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
@@ -170,7 +182,7 @@ export function MarkdownMessage({ text }: { text: string }) {
         <ul key={`ul-${i}`} className="my-1.5 space-y-1 pl-4 list-disc marker:text-[#0099ff]">
           {items.map((item, idx) => (
             <li key={idx} className="leading-relaxed">
-              {renderInline(item)}
+              {renderInline(item, isLight)}
             </li>
           ))}
         </ul>
@@ -178,7 +190,6 @@ export function MarkdownMessage({ text }: { text: string }) {
       continue;
     }
 
-    // Lista ordenada (1. / 2.)
     if (/^\s*\d+\.\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
@@ -186,10 +197,15 @@ export function MarkdownMessage({ text }: { text: string }) {
         i++;
       }
       blocks.push(
-        <ol key={`ol-${i}`} className="my-1.5 space-y-1 pl-4 list-decimal marker:text-[#5abaff] marker:font-semibold">
+        <ol
+          key={`ol-${i}`}
+          className={`my-1.5 space-y-1 pl-4 list-decimal marker:font-semibold ${
+            isLight ? "marker:text-[#0070cc]" : "marker:text-[#5abaff]"
+          }`}
+        >
           {items.map((item, idx) => (
             <li key={idx} className="leading-relaxed">
-              {renderInline(item)}
+              {renderInline(item, isLight)}
             </li>
           ))}
         </ol>
@@ -197,17 +213,15 @@ export function MarkdownMessage({ text }: { text: string }) {
       continue;
     }
 
-    // Línea vacía
     if (!line.trim()) {
       blocks.push(<div key={`sp-${i}`} className="h-2" />);
       i++;
       continue;
     }
 
-    // Párrafo normal
     blocks.push(
       <p key={`p-${i}`} className="leading-relaxed">
-        {renderInline(line)}
+        {renderInline(line, isLight)}
       </p>
     );
     i++;

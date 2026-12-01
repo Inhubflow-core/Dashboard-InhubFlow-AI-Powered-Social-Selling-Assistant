@@ -59,6 +59,8 @@ import {
   MessageSquare,
   Copy,
   PhoneOff,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 interface ActionCard {
@@ -751,6 +753,8 @@ export default function InhubBotAppPage() {
   const [liveMode, setLiveMode] = useState(false);
   const [isBotSpeaking, setIsBotSpeaking] = useState(false);
   const [isVoiceMenuOpen, setIsVoiceMenuOpen] = useState(false);
+  const [botTheme, setBotTheme] = useState<"dark" | "light">("dark");
+  const isLight = botTheme === "light";
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [loggedUser, setLoggedUser] = useState<{
     name: string;
@@ -954,8 +958,22 @@ export default function InhubBotAppPage() {
     try {
       const savedVoice = window.localStorage.getItem(`inhub_bot_neural_voice_${locale}`) || "";
       setSelectedVoiceUri(savedVoice);
+      const savedTheme = window.localStorage.getItem("inhub_bot_theme_v1");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        setBotTheme(savedTheme);
+      }
     } catch {}
   }, [locale]);
+
+  const toggleBotTheme = useCallback(() => {
+    setBotTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem("inhub_bot_theme_v1", next);
+      } catch {}
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -2070,32 +2088,48 @@ export default function InhubBotAppPage() {
       ? "w-[74px] h-[74px] sm:w-20 sm:h-20"
       : "w-14 h-14 sm:w-16 sm:h-16";
     const iconSizeClass = isHero ? "w-8 h-8" : "w-6 h-6 sm:w-7 sm:h-7";
-    const idleButtonStyle = {
-      background: "#000000",
-      border: "1.5px solid rgba(0,153,255,0.38)",
-      boxShadow: isHero
-        ? "0 0 20px rgba(0,153,255,0.18), inset 0 1px 1px rgba(255,255,255,0.06)"
-        : "0 0 16px rgba(0,153,255,0.15), inset 0 1px 1px rgba(255,255,255,0.06)",
-    };
+    const idleButtonStyle = isLight
+      ? {
+          background: "#ffffff",
+          border: "1.5px solid rgba(0,153,255,0.35)",
+          boxShadow: isHero
+            ? "0 8px 24px rgba(0,153,255,0.16), 0 2px 6px rgba(15,23,42,0.06)"
+            : "0 6px 18px rgba(0,153,255,0.14), 0 2px 5px rgba(15,23,42,0.05)",
+        }
+      : {
+          background: "#000000",
+          border: "1.5px solid rgba(0,153,255,0.38)",
+          boxShadow: isHero
+            ? "0 0 20px rgba(0,153,255,0.18), inset 0 1px 1px rgba(255,255,255,0.06)"
+            : "0 0 16px rgba(0,153,255,0.15), inset 0 1px 1px rgba(255,255,255,0.06)",
+        };
 
     return (
       <div
         className={`px-4 flex flex-col items-center justify-center shrink-0 ${
           isHero
             ? "pt-2 pb-3.5"
-            : "py-2.5 border-t border-[#0099ff]/12"
+            : `py-2.5 border-t ${isLight ? "border-slate-200" : "border-[#0099ff]/12"}`
         }`}
         style={{
-          background: isHero
-            ? "linear-gradient(180deg, rgba(0,0,0,0) 0%, #000000 35%)"
-            : "linear-gradient(180deg, rgba(0,153,255,0.04) 0%, #000000 100%)",
+          background: isLight
+            ? isHero
+              ? "linear-gradient(180deg, rgba(255,255,255,0) 0%, #ffffff 35%)"
+              : "linear-gradient(180deg, #f8fafc 0%, #ffffff 100%)"
+            : isHero
+              ? "linear-gradient(180deg, rgba(0,0,0,0) 0%, #000000 35%)"
+              : "linear-gradient(180deg, rgba(0,153,255,0.04) 0%, #000000 100%)",
         }}
       >
         {active && inputValue.trim() && (
           <div
             className={`${
               isHero ? "mb-3" : "mb-2"
-            } max-w-xs sm:max-w-md px-3.5 py-1.5 rounded-full bg-[#0099ff]/15 border border-[#0099ff]/40 text-xs text-white text-center truncate`}
+            } max-w-xs sm:max-w-md px-3.5 py-1.5 rounded-full border text-xs text-center truncate ${
+              isLight
+                ? "bg-[#f0f9ff] border-[#0099ff]/35 text-slate-800"
+                : "bg-[#0099ff]/15 border-[#0099ff]/40 text-white"
+            }`}
           >
             “{inputValue.trim()}”
           </div>
@@ -2188,22 +2222,30 @@ export default function InhubBotAppPage() {
 
   return (
     <div
-      className="fixed inset-0 flex flex-col w-full overflow-hidden font-sans text-slate-100"
-      style={{ background: "#000000" }}
+      className={`fixed inset-0 flex flex-col w-full overflow-hidden font-sans transition-colors duration-200 ${
+        isLight ? "text-slate-900" : "text-slate-100"
+      }`}
+      style={{ background: isLight ? "#ffffff" : "#000000" }}
     >
       {/* Top Header */}
       <header
-        className="relative flex items-center justify-between px-4 py-3 shrink-0 border-b border-[#0099ff]/15 backdrop-blur z-30"
-        style={{ background: "rgba(0,0,0,0.88)" }}
+        className={`relative flex items-center justify-between px-4 py-3 shrink-0 border-b backdrop-blur z-30 transition-colors duration-200 ${
+          isLight ? "border-slate-200" : "border-[#0099ff]/15"
+        }`}
+        style={{ background: isLight ? "rgba(255,255,255,0.92)" : "rgba(0,0,0,0.88)" }}
       >
-        {/* Botón de sesiones (versión dark del botón móvil de la Landing Page, sin texto) */}
+        {/* Botón de sesiones */}
         <button
           type="button"
           onClick={() => setIsSessionsMenuOpen((prev) => !prev)}
           className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
-            isSessionsMenuOpen
-              ? "bg-white/15 border-white/25 text-white"
-              : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white"
+            isLight
+              ? isSessionsMenuOpen
+                ? "bg-slate-200 border-slate-300 text-slate-900"
+                : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+              : isSessionsMenuOpen
+                ? "bg-white/15 border-white/25 text-white"
+                : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white"
           }`}
           aria-expanded={isSessionsMenuOpen}
           aria-label={ui.sessionsPanelTitle}
@@ -2246,11 +2288,26 @@ export default function InhubBotAppPage() {
         <div className="relative flex items-center gap-2">
           <button
             type="button"
+            onClick={toggleBotTheme}
+            className={`flex items-center justify-center w-9 h-9 rounded-xl transition border cursor-pointer ${
+              isLight
+                ? "bg-slate-100 text-amber-500 hover:bg-slate-200 border-slate-200"
+                : "bg-white/5 text-slate-300 hover:text-white hover:bg-white/10 border-white/8"
+            }`}
+            title={isLight ? "Cambiar a modo oscuro" : "Cambiar a modo claro"}
+            aria-label={isLight ? "Cambiar a modo oscuro" : "Cambiar a modo claro"}
+          >
+            {isLight ? <Moon className="w-4 h-4 text-slate-700" /> : <Sun className="w-4 h-4 text-amber-300" />}
+          </button>
+          <button
+            type="button"
             onClick={() => setIsVoiceMenuOpen((prev) => !prev)}
             className={`flex items-center justify-center w-9 h-9 rounded-xl transition border cursor-pointer ${
               isVoiceMenuOpen
-                ? "bg-[#0099ff]/20 text-white border-[#0099ff]/50"
-                : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border-white/8"
+                ? "bg-[#0099ff]/20 text-[#0099ff] border-[#0099ff]/50"
+                : isLight
+                  ? "bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 border-slate-200"
+                  : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border-white/8"
             }`}
             title={ui.voicePickerTitle}
             aria-label={ui.voicePickerTitle}
@@ -2270,7 +2327,9 @@ export default function InhubBotAppPage() {
             className={`flex items-center justify-center w-9 h-9 rounded-xl transition border cursor-pointer ${
               voiceEnabled
                 ? "bg-[#0099ff] text-white shadow-lg shadow-[#0099ff]/20 border-[#0099ff]/50"
-                : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border-white/8"
+                : isLight
+                  ? "bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 border-slate-200"
+                  : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border-white/8"
             }`}
             title={voiceEnabled ? ui.voiceDisableTitle : ui.voiceEnableTitle}
           >
@@ -2278,7 +2337,11 @@ export default function InhubBotAppPage() {
           </button>
           <button
             onClick={handleClearChat}
-            className="flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 transition border border-white/8 cursor-pointer"
+            className={`flex items-center justify-center w-9 h-9 rounded-xl transition border cursor-pointer ${
+              isLight
+                ? "bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 border-slate-200"
+                : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border-white/8"
+            }`}
             title={ui.resetChatTitle}
           >
             <RotateCcw className="w-4 h-4" />
@@ -2455,22 +2518,28 @@ export default function InhubBotAppPage() {
         aria-hidden={!isSessionsMenuOpen}
       />
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-[82vw] max-w-[300px] h-full flex flex-col border-r border-white/10 shadow-2xl transform transition-transform duration-300 ease-out will-change-transform ${
-          isSessionsMenuOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
-        style={{ background: "#0b0f17" }}
+        className={`fixed inset-y-0 left-0 z-50 w-[82vw] max-w-[300px] h-full flex flex-col border-r shadow-2xl transform transition-transform duration-300 ease-out will-change-transform ${
+          isLight ? "border-slate-200" : "border-white/10"
+        } ${isSessionsMenuOpen ? "translate-x-0" : "-translate-x-full"}`}
+        style={{ background: isLight ? "#f8fafc" : "#0b0f17" }}
         aria-hidden={!isSessionsMenuOpen}
       >
         {/* Top bar del sidebar */}
         <div className="flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[#0099ff] shadow-[0_0_10px_#0099ff]" />
-            <span className="text-sm font-semibold tracking-tight text-white">Inhub</span>
+            <span className={`text-sm font-semibold tracking-tight ${isLight ? "text-slate-900" : "text-white"}`}>
+              Inhub
+            </span>
           </div>
           <button
             type="button"
             onClick={() => setIsSessionsMenuOpen(false)}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
+              isLight
+                ? "text-slate-500 hover:text-slate-900 hover:bg-slate-200/70"
+                : "text-slate-400 hover:text-white hover:bg-white/10"
+            }`}
             aria-label="Close"
           >
             <X className="w-4 h-4" />
@@ -2482,15 +2551,19 @@ export default function InhubBotAppPage() {
           <button
             type="button"
             onClick={() => startNewSession()}
-            className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-medium text-white bg-white/8 hover:bg-white/14 border border-white/10 transition cursor-pointer"
+            className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-medium border transition cursor-pointer ${
+              isLight
+                ? "text-slate-800 bg-white hover:bg-slate-100 border-slate-200 shadow-xs"
+                : "text-white bg-white/8 hover:bg-white/14 border-white/10"
+            }`}
           >
-            <Plus className="w-4 h-4 text-[#5abaff]" />
+            <Plus className="w-4 h-4 text-[#0099ff]" />
             <span>{ui.newConversationBtn}</span>
           </button>
         </div>
 
         {/* Etiqueta "Recientes" */}
-        <div className="px-4 pb-2 text-[11px] font-medium uppercase tracking-wider text-slate-400 shrink-0">
+        <div className={`px-4 pb-2 text-[11px] font-medium uppercase tracking-wider shrink-0 ${isLight ? "text-slate-500" : "text-slate-400"}`}>
           {ui.sessionsPanelTitle}
         </div>
 
@@ -2519,19 +2592,23 @@ export default function InhubBotAppPage() {
                     }
                   }}
                   className={`group flex items-center justify-between gap-2 px-3 py-2.5 rounded-full transition cursor-pointer ${
-                    isActive
-                      ? "bg-[#0099ff]/18 text-white"
-                      : "text-slate-300 hover:bg-white/7 hover:text-white"
+                    isLight
+                      ? isActive
+                        ? "bg-[#0099ff]/12 text-[#0070cc] font-medium"
+                        : "text-slate-700 hover:bg-slate-200/60 hover:text-slate-900"
+                      : isActive
+                        ? "bg-[#0099ff]/18 text-white"
+                        : "text-slate-300 hover:bg-white/7 hover:text-white"
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <MessageSquare
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? "text-[#5abaff]" : "text-slate-500 group-hover:text-slate-300"
+                        isActive ? "text-[#0099ff]" : "text-slate-400 group-hover:text-slate-500"
                       }`}
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-normal truncate leading-snug">{s.title}</p>
+                      <p className="text-[13px] truncate leading-snug">{s.title}</p>
                       <p className="text-[10px] text-slate-500 truncate">
                         {dateLabel} · {ui.messagesCountLabel(userTurns)}
                       </p>
@@ -2541,7 +2618,7 @@ export default function InhubBotAppPage() {
                     type="button"
                     tabIndex={isSessionsMenuOpen ? 0 : -1}
                     onClick={(e) => handleDeleteSession(s.id, e)}
-                    className="p-1.5 rounded-full text-slate-500 hover:text-rose-400 hover:bg-rose-500/15 transition shrink-0 cursor-pointer opacity-75 sm:opacity-0 sm:group-hover:opacity-100"
+                    className="p-1.5 rounded-full text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition shrink-0 cursor-pointer opacity-75 sm:opacity-0 sm:group-hover:opacity-100"
                     title={ui.deleteSessionTitle}
                     aria-label={ui.deleteSessionTitle}
                   >
@@ -2555,8 +2632,8 @@ export default function InhubBotAppPage() {
 
         {/* Footer del sidebar con la cuenta logada */}
         {loggedUser && (
-          <div className="px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/8 shrink-0">
-            <div className="flex items-center gap-2.5 px-3 py-1.5 text-xs text-slate-400">
+          <div className={`px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t shrink-0 ${isLight ? "border-slate-200" : "border-white/8"}`}>
+            <div className={`flex items-center gap-2.5 px-3 py-1.5 text-xs ${isLight ? "text-slate-600" : "text-slate-400"}`}>
               <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               <span className="truncate">{loggedUser.email || loggedUser.name}</span>
             </div>
@@ -2731,10 +2808,18 @@ export default function InhubBotAppPage() {
       {/* ── GEMINI HERO ── */}
       {!liveMode && messages.length <= 1 && !isSending && (
         <div className="flex flex-col items-center justify-center flex-1 min-h-0 overflow-y-auto px-6 py-3">
-          <h1 className="text-[28px] sm:text-4xl font-light text-white tracking-tight mb-1 text-center">
+          <h1
+            className={`text-[28px] sm:text-4xl font-light tracking-tight mb-1 text-center ${
+              isLight ? "text-slate-900" : "text-white"
+            }`}
+          >
             {ui.greetingTitle}
           </h1>
-          <p className="text-[17px] sm:text-lg font-light text-white text-center leading-snug mb-5">
+          <p
+            className={`text-[17px] sm:text-lg font-light text-center leading-snug mb-5 ${
+              isLight ? "text-slate-600" : "text-white"
+            }`}
+          >
             {ui.greetingSubtitle}
           </p>
 
@@ -2743,8 +2828,9 @@ export default function InhubBotAppPage() {
             <div
               className="absolute inset-0 rounded-full blur-3xl pointer-events-none"
               style={{
-                background:
-                  "radial-gradient(circle, rgba(0,153,255,0.65) 0%, rgba(0,112,204,0.32) 45%, transparent 76%)",
+                background: isLight
+                  ? "radial-gradient(circle, rgba(0,153,255,0.28) 0%, rgba(0,112,204,0.12) 45%, transparent 76%)"
+                  : "radial-gradient(circle, rgba(0,153,255,0.65) 0%, rgba(0,112,204,0.32) 45%, transparent 76%)",
                 transform: "scale(2.35)",
               }}
             />
@@ -2752,8 +2838,9 @@ export default function InhubBotAppPage() {
             <div
               className="absolute inset-0 rounded-full blur-2xl pointer-events-none"
               style={{
-                background:
-                  "radial-gradient(circle, rgba(0,153,255,0.88) 0%, rgba(0,153,255,0.42) 52%, transparent 78%)",
+                background: isLight
+                  ? "radial-gradient(circle, rgba(0,153,255,0.38) 0%, rgba(0,153,255,0.16) 52%, transparent 78%)"
+                  : "radial-gradient(circle, rgba(0,153,255,0.88) 0%, rgba(0,153,255,0.42) 52%, transparent 78%)",
                 transform: "scale(1.65)",
               }}
             />
@@ -2761,8 +2848,9 @@ export default function InhubBotAppPage() {
             <div
               className="absolute inset-0 rounded-full blur-md pointer-events-none"
               style={{
-                background:
-                  "radial-gradient(circle, rgba(90,186,255,0.8) 0%, rgba(0,153,255,0.45) 55%, transparent 80%)",
+                background: isLight
+                  ? "radial-gradient(circle, rgba(90,186,255,0.35) 0%, rgba(0,153,255,0.16) 55%, transparent 80%)"
+                  : "radial-gradient(circle, rgba(90,186,255,0.8) 0%, rgba(0,153,255,0.45) 55%, transparent 80%)",
                 transform: "scale(1.18)",
               }}
             />
@@ -2849,12 +2937,24 @@ export default function InhubBotAppPage() {
                       handleSend(chip.label, undefined, undefined, null);
                     }}
                     disabled={isSending || isListening}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-50 hover:border-[#0099ff]/60 hover:text-white"
-                    style={{
-                      background: "rgba(0,153,255,0.09)",
-                      border: "1px solid rgba(0,153,255,0.28)",
-                      color: "#bde2fc",
-                    }}
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-50 ${
+                      isLight
+                        ? "hover:border-[#0099ff]/60 hover:bg-[#e0f2fe]"
+                        : "hover:border-[#0099ff]/60 hover:text-white"
+                    }`}
+                    style={
+                      isLight
+                        ? {
+                            background: "#f0f9ff",
+                            border: "1px solid rgba(0,153,255,0.28)",
+                            color: "#0369a1",
+                          }
+                        : {
+                            background: "rgba(0,153,255,0.09)",
+                            border: "1px solid rgba(0,153,255,0.28)",
+                            color: "#bde2fc",
+                          }
+                    }
                   >
                     <span className="text-[#0099ff] shrink-0">{chip.icon}</span>
                     <span>{chip.label}</span>
@@ -2877,14 +2977,18 @@ export default function InhubBotAppPage() {
                 className={`flex flex-col ${isUser ? "items-end" : "items-start"} max-w-full`}
               >
                 <div
-                  className={`max-w-[92%] sm:max-w-[78%] rounded-2xl px-4 py-3 shadow-md ${
+                  className={`max-w-[92%] sm:max-w-[78%] rounded-2xl px-4 py-3 ${
                     isUser
-                      ? "bg-[#0099ff] text-white rounded-br-xs"
-                      : "text-slate-100 rounded-bl-xs"
+                      ? "bg-[#0099ff] text-white rounded-br-xs shadow-md"
+                      : isLight
+                        ? "text-slate-800 rounded-bl-xs shadow-xs"
+                        : "text-slate-100 rounded-bl-xs shadow-md"
                   }`}
                   style={
                     !isUser
-                      ? { background: "rgba(0,153,255,0.08)", border: "1px solid rgba(0,153,255,0.15)" }
+                      ? isLight
+                        ? { background: "#f1f5f9", border: "1px solid #e2e8f0" }
+                        : { background: "rgba(0,153,255,0.08)", border: "1px solid rgba(0,153,255,0.15)" }
                       : {}
                   }
                 >
@@ -2920,7 +3024,7 @@ export default function InhubBotAppPage() {
                         ))}
                       </div>
                     ) : (
-                      <MarkdownMessage text={m.text} />
+                      <MarkdownMessage text={m.text} isLight={isLight} />
                     )
                   )}
 
@@ -3480,18 +3584,30 @@ export default function InhubBotAppPage() {
 
       {/* Quick Action Chips */}
       {!liveMode && messages.length > 1 && (
-        <div className="px-3 py-2 overflow-x-auto flex gap-2 no-scrollbar shrink-0 border-t border-[#0099ff]/12">
+        <div
+          className={`px-3 py-2 overflow-x-auto flex gap-2 no-scrollbar shrink-0 border-t ${
+            isLight ? "border-slate-200 bg-white" : "border-[#0099ff]/12"
+          }`}
+        >
           {ui.quickActions.map((chip, idx) => (
             <button
               key={idx}
               onClick={() => handleSend(chip, undefined, undefined, null)}
               disabled={isSending || isListening}
               className="shrink-0 text-xs px-3 py-1.5 rounded-full transition disabled:opacity-50 cursor-pointer"
-              style={{
-                background: "rgba(0,153,255,0.08)",
-                border: "1px solid rgba(0,153,255,0.2)",
-                color: "#a8d8f8",
-              }}
+              style={
+                isLight
+                  ? {
+                      background: "#f0f9ff",
+                      border: "1px solid rgba(0,153,255,0.25)",
+                      color: "#0369a1",
+                    }
+                  : {
+                      background: "rgba(0,153,255,0.08)",
+                      border: "1px solid rgba(0,153,255,0.2)",
+                      color: "#a8d8f8",
+                    }
+              }
             >
               {chip}
             </button>
@@ -3505,8 +3621,10 @@ export default function InhubBotAppPage() {
       {/* Bottom Command Input Bar */}
       {!liveMode && (
       <footer
-        className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 border-t border-[#0099ff]/12"
-        style={{ background: "#000000" }}
+        className={`p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 border-t ${
+          isLight ? "border-slate-200" : "border-[#0099ff]/12"
+        }`}
+        style={{ background: isLight ? "#ffffff" : "#000000" }}
       >
         {fileError && (
           <div className="max-w-4xl mx-auto mb-2 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between">
@@ -3572,7 +3690,11 @@ export default function InhubBotAppPage() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isSending}
-            className="flex items-center justify-center w-11 h-11 rounded-2xl bg-white/6 text-[#70c4ff] hover:text-white hover:bg-[#0099ff]/20 border border-[#0099ff]/25 transition shrink-0 cursor-pointer disabled:opacity-40"
+            className={`flex items-center justify-center w-11 h-11 rounded-2xl border transition shrink-0 cursor-pointer disabled:opacity-40 ${
+              isLight
+                ? "bg-slate-100 text-[#0070cc] hover:bg-[#e0f2fe] border-slate-200"
+                : "bg-white/6 text-[#70c4ff] hover:text-white hover:bg-[#0099ff]/20 border-[#0099ff]/25"
+            }`}
             title={ui.cameraTitle}
             aria-label={ui.cameraTitle}
           >
@@ -3599,11 +3721,16 @@ export default function InhubBotAppPage() {
                     : ui.inputDefaultPlaceholder
               }
               disabled={isSending}
-              className="w-full h-11 px-4 rounded-2xl text-white text-sm focus:outline-none focus:ring-1 focus:ring-[#0099ff] transition"
-              style={{
-                background: "rgba(0,153,255,0.08)",
-                border: "1px solid rgba(0,153,255,0.25)",
-              }}
+              className={`w-full h-11 px-4 rounded-2xl text-sm focus:outline-none focus:ring-1 focus:ring-[#0099ff] transition ${
+                isLight
+                  ? "text-slate-900 placeholder:text-slate-400"
+                  : "text-white placeholder:text-slate-400"
+              }`}
+              style={
+                isLight
+                  ? { background: "#f1f5f9", border: "1px solid #e2e8f0" }
+                  : { background: "rgba(0,153,255,0.08)", border: "1px solid rgba(0,153,255,0.25)" }
+              }
             />
           </div>
 
