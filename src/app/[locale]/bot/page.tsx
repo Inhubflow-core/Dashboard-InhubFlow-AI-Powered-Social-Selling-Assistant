@@ -25,7 +25,7 @@ import {
 import {
   Mic,
   MicOff,
-  Radio,
+  AudioLines,
   SlidersHorizontal,
   Send,
   Volume2,
@@ -2053,6 +2053,7 @@ export default function InhubBotAppPage() {
 
   const renderPushToTalkDock = (variant: "hero" | "chat") => {
     const isHero = variant === "hero";
+    const micActive = isHoldingMic || (isListening && !liveMode);
     const active = isHoldingMic || isListening;
     const statusText = !recognitionSupported
       ? ui.micUnsupportedTitle
@@ -2060,9 +2061,20 @@ export default function InhubBotAppPage() {
         ? ui.liveModeSpeakingLabel
         : liveMode && isListening
           ? ui.liveModeListeningLabel
-          : active
+          : micActive
             ? ui.releaseToSendLabel
             : holdHint || ui.holdToTalkLabel;
+
+    const circleSizeClass = isHero
+      ? "w-[74px] h-[74px] sm:w-20 sm:h-20"
+      : "w-14 h-14 sm:w-16 sm:h-16";
+    const iconSizeClass = isHero ? "w-8 h-8" : "w-6 h-6 sm:w-7 sm:h-7";
+    const idleButtonStyle = {
+      background: "linear-gradient(135deg, #00aaff 0%, #0070cc 100%)",
+      boxShadow: isHero
+        ? "0 0 28px rgba(0,153,255,0.48), inset 0 1px 1px rgba(255,255,255,0.3)"
+        : "0 0 22px rgba(0,153,255,0.42), inset 0 1px 1px rgba(255,255,255,0.28)",
+    };
 
     return (
       <div
@@ -2086,9 +2098,10 @@ export default function InhubBotAppPage() {
             “{inputValue.trim()}”
           </div>
         )}
-        <div className="relative flex items-center justify-center gap-4">
+        <div className="relative flex items-center justify-center gap-5">
+          {/* Botón 1: Mantener presionado para enviar voz */}
           <div className="relative flex items-center justify-center">
-            {active && (
+            {micActive && (
               <span className="absolute inset-0 rounded-full bg-red-500/40 animate-ping pointer-events-none" />
             )}
             {recognitionSupported ? (
@@ -2101,33 +2114,20 @@ export default function InhubBotAppPage() {
                 }}
                 onPointerUp={handleMicPressEnd}
                 onContextMenu={(e) => e.preventDefault()}
-                aria-label={active ? ui.releaseToSendLabel : ui.holdToTalkLabel}
-                title={active ? ui.releaseToSendLabel : ui.holdToTalkLabel}
-                className={`relative z-10 flex items-center justify-center rounded-full transition-all duration-150 select-none touch-none cursor-pointer disabled:opacity-40 ${
-                  isHero ? "w-[74px] h-[74px] sm:w-20 sm:h-20" : "w-14 h-14 sm:w-16 sm:h-16"
-                } ${
-                  active
+                aria-label={micActive ? ui.releaseToSendLabel : ui.holdToTalkLabel}
+                title={micActive ? ui.releaseToSendLabel : ui.holdToTalkLabel}
+                className={`relative z-10 flex items-center justify-center rounded-full transition-all duration-150 select-none touch-none cursor-pointer disabled:opacity-40 ${circleSizeClass} ${
+                  micActive
                     ? "scale-110 bg-red-500 text-white shadow-[0_0_32px_rgba(239,68,68,0.6)]"
                     : "text-white hover:scale-105 active:scale-95"
                 }`}
-                style={
-                  !active
-                    ? {
-                        background: "linear-gradient(135deg, #00aaff 0%, #0070cc 100%)",
-                        boxShadow: isHero
-                          ? "0 0 28px rgba(0,153,255,0.48), inset 0 1px 1px rgba(255,255,255,0.3)"
-                          : "0 0 22px rgba(0,153,255,0.42), inset 0 1px 1px rgba(255,255,255,0.28)",
-                      }
-                    : {}
-                }
+                style={!micActive ? idleButtonStyle : {}}
               >
-                <Mic className={isHero ? "w-8 h-8" : "w-6 h-6 sm:w-7 sm:h-7"} />
+                <Mic className={iconSizeClass} />
               </button>
             ) : (
               <div
-                className={`flex items-center justify-center rounded-full bg-white/5 text-slate-500 border border-white/10 ${
-                  isHero ? "w-[74px] h-[74px]" : "w-14 h-14"
-                }`}
+                className={`flex items-center justify-center rounded-full bg-white/5 text-slate-500 border border-white/10 ${circleSizeClass}`}
                 title={ui.micUnsupportedTitle}
               >
                 <MicOff className={isHero ? "w-7 h-7" : "w-6 h-6"} />
@@ -2135,28 +2135,47 @@ export default function InhubBotAppPage() {
             )}
           </div>
 
+          {/* Botón 2: Hablar en vivo (mismo tamaño y estilo, ícono AudioLines) */}
           {recognitionSupported && (
-            <button
-              type="button"
-              onClick={toggleLiveMode}
-              title={liveMode ? ui.liveModeOnTitle : ui.liveModeOffTitle}
-              aria-label={liveMode ? ui.liveModeOnTitle : ui.liveModeOffTitle}
-              className={`flex items-center gap-1.5 rounded-full font-medium transition-all cursor-pointer border ${
-                isHero ? "px-3.5 py-2 text-xs" : "px-3 py-1.5 text-[11px]"
-              } ${
-                liveMode
-                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-400/50 shadow-[0_0_18px_rgba(16,185,129,0.28)]"
-                  : "bg-white/6 text-slate-300 hover:text-white hover:bg-white/10 border-white/15"
-              }`}
-            >
-              <Radio className={`w-3.5 h-3.5 ${liveMode ? "animate-pulse text-emerald-400" : ""}`} />
-              <span>{ui.liveModeBtn}</span>
-            </button>
+            <div className="relative flex items-center justify-center">
+              {liveMode && (
+                <span className="absolute inset-0 rounded-full bg-emerald-400/40 animate-ping pointer-events-none" />
+              )}
+              <button
+                type="button"
+                disabled={isHoldingMic}
+                onClick={toggleLiveMode}
+                title={liveMode ? ui.liveModeOnTitle : ui.liveModeOffTitle}
+                aria-label={liveMode ? ui.liveModeOnTitle : ui.liveModeOffTitle}
+                className={`relative z-10 flex items-center justify-center rounded-full transition-all duration-150 select-none touch-none cursor-pointer disabled:opacity-40 ${circleSizeClass} ${
+                  liveMode
+                    ? "scale-110 text-white shadow-[0_0_32px_rgba(16,185,129,0.6)]"
+                    : "text-white hover:scale-105 active:scale-95"
+                }`}
+                style={
+                  liveMode
+                    ? {
+                        background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+                        boxShadow:
+                          "0 0 30px rgba(16,185,129,0.58), inset 0 1px 1px rgba(255,255,255,0.3)",
+                      }
+                    : idleButtonStyle
+                }
+              >
+                <AudioLines className={`${iconSizeClass} ${liveMode ? "animate-pulse" : ""}`} />
+              </button>
+            </div>
           )}
         </div>
         <span
           className={`${isHero ? "mt-2.5 text-xs px-3" : "mt-1.5 text-[11px]"} font-medium text-center transition-colors ${
-            active ? "text-rose-300 animate-pulse" : holdHint ? "text-[#70c4ff]" : "text-slate-400"
+            liveMode
+              ? "text-emerald-300 animate-pulse"
+              : micActive
+                ? "text-rose-300 animate-pulse"
+                : holdHint
+                  ? "text-[#70c4ff]"
+                  : "text-slate-400"
           }`}
         >
           {statusText}
