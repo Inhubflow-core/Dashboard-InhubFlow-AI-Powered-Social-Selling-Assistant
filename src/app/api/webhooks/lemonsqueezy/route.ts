@@ -42,6 +42,13 @@ export async function POST(req: NextRequest) {
     const signature = req.headers.get("x-signature") || "";
     const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET?.trim() || "";
 
+    if (process.env.NODE_ENV === "production" && !secret) {
+      return NextResponse.json(
+        { error: "LEMONSQUEEZY_WEBHOOK_SECRET no está configurado en el servidor." },
+        { status: 503 }
+      );
+    }
+
     if (secret) {
       if (!signature) {
         return NextResponse.json(

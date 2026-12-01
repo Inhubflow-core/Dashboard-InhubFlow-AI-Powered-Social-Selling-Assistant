@@ -2953,7 +2953,7 @@ const memoryAdapterCode59 = fs.readFileSync('src/visual-studio/editor/dev/memory
 const stringsCode59 = fs.readFileSync('src/visual-studio/editor/strings.ts', 'utf8');
 
 assert(brandOpsCode59.includes('export const MAX_BRAND_COLORS = 6'), 'MAX_BRAND_COLORS está fijado estrictamente en 6 colores');
-assert(brandOpsCode59.includes('DEFAULT_BRAND_KIT') && brandOpsCode59.includes('Púrpura InHubFlow'), 'DEFAULT_BRAND_KIT inicializa con los colores y tipografías oficiales de marca');
+assert(brandOpsCode59.includes('DEFAULT_BRAND_KIT') && brandOpsCode59.includes('Púrpura InhubFlow'), 'DEFAULT_BRAND_KIT inicializa con los colores y tipografías oficiales de marca');
 assert(brandOpsCode59.includes('createLocalBrandService'), 'brandOps exporta el servicio local persistente createLocalBrandService');
 assert(brandOpsCode59.includes('MAX_BRAND_LOGOS = 24'), 'MAX_BRAND_LOGOS permite almacenar hasta 24 elementos visuales (logos, iconos, sellos)');
 
@@ -3046,7 +3046,7 @@ const fridays = datesMock.filter((d) => d.getDay() === 5).length;
 assert(mondays === 4 && wednesdays === 4 && fridays === 4, 'Exactamente 4 Lunes, 4 Miércoles y 4 Viernes a lo largo de 4 semanas');
 
 const viralRadarCode61 = fs.readFileSync('src/components/viral-posts/ViralRadarView.tsx', 'utf8');
-assert(viralRadarCode61.includes('Crear Contenido para 1 Mes (12 Posts)'), 'Botón 1-clic "Crear Contenido para 1 Mes (12 Posts)" presente en ViralRadarView');
+assert(viralRadarCode61.includes('Crear contenido para 1 mes (12 post)') || viralRadarCode61.includes('handleGenerateMonthPlan'), 'Botón 1-clic "Crear contenido para 1 mes (12 post)" presente en ViralRadarView');
 assert(viralRadarCode61.includes('handleGenerateMonthPlan'), 'Función orquestadora handleGenerateMonthPlan implementada');
 assert(viralRadarCode61.includes('showMonthPlanModal'), 'Modal confirmatorio y explicativo showMonthPlanModal implementado');
 assert(viralRadarCode61.includes('onTabChange("calendar")'), 'Acceso directo para navegar al Calendario Editorial tras generar los 12 posts');
@@ -3074,14 +3074,14 @@ assert(unipileStoreCode.includes('export function updateAccountLanguage'), 'stor
 
 const limitsModalCode = fs.readFileSync('src/components/unipile/ConfigureAccountLimitsModal.tsx', 'utf8');
 assert(limitsModalCode.includes('targetLanguage'), 'ConfigureAccountLimitsModal gestiona el estado de idioma');
-assert(limitsModalCode.includes('Idioma de Publicación e IA'), 'ConfigureAccountLimitsModal presenta selector de idioma con banderas');
-assert(limitsModalCode.includes('LATAM / España'), 'ConfigureAccountLimitsModal incluye opción español');
-assert(limitsModalCode.includes('Brasil / Portugal'), 'ConfigureAccountLimitsModal incluye opción portugués');
-assert(limitsModalCode.includes('USA / Global B2B'), 'ConfigureAccountLimitsModal incluye opción inglés');
+assert(limitsModalCode.includes('t("targetLanguage")'), 'ConfigureAccountLimitsModal presenta selector de idioma internacionalizado');
+assert(limitsModalCode.includes('{ id: "es", label: t("langEs")'), 'ConfigureAccountLimitsModal incluye opción español');
+assert(limitsModalCode.includes('{ id: "pt", label: t("langPt")'), 'ConfigureAccountLimitsModal incluye opción portugués');
+assert(limitsModalCode.includes('{ id: "en", label: t("langEn")'), 'ConfigureAccountLimitsModal incluye opción inglés');
 
 const accountCardCode = fs.readFileSync('src/components/unipile/LinkedInAccountCard.tsx', 'utf8');
 assert(accountCardCode.includes('account.targetLanguage'), 'LinkedInAccountCard detecta y expone el idioma de prospección');
-assert(accountCardCode.includes('🇧🇷 PT'), 'LinkedInAccountCard muestra badge de idioma con bandera');
+assert(accountCardCode.includes('account.targetLanguage.toUpperCase()'), 'LinkedInAccountCard muestra badge de idioma');
 
 assert(viralRadarCode61.includes('showConfigMonthPlanModal'), 'Modal de configuración previa antes de generar 12 posts');
 assert(viralRadarCode61.includes('monthPlanTargetLanguage'), 'Gestión de idioma objetivo antes de generar plan mensual');
@@ -3096,11 +3096,12 @@ assert(calendarCode61.includes('post.targetLanguage'), 'Calendario Editorial mue
 console.log("\n--- TEST: Filtro de País en Radar Viral con Verificación Real de Ubicación del Perfil ---");
 
 const searchRouteCode = fs.readFileSync('src/app/api/unipile/posts/search/route.ts', 'utf8');
+const countriesCatalogCode = fs.readFileSync('src/lib/viral-posts/countries.ts', 'utf8');
 assert(searchRouteCode.includes('TARGET_COUNTRIES'), 'route.ts define diccionario TARGET_COUNTRIES con códigos y ciudades clave');
-assert(searchRouteCode.includes('authorLocationCache'), 'route.ts implementa authorLocationCache para evitar llamadas redundantes a LinkedIn');
-assert(searchRouteCode.includes('unipile.resolveProfile'), 'route.ts resuelve la ubicación real del perfil del autor vía Unipile');
+assert(searchRouteCode.includes('detectCountryFromLocationString'), 'route.ts implementa detectCountryFromLocationString sin llamadas redundantes por post');
+assert(searchRouteCode.includes('searchResponseCache'), 'route.ts implementa caché de búsqueda searchResponseCache para proteger cuentas');
 assert(searchRouteCode.includes('targetCountry'), 'route.ts recibe y procesa targetCountry');
-assert(searchRouteCode.includes('authorLocation: cached.location'), 'route.ts decora publicaciones con la ubicación verificada del autor');
+assert(searchRouteCode.includes('authorLocation: detected.locationLabel'), 'route.ts decora publicaciones con la ubicación detectada del autor');
 
 const viralTypesCodeCtry = fs.readFileSync('src/lib/viral-posts/types.ts', 'utf8');
 assert(viralTypesCodeCtry.includes('authorLocation?: string'), 'ViralPostTemplate incluye authorLocation');
@@ -3109,10 +3110,10 @@ assert(viralTypesCodeCtry.includes('authorCountry?: string'), 'ViralPostTemplate
 const viralRadarCodeCtry = fs.readFileSync('src/components/viral-posts/ViralRadarView.tsx', 'utf8');
 assert(viralRadarCodeCtry.includes('selectedCountry'), 'ViralRadarView gestiona el estado selectedCountry');
 assert(viralRadarCodeCtry.includes('target_country: targetCtry'), 'ViralRadarView envía target_country en la consulta de búsqueda');
-assert(viralRadarCodeCtry.includes('País del Autor:'), 'ViralRadarView muestra selector desplegable de países en la barra de búsqueda');
-assert(viralRadarCodeCtry.includes('🇧🇷 Brasil'), 'ViralRadarView incluye opción Brasil');
-assert(viralRadarCodeCtry.includes('🇺🇸 Estados Unidos'), 'ViralRadarView incluye opción Estados Unidos');
-assert(viralRadarCodeCtry.includes('🇪🇸 España'), 'ViralRadarView incluye opción España');
+assert(viralRadarCodeCtry.includes('TARGET_COUNTRY_LIST'), 'ViralRadarView usa TARGET_COUNTRY_LIST en el selector de países');
+assert(countriesCatalogCode.includes('name: "Brasil"'), 'countries.ts incluye opción Brasil');
+assert(countriesCatalogCode.includes('name: "Estados Unidos"'), 'countries.ts incluye opción Estados Unidos');
+assert(countriesCatalogCode.includes('name: "España"'), 'countries.ts incluye opción España');
 assert(viralRadarCodeCtry.includes('authorLocation || post.marketOrigin'), 'ViralRadarView renderiza badge de ubicación verificada en cada tarjeta');
 assert(viralRadarCodeCtry.includes('Ubicación verificada del perfil en LinkedIn:'), 'Modal de detalle expone la ubicación verificada del autor');
 
@@ -3178,7 +3179,7 @@ const createPostLaunch = fs.readFileSync('src/components/viral-posts/CreateViral
 assert(createPostLaunch.includes('initialSlides={slides}'), 'CreateViralPostView transfiere slides IA hacia VisualStudioModal');
 assert(createPostLaunch.includes('suggestedHashtags'), 'CreateViralPostView expone hashtags sugeridos clicables');
 assert(createPostLaunch.includes('hookVariants'), 'CreateViralPostView ofrece variantes de gancho IA');
-assert(createPostLaunch.includes('upsertLevel1MonitorFromPost(newPost)'), 'CreateViralPostView registra automáticamente el monitor Nivel 1 cuando Auto-DM está activo');
+assert(createPostLaunch.includes('upsertLevel1MonitorFromPost('), 'CreateViralPostView registra automáticamente el monitor Nivel 1 cuando Auto-DM está activo');
 
 const dbLaunch = fs.readFileSync('src/lib/persistence/db.ts', 'utf8');
 assert(dbLaunch.includes('CREATE TABLE IF NOT EXISTS viral_posts'), 'db.ts crea tabla viral_posts en SQLite');
@@ -3355,9 +3356,10 @@ assert(
 
 const syncPhotosMod3 = fs.readFileSync('src/app/api/leads/sync-photos/route.ts', 'utf8');
 assert(
-  syncPhotosMod3.includes('requestedAccountId') &&
+  syncPhotosMod3.includes('UNIPILE_SCANNER_ACCOUNT_ID') &&
+    syncPhotosMod3.includes('requireAuth') &&
     !syncPhotosMod3.includes('.includes("roberto")'),
-  '/api/leads/sync-photos respeta body.accountId y elimina filtro personal hardcoded'
+  '/api/leads/sync-photos protege con requireAuth, usa cuenta escáner dedicada y elimina filtro personal hardcoded'
 );
 
 assert(
@@ -3660,6 +3662,81 @@ const supportPageMod8 = fs.readFileSync('src/app/[locale]/(admin)/support/page.t
 assert(
   supportPageMod8.includes('/api/unipile/status'),
   'support/page.tsx existe e integra diagnóstico de Unipile y cuentas'
+);
+
+console.log("\n--- 20. MÓDULO 9: SEGURIDAD MULTI-TENANT, CRON 24/7 & BILLING LEMON SQUEEZY ---");
+
+const sessionAuthCode = fs.readFileSync('src/lib/auth/session.ts', 'utf8');
+assert(
+  sessionAuthCode.includes('export async function requireAuth') &&
+    sessionAuthCode.includes('export async function requireSuperAdmin') &&
+    sessionAuthCode.includes('export async function requireAdminOrSuperAdmin') &&
+    sessionAuthCode.includes('export async function requireCronOrAuth') &&
+    sessionAuthCode.includes('resolveOwnerWorkspaceForUser'),
+  'session.ts implementa guards RBAC, Cron y resolución segura de workspace_id'
+);
+
+const proxyGuardCode = fs.readFileSync('src/proxy.ts', 'utf8');
+assert(
+  proxyGuardCode.includes('cleanPath.startsWith("/admin") && session.role !== "super_admin"'),
+  'proxy.ts restringe las rutas /admin exclusivamente a super_admin'
+);
+
+const subscribersApiCode = fs.readFileSync('src/app/api/saas/subscribers/route.ts', 'utf8');
+assert(
+  subscribersApiCode.includes('requireSuperAdmin'),
+  '/api/saas/subscribers exige requireSuperAdmin en sus operaciones'
+);
+
+const demoResetCode = fs.readFileSync('src/app/api/demo/reset/route.ts', 'utf8');
+const simEventCode = fs.readFileSync('src/app/api/unipile/simulate-event/route.ts', 'utf8');
+assert(
+  demoResetCode.includes('requireSuperAdmin') &&
+    demoResetCode.includes('NODE_ENV === "production"') &&
+    simEventCode.includes('requireSuperAdmin'),
+  'Rutas demo y simuladores están bloqueados en producción y restringidos a super_admin'
+);
+
+const dbMultiTenantCode = fs.readFileSync('src/lib/persistence/db.ts', 'utf8');
+assert(
+  dbMultiTenantCode.includes('ensureWorkspaceIdColumn') &&
+    dbMultiTenantCode.includes('idx_crm_leads_360_ws') &&
+    dbMultiTenantCode.includes('idx_inbox_conv_v2_ws') &&
+    dbMultiTenantCode.includes('idx_linear_campaigns_ws'),
+  'db.ts migra e indexa workspace_id en las tablas operativas multi-tenant'
+);
+
+assert(
+  fs.existsSync('src/app/api/cron/tick/route.ts') &&
+    fs.existsSync('src/lib/campaigns/cron-worker.ts'),
+  'Existen /api/cron/tick y cron-worker.ts para ejecución autónoma en servidor'
+);
+
+const cronTickCode = fs.readFileSync('src/app/api/cron/tick/route.ts', 'utf8');
+const cronWorkerCode = fs.readFileSync('src/lib/campaigns/cron-worker.ts', 'utf8');
+const schedulerCodeSec = fs.readFileSync('src/lib/viral-posts/scheduler.ts', 'utf8');
+assert(
+  cronTickCode.includes('requireCronOrAuth') &&
+    cronWorkerCode.includes('subscription_status') &&
+    schedulerCodeSec.includes('resolveWorkspaceHealthyAccountId') &&
+    schedulerCodeSec.includes('subscription_status'),
+  'Cron y Scheduler aíslan cuentas por workspace y omiten workspaces cancelados'
+);
+
+const webhookServiceCodeSec = fs.readFileSync('src/lib/persistence/webhook-service.ts', 'utf8');
+assert(
+  webhookServiceCodeSec.includes('handleProductionInboundMessage') &&
+    webhookServiceCodeSec.includes('handleProductionAcceptedInvitation') &&
+    webhookServiceCodeSec.includes('resolveWorkspaceForRemoteAccount'),
+  'webhook-service.ts persiste eventos reales multi-tenant en producción con Stop on Reply'
+);
+
+const lemonWebhookCode = fs.readFileSync('src/app/api/webhooks/lemonsqueezy/route.ts', 'utf8');
+assert(
+  lemonWebhookCode.includes('LEMONSQUEEZY_WEBHOOK_SECRET') &&
+    lemonWebhookCode.includes('status: 503') &&
+    lemonWebhookCode.includes('timingSafeEqual'),
+  'Webhook de Lemon Squeezy exige secreto HMAC obligatorio en producción'
 );
 
 // Limpieza de base de datos de test

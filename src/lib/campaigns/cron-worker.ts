@@ -302,6 +302,13 @@ export async function executeLinearCampaignsCronTick(
     for (const [ws, campaigns] of campaignsByWs.entries()) {
       if (totalExecuted >= MAX_TOTAL_STEPS_PER_TICK) break;
 
+      if (ws !== "default") {
+        const subRow = db
+          .prepare("SELECT subscription_status FROM saas_subscribers WHERE id = ?")
+          .get(ws) as { subscription_status?: string } | undefined;
+        if (subRow?.subscription_status === "canceled") continue;
+      }
+
       const accInfo = resolveWorkspaceAccountForCampaign(ws, liveByRemoteId);
       if (!accInfo) continue;
 

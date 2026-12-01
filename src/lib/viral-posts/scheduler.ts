@@ -280,6 +280,20 @@ export async function executeScheduledDispatch(
           continue;
         }
 
+        if (postWs !== "default") {
+          const subRow = db
+            .prepare("SELECT subscription_status FROM saas_subscribers WHERE id = ?")
+            .get(postWs) as { subscription_status?: string } | undefined;
+          if (subRow?.subscription_status === "canceled") {
+            failed.push({
+              id: post.id,
+              workspaceId: postWs,
+              error: "Suscripción cancelada; despacho programado omitido.",
+            });
+            continue;
+          }
+        }
+
         const accountId = resolveWorkspaceHealthyAccountId(postWs, post.targetAccountId, liveAccounts);
         if (!accountId) {
           failed.push({
