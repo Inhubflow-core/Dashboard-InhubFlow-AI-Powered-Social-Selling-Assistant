@@ -9,6 +9,7 @@ interface InHubLiveAvatarProps {
   size?: "sm" | "md" | "lg" | "xl" | "2xl";
   hasNotification?: boolean;
   hideStatusDot?: boolean;
+  staticMode?: boolean;
   onClick?: () => void;
   onPointerDown?: (e: React.PointerEvent<HTMLElement>) => void;
   isDragging?: boolean;
@@ -19,6 +20,7 @@ export function InHubLiveAvatar({
   size = "md",
   hasNotification = false,
   hideStatusDot = false,
+  staticMode = false,
   onClick,
   onPointerDown,
   isDragging = false,
@@ -108,18 +110,22 @@ export function InHubLiveAvatar({
         }`}
       />
 
-      {/* Floating + tilting 3D Inhub body (No dark box behind) */}
+      {/* Floating + tilting 3D Inhub body (Static when staticMode is enabled) */}
       <div
         className="relative w-full h-full flex items-center justify-center transition-transform duration-200 ease-out"
-        style={{
-          transform: `translate3d(${lookOffset.x}px, ${lookOffset.y}px, 0) ${
-            isHappyPose ? "scale(1.07) rotate(-4deg)" : "scale(1)"
-          }`,
-          animation:
-            emotion === "celebrate"
-              ? "inhub-bounce 0.7s ease-in-out infinite"
-              : "inhub-float 3.2s ease-in-out infinite",
-        }}
+        style={
+          staticMode
+            ? { transform: "none", animation: "none" }
+            : {
+                transform: `translate3d(${lookOffset.x}px, ${lookOffset.y}px, 0) ${
+                  isHappyPose ? "scale(1.07) rotate(-4deg)" : "scale(1)"
+                }`,
+                animation:
+                  emotion === "celebrate"
+                    ? "inhub-bounce 0.7s ease-in-out infinite"
+                    : "inhub-float 3.2s ease-in-out infinite",
+              }
+        }
       >
         <img
           src="/images/inhub-front.png"

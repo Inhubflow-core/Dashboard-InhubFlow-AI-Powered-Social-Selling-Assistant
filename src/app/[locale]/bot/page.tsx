@@ -58,6 +58,7 @@ import {
   Clock,
   MessageSquare,
   Copy,
+  PhoneOff,
 } from "lucide-react";
 
 interface ActionCard {
@@ -2551,8 +2552,172 @@ export default function InhubBotAppPage() {
         </>
       )}
 
+      {/* ── IMMERSIVE LIVE VOICE MODE (Bot estático + ondas de audio detrás; chat visible solo al finalizar) ── */}
+      {liveMode && (
+        <div className="flex-1 flex flex-col items-center justify-between px-6 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] min-h-0 overflow-hidden select-none">
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/35 text-emerald-300 text-xs font-medium">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>
+              {locale === "en"
+                ? "Live conversation"
+                : locale === "pt-BR"
+                  ? "Conversa ao vivo"
+                  : "Conversación en vivo"}
+            </span>
+          </div>
+
+          {/* Bot fijo en el centro con ondas de audio emanando justo detrás */}
+          <div className="relative flex flex-col items-center justify-center my-auto">
+            <div className="relative flex items-center justify-center w-64 h-64 sm:w-72 sm:h-72">
+              {/* Halo base detrás del bot */}
+              <div
+                className="absolute inset-8 rounded-full blur-3xl pointer-events-none transition-all duration-500"
+                style={{
+                  background: isBotSpeaking
+                    ? "radial-gradient(circle, rgba(0,170,255,0.72) 0%, rgba(0,112,204,0.34) 50%, transparent 78%)"
+                    : isListening
+                      ? "radial-gradient(circle, rgba(16,185,129,0.52) 0%, rgba(0,153,255,0.22) 52%, transparent 78%)"
+                      : "radial-gradient(circle, rgba(0,153,255,0.45) 0%, rgba(0,112,204,0.18) 55%, transparent 78%)",
+                  transform: isBotSpeaking ? "scale(1.22)" : "scale(1)",
+                }}
+              />
+
+              {/* Ondas de audio expansivas al hablar el bot */}
+              {isBotSpeaking && (
+                <>
+                  <span
+                    className="inhub-audio-wave pointer-events-none absolute w-36 h-36 rounded-full border-2 border-[#38bdf8]/80"
+                    style={{ animationDelay: "0s" }}
+                  />
+                  <span
+                    className="inhub-audio-wave pointer-events-none absolute w-36 h-36 rounded-full border-2 border-[#0099ff]/75"
+                    style={{ animationDelay: "0.45s" }}
+                  />
+                  <span
+                    className="inhub-audio-wave pointer-events-none absolute w-36 h-36 rounded-full border-2 border-[#7dd3fc]/70"
+                    style={{ animationDelay: "0.9s" }}
+                  />
+                  <span
+                    className="inhub-audio-wave pointer-events-none absolute w-36 h-36 rounded-full border border-[#00aaff]/60"
+                    style={{ animationDelay: "1.35s" }}
+                  />
+                  <span className="inhub-audio-core pointer-events-none absolute w-40 h-40 rounded-full bg-[#00aaff]/18" />
+                </>
+              )}
+
+              {/* Ondas suaves de escucha activa cuando habla el usuario */}
+              {!isBotSpeaking && isListening && (
+                <>
+                  <span
+                    className="inhub-listen-wave pointer-events-none absolute w-36 h-36 rounded-full border border-emerald-400/60"
+                    style={{ animationDelay: "0s" }}
+                  />
+                  <span
+                    className="inhub-listen-wave pointer-events-none absolute w-36 h-36 rounded-full border border-emerald-300/45"
+                    style={{ animationDelay: "1.1s" }}
+                  />
+                </>
+              )}
+
+              {/* Anillo suave de pensamiento / herramienta en curso */}
+              {!isBotSpeaking && isSending && (
+                <span className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-transparent border-t-[#00aaff] border-r-[#5abaff]/50 animate-spin" />
+              )}
+
+              {/* Imagen del bot 100% quieta (staticMode) encima de las ondas */}
+              <div className="relative z-10 pointer-events-none">
+                <InHubLiveAvatar emotion={emotion} size="2xl" hideStatusDot staticMode />
+              </div>
+            </div>
+
+            {/* Estado discreto debajo del bot */}
+            <p
+              className={`mt-4 text-sm font-medium text-center transition-colors ${
+                isBotSpeaking
+                  ? "text-[#70c4ff]"
+                  : isSending
+                    ? "text-[#5abaff]"
+                    : "text-emerald-300"
+              }`}
+            >
+              {isBotSpeaking
+                ? ui.liveModeSpeakingLabel
+                : isSending
+                  ? agentStatus || ui.processingText
+                  : ui.liveModeListeningLabel}
+            </p>
+
+            {isListening && inputValue.trim() && (
+              <p className="mt-2 max-w-xs sm:max-w-sm text-xs text-slate-300/90 text-center line-clamp-2 px-3">
+                “{inputValue.trim()}”
+              </p>
+            )}
+          </div>
+
+          {/* Botón para finalizar y ver la transcripción completa */}
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleLiveMode}
+              className="flex items-center justify-center w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full text-white transition-all duration-150 hover:scale-105 active:scale-95 cursor-pointer"
+              style={{
+                background: "linear-gradient(135deg, #ef4444 0%, #dc2626 100%)",
+                boxShadow: "0 0 28px rgba(239,68,68,0.52), inset 0 1px 1px rgba(255,255,255,0.28)",
+              }}
+              aria-label={ui.liveModeOnTitle}
+              title={ui.liveModeOnTitle}
+            >
+              <PhoneOff className="w-7 h-7" />
+            </button>
+            <span className="text-[11px] text-slate-400 text-center">
+              {locale === "en"
+                ? "End conversation to view full transcript"
+                : locale === "pt-BR"
+                  ? "Encerre para ver a transcrição completa"
+                  : "Finaliza para ver la transcripción completa"}
+            </span>
+          </div>
+
+          <style jsx>{`
+            @keyframes inhub-wave-out {
+              0% {
+                transform: scale(0.82);
+                opacity: 0.85;
+              }
+              70% {
+                opacity: 0.32;
+              }
+              100% {
+                transform: scale(2.15);
+                opacity: 0;
+              }
+            }
+            @keyframes inhub-core-pulse {
+              0%,
+              100% {
+                transform: scale(0.96);
+                opacity: 0.35;
+              }
+              50% {
+                transform: scale(1.16);
+                opacity: 0.7;
+              }
+            }
+            .inhub-audio-wave {
+              animation: inhub-wave-out 1.8s cubic-bezier(0.16, 0.8, 0.35, 1) infinite;
+            }
+            .inhub-listen-wave {
+              animation: inhub-wave-out 2.2s ease-out infinite;
+            }
+            .inhub-audio-core {
+              animation: inhub-core-pulse 0.9s ease-in-out infinite;
+            }
+          `}</style>
+        </div>
+      )}
+
       {/* ── GEMINI HERO ── */}
-      {messages.length <= 1 && !isSending && (
+      {!liveMode && messages.length <= 1 && !isSending && (
         <div className="flex flex-col items-center justify-center flex-1 min-h-0 overflow-y-auto px-6 py-3">
           <h1 className="text-[28px] sm:text-4xl font-light text-white tracking-tight mb-1 text-center">
             {ui.greetingTitle}
@@ -2690,7 +2855,7 @@ export default function InhubBotAppPage() {
       )}
 
       {/* ── CONVERSATION STREAM ── */}
-      {(messages.length > 1 || isSending) && (
+      {!liveMode && (messages.length > 1 || isSending) && (
         <main className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
           {messages.map((m) => {
             const isUser = m.sender === "user";
@@ -3302,7 +3467,7 @@ export default function InhubBotAppPage() {
       )}
 
       {/* Quick Action Chips */}
-      {messages.length > 1 && (
+      {!liveMode && messages.length > 1 && (
         <div className="px-3 py-2 overflow-x-auto flex gap-2 no-scrollbar shrink-0 border-t border-[#0099ff]/12">
           {ui.quickActions.map((chip, idx) => (
             <button
@@ -3323,9 +3488,10 @@ export default function InhubBotAppPage() {
       )}
 
       {/* Central Push-to-Talk Mic Dock (Always anchored near bottom input bar) */}
-      {renderPushToTalkDock(messages.length <= 1 && !isSending ? "hero" : "chat")}
+      {!liveMode && renderPushToTalkDock(messages.length <= 1 && !isSending ? "hero" : "chat")}
 
       {/* Bottom Command Input Bar */}
+      {!liveMode && (
       <footer
         className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0 border-t border-[#0099ff]/12"
         style={{ background: "#000000" }}
@@ -3440,6 +3606,7 @@ export default function InhubBotAppPage() {
           </button>
         </form>
       </footer>
+      )}
     </div>
   );
 }
