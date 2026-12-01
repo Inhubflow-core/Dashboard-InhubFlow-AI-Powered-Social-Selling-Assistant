@@ -568,16 +568,7 @@ export default function AdminSubscribersPage() {
                             <ExternalLink className="size-4" />
                           </button>
 
-                          {/* Gestión de contraseña y reseteo */}
-                          <button
-                            onClick={() => handleOpenEdit(u, "security")}
-                            title="Cambiar o resetear contraseña"
-                            className="rounded-lg p-1.5 text-gray-500 hover:bg-amber-500/10 hover:text-amber-600 dark:text-gray-400 dark:hover:text-amber-400 cursor-pointer"
-                          >
-                            <Key className="size-4" />
-                          </button>
-
-                          {/* Editar perfil, suscripción y pagos */}
+                          {/* Editar perfil, suscripción, pagos y contraseña */}
                           <button
                             onClick={() => handleOpenEdit(u, "profile")}
                             title={t("actionEditTooltip")}
