@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLocale } from "next-intl";
 import { InHubLiveAvatar, type InHubEmotion } from "@/components/copilot/InHubLiveAvatar";
+import { MarkdownMessage } from "@/components/bot/MarkdownMessage";
 import { addStoredCreatedPost } from "@/lib/viral-posts/store";
 import type { CreatedPost } from "@/lib/viral-posts/types";
 import type {
@@ -51,6 +52,7 @@ import {
   Plus,
   Clock,
   MessageSquare,
+  Copy,
 } from "lucide-react";
 
 interface ActionCard {
@@ -734,6 +736,8 @@ export default function InhubBotAppPage() {
   const [pendingAttachment, setPendingAttachment] = useState<PendingAttachment | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [isSending, setIsSending] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [isHoldingMic, setIsHoldingMic] = useState(false);
   const [holdHint, setHoldHint] = useState<string | null>(null);
@@ -1005,8 +1009,8 @@ export default function InhubBotAppPage() {
   );
 
   const speakText = useCallback(
-    (text: string) => {
-      if (!voiceEnabled && !liveModeRef.current) return;
+    (text: string, forceSpeak = false) => {
+      if (!forceSpeak && !voiceEnabled && !liveModeRef.current) return;
       const clean = cleanTextForSpeech(text);
       if (!clean) {
         if (liveModeRef.current && !isSendingRef.current) {
@@ -1067,12 +1071,13 @@ export default function InhubBotAppPage() {
       }
 
       const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const userMsgId = `user-${Date.now()}`;
 
       if (textToSend || attachmentToSend) {
         setMessages((prev) => [
           ...prev,
           {
-            id: `user-${Date.now()}`,
+            id: userMsgId,
             sender: "user",
             text: textToSend,
             imagePreviewUrl: attachmentToSend?.previewUrl,
@@ -1087,6 +1092,7 @@ export default function InhubBotAppPage() {
       if (attachmentToSend) setPendingAttachment(null);
       setFileError(null);
       setIsSending(true);
+      setAgentStatus(null);
       setEmotion("thinking");
 
       let pendingApprovalForPayload:
@@ -1128,99 +1134,229 @@ export default function InhubBotAppPage() {
         }
       } catch {}
 
-      try {
-        const res = await fetch("/api/bot/command", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: textToSend,
-            action: explicitAction,
-            payload: mergedPayload,
-            userId: dashboardUserId,
-            fileBase64: attachmentToSend?.base64,
-            fileMimeType: attachmentToSend?.mimeType,
-            fileName: attachmentToSend?.fileName,
-            imageBase64: attachmentToSend?.base64,
-            imageMimeType: attachmentToSend?.mimeType,
-            history: messagesRef.current.slice(-6).map((m) => {
-              const cardSnippets = (m.cards || [])
-                .map((c) => {
-                  if (c.type === "approval" && c.data?.approval?.preview) {
-                    return `[Borrador ${String(c.data.approval.type || "post")}]: ${String(
-                      c.data.approval.preview
-                    ).slice(0, 600)}`;
-                  }
-                  if (c.type === "profile_verify" && Array.isArray(c.data?.candidates) && c.data.candidates[0]) {
-                    const p = c.data.candidates[0] as VerifiedPersonCandidate;
-                    return `[Perfil mostrado]: ${p.name} - ${p.headline}`;
-                  }
-                  return "";
-                })
-                .filter(Boolean)
-                .join("\n");
-              return {
-                sender: m.sender,
-                text: [m.text, cardSnippets].filter(Boolean).join("\n"),
-              };
-            }),
-            locale,
-          }),
+      const historyPayload = messagesRef.current.slice(-20).map((m) => {
+        const cardSnippets = (m.cards || [])
+          .map((c) => {
+            if (c.type === "approval" && c.data?.approval?.preview) {
+              return `[Borrador ${String(c.data.approval.type || "post")}]: ${String(
+                c.data.approval.preview
+              ).slice(0, 600)}`;
+            }
+            if (c.type === "profile_verify" && Array.isArray(c.data?.candidates) && c.data.candidates[0]) {
+              const p = c.data.candidates[0] as VerifiedPersonCandidate;
+              return `[Perfil mostrado]: ${p.name} - ${p.headline}`;
+            }
+            return "";
+          })
+          .filter(Boolean)
+          .join("\n");
+        return {
+          sender: m.sender,
+          text: [m.text, cardSnippets].filter(Boolean).join("\n"),
+        };
+      });
+
+      const applyFinalBotData = (data: Record<string, any>, existingBotMsgId?: string) => {
+        if (
+          data.executedApproval &&
+          typeof data.executedApproval.messageId === "string" &&
+          typeof data.executedApproval.cardIdx === "number"
+        ) {
+          updateApprovalCardStatus(
+            data.executedApproval.messageId,
+            data.executedApproval.cardIdx,
+            data.executedApproval.status === "scheduled" ? "scheduled" : "approved"
+          );
+        }
+        if (data.syncedPost && typeof data.syncedPost.id === "string") {
+          try {
+            addStoredCreatedPost(data.syncedPost as CreatedPost);
+          } catch {}
+        }
+
+        setEmotion(data.emotion || "talking");
+        const finalId = existingBotMsgId || data.messageId || `bot-${Date.now()}`;
+        const botMsg: Message = {
+          id: finalId,
+          sender: "bot",
+          text: String(data.reply || ""),
+          cards: Array.isArray(data.cards) ? data.cards : [],
+          quickActions: Array.isArray(data.quickActions) ? data.quickActions : ui.quickActions,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        };
+
+        setMessages((prev) => {
+          if (existingBotMsgId && prev.some((m) => m.id === existingBotMsgId)) {
+            return prev.map((m) => (m.id === existingBotMsgId ? botMsg : m));
+          }
+          return [...prev, botMsg];
         });
 
-        const data = await res.json();
-        if (data.ok) {
-          if (
-            data.executedApproval &&
-            typeof data.executedApproval.messageId === "string" &&
-            typeof data.executedApproval.cardIdx === "number"
-          ) {
-            updateApprovalCardStatus(
-              data.executedApproval.messageId,
-              data.executedApproval.cardIdx,
-              data.executedApproval.status === "scheduled" ? "scheduled" : "approved"
-            );
+        if (data.spokenText && (voiceEnabled || liveModeRef.current)) {
+          speakText(String(data.spokenText));
+        } else {
+          setTimeout(() => setEmotion("idle"), 2200);
+          if (liveModeRef.current) {
+            if (liveResumeTimerRef.current) clearTimeout(liveResumeTimerRef.current);
+            liveResumeTimerRef.current = setTimeout(() => {
+              startLiveListening();
+            }, 450);
           }
-          if (data.syncedPost && typeof data.syncedPost.id === "string") {
-            try {
-              addStoredCreatedPost(data.syncedPost as CreatedPost);
-            } catch {}
-          }
+        }
+      };
 
-          setEmotion(data.emotion || "talking");
-          const botMsg: Message = {
-            id: `bot-${Date.now()}`,
-            sender: "bot",
-            text: data.reply,
-            cards: data.cards || [],
-            quickActions: data.quickActions || ui.quickActions,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          };
-          setMessages((prev) => [...prev, botMsg]);
-
-          if (data.spokenText && (voiceEnabled || liveModeRef.current)) {
-            speakText(data.spokenText);
+      try {
+        // Acciones explícitas desde botones de tarjetas siguen yendo a /api/bot/command (ejecución determinística rápida)
+        if (explicitAction) {
+          const res = await fetch("/api/bot/command", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: textToSend,
+              action: explicitAction,
+              payload: mergedPayload,
+              userId: dashboardUserId,
+              fileBase64: attachmentToSend?.base64,
+              fileMimeType: attachmentToSend?.mimeType,
+              fileName: attachmentToSend?.fileName,
+              imageBase64: attachmentToSend?.base64,
+              imageMimeType: attachmentToSend?.mimeType,
+              history: historyPayload,
+              locale,
+            }),
+          });
+          const data = await res.json();
+          if (data.ok) {
+            applyFinalBotData(data);
           } else {
-            setTimeout(() => setEmotion("idle"), 2200);
-            if (liveModeRef.current) {
-              if (liveResumeTimerRef.current) clearTimeout(liveResumeTimerRef.current);
-              liveResumeTimerRef.current = setTimeout(() => {
-                startLiveListening();
-              }, 450);
-            }
+            setEmotion("idle");
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `bot-err-${Date.now()}`,
+                sender: "bot",
+                text: data.reply || ui.genericError,
+                timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              },
+            ]);
           }
         } else {
-          setEmotion("idle");
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `bot-err-${Date.now()}`,
-              sender: "bot",
-              text: data.reply || ui.genericError,
-              timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            },
-          ]);
+          // Conversación natural + herramientas vía Agente Gemini con Streaming SSE
+          const res = await fetch("/api/agent/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: textToSend,
+              sessionId: activeSessionId,
+              userMessageId: userMsgId,
+              payload: mergedPayload,
+              userId: dashboardUserId,
+              fileBase64: attachmentToSend?.base64,
+              fileMimeType: attachmentToSend?.mimeType,
+              fileName: attachmentToSend?.fileName,
+              history: historyPayload,
+              locale,
+            }),
+          });
+
+          if (!res.ok || !res.body) {
+            throw new Error("Stream unavailable");
+          }
+
+          const streamBotId = `bot-stream-${Date.now()}`;
+          let createdStreamMsg = false;
+          let accumulatedText = "";
+          let accumulatedCards: ActionCard[] = [];
+          let receivedDone = false;
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith("data:")) continue;
+              const jsonStr = line.slice(5).trim();
+              if (!jsonStr) continue;
+              let evt: Record<string, any>;
+              try {
+                evt = JSON.parse(jsonStr);
+              } catch {
+                continue;
+              }
+
+              if (evt.type === "status" && typeof evt.text === "string") {
+                setAgentStatus(evt.text);
+                setEmotion("thinking");
+              } else if (evt.type === "cards" && Array.isArray(evt.cards)) {
+                accumulatedCards = evt.cards;
+                if (createdStreamMsg) {
+                  setMessages((prev) =>
+                    prev.map((m) => (m.id === streamBotId ? { ...m, cards: accumulatedCards } : m))
+                  );
+                }
+              } else if (evt.type === "delta" && typeof evt.text === "string") {
+                setAgentStatus(null);
+                setEmotion("talking");
+                accumulatedText += evt.text;
+                if (!createdStreamMsg) {
+                  createdStreamMsg = true;
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: streamBotId,
+                      sender: "bot",
+                      text: accumulatedText,
+                      cards: accumulatedCards,
+                      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                    },
+                  ]);
+                } else {
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === streamBotId
+                        ? { ...m, text: accumulatedText, cards: accumulatedCards }
+                        : m
+                    )
+                  );
+                }
+              } else if (evt.type === "done") {
+                receivedDone = true;
+                setAgentStatus(null);
+                applyFinalBotData(evt, createdStreamMsg ? streamBotId : undefined);
+              } else if (evt.type === "error") {
+                receivedDone = true;
+                setAgentStatus(null);
+                setEmotion("idle");
+                setMessages((prev) => [
+                  ...prev,
+                  {
+                    id: `bot-err-${Date.now()}`,
+                    sender: "bot",
+                    text: evt.reply || ui.genericError,
+                    timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  },
+                ]);
+              }
+            }
+          }
+
+          if (!receivedDone && accumulatedText) {
+            applyFinalBotData(
+              { ok: true, reply: accumulatedText, cards: accumulatedCards, emotion: "talking" },
+              createdStreamMsg ? streamBotId : undefined
+            );
+          }
         }
       } catch {
+        setAgentStatus(null);
         setEmotion("idle");
         setMessages((prev) => [
           ...prev,
@@ -1232,10 +1368,11 @@ export default function InhubBotAppPage() {
           },
         ]);
       } finally {
+        setAgentStatus(null);
         setIsSending(false);
       }
     },
-    [inputValue, pendingAttachment, speakText, voiceEnabled, locale, ui.quickActions, ui.genericError, ui.connectionError, stopVoiceSession, startLiveListening]
+    [activeSessionId, inputValue, pendingAttachment, speakText, voiceEnabled, locale, ui.quickActions, ui.genericError, ui.connectionError, stopVoiceSession, startLiveListening]
   );
 
   handleSendRef.current = handleSend;
@@ -1399,6 +1536,39 @@ export default function InhubBotAppPage() {
       ]);
     }
     sessionsHydratedRef.current = true;
+
+    // Sincronizar historial persistente desde SQLite (multi-dispositivo)
+    fetch("/api/agent/sessions")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.ok || !Array.isArray(data.sessions) || data.sessions.length === 0) return;
+        const remote: BotSession[] = data.sessions
+          .filter((s: any) => s && typeof s.id === "string" && Array.isArray(s.messages) && s.messages.length > 0)
+          .map((s: any) => ({
+            id: s.id,
+            title: s.title || ui.newConversationBtn,
+            createdAt: Number(s.createdAt || Date.now()),
+            updatedAt: Number(s.updatedAt || Date.now()),
+            messages: s.messages,
+          }));
+        if (remote.length === 0) return;
+        setSessions((prev) => {
+          const mergedMap = new Map<string, BotSession>();
+          for (const s of prev) mergedMap.set(s.id, s);
+          for (const s of remote) {
+            const existing = mergedMap.get(s.id);
+            if (!existing || s.updatedAt >= existing.updatedAt) {
+              mergedMap.set(s.id, s);
+            }
+          }
+          const merged = Array.from(mergedMap.values())
+            .sort((a, b) => b.updatedAt - a.updatedAt)
+            .slice(0, MAX_SAVED_SESSIONS);
+          persistSavedSessions(merged);
+          return merged;
+        });
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1695,6 +1865,9 @@ export default function InhubBotAppPage() {
   const handleDeleteSession = useCallback(
     (sessionId: string, e: React.MouseEvent) => {
       e.stopPropagation();
+      fetch(`/api/agent/sessions?id=${encodeURIComponent(sessionId)}`, {
+        method: "DELETE",
+      }).catch(() => {});
       setSessions((prev) => {
         const next = prev.filter((s) => s.id !== sessionId);
         persistSavedSessions(next);
@@ -2272,14 +2445,18 @@ export default function InhubBotAppPage() {
                   )}
 
                   {m.text && (
-                    <div className="text-sm whitespace-pre-wrap leading-relaxed">
-                      {m.text.split("\n").map((line, idx) => (
-                        <React.Fragment key={idx}>
-                          {idx > 0 && <br />}
-                          {renderFormattedLine(line)}
-                        </React.Fragment>
-                      ))}
-                    </div>
+                    isUser ? (
+                      <div className="text-sm whitespace-pre-wrap leading-relaxed">
+                        {m.text.split("\n").map((line, idx) => (
+                          <React.Fragment key={idx}>
+                            {idx > 0 && <br />}
+                            {renderFormattedLine(line)}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    ) : (
+                      <MarkdownMessage text={m.text} />
+                    )
                   )}
 
                   {m.cards && m.cards.length > 0 && (
@@ -2781,9 +2958,40 @@ export default function InhubBotAppPage() {
                     </div>
                   )}
 
-                  <span className={`block text-[10px] mt-2 ${isUser ? "text-blue-100" : "text-[#5abaff]/60"}`}>
-                    {m.timestamp}
-                  </span>
+                  <div className={`flex items-center justify-between gap-3 mt-2 ${isUser ? "text-blue-100" : "text-[#5abaff]/60"}`}>
+                    <span className="text-[10px]">{m.timestamp}</span>
+                    {!isUser && m.text && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(m.text).catch(() => {});
+                            setCopiedMsgId(m.id);
+                            setTimeout(() => setCopiedMsgId((curr) => (curr === m.id ? null : curr)), 1800);
+                          }}
+                          className="p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
+                          title="Copiar respuesta"
+                        >
+                          {copiedMsgId === m.id ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVoiceEnabled(true);
+                            speakText(m.text, true);
+                          }}
+                          className="p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
+                          title="Escuchar respuesta"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -2796,7 +3004,7 @@ export default function InhubBotAppPage() {
                 <span className="w-1.5 h-1.5 bg-[#0099ff]/60 rounded-full animate-bounce [animation-delay:150ms]" />
                 <span className="w-1.5 h-1.5 bg-[#0099ff]/60 rounded-full animate-bounce [animation-delay:300ms]" />
               </span>
-              {ui.processingText}
+              <span>{agentStatus || ui.processingText}</span>
             </div>
           )}
 

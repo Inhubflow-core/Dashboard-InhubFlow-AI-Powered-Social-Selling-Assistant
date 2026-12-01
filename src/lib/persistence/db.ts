@@ -34,6 +34,7 @@ function openDatabase(): Database.Database {
   ensureLinkedInAccountsV2Schema(db);
   ensurePipelineSchema(db);
   ensureSaasSubscribersSchema(db);
+  ensureAgentSessionsSchema(db);
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
     const { seedDemoWorkspace } = require("./demo-seed") as typeof import("./demo-seed");
     seedDemoWorkspace(db);
@@ -573,6 +574,35 @@ function ensureSaasSubscribersSchema(db: Database.Database): void {
     "2026-11-24T18:16:28.502Z",
     "2026-11-24T18:16:28.502Z"
   );
+}
+
+export function ensureAgentSessionsSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_sessions_v1 (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT 'Nueva conversación',
+      locale TEXT NOT NULL DEFAULT 'es',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_sessions_ws_user
+      ON agent_sessions_v1(workspace_id, user_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS agent_messages_v1 (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES agent_sessions_v1(id) ON DELETE CASCADE,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
+      sender TEXT NOT NULL CHECK(sender IN ('user', 'bot')),
+      text TEXT NOT NULL DEFAULT '',
+      cards_json TEXT,
+      meta_json TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_messages_session_time
+      ON agent_messages_v1(session_id, created_at ASC);
+  `);
 }
 
 export function getSocialSellingDb(): Database.Database {
