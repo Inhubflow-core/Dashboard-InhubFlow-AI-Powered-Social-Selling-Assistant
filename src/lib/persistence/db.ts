@@ -481,11 +481,23 @@ function ensureSaasSubscribersSchema(db: Database.Database): void {
   `);
 
   const columns = db.prepare("PRAGMA table_info(saas_subscribers)").all() as { name: string }[];
-  if (!columns.some((col) => col.name === "password_hash")) {
-    db.exec("ALTER TABLE saas_subscribers ADD COLUMN password_hash TEXT;");
-  }
-  if (!columns.some((col) => col.name === "parent_workspace_id")) {
-    db.exec("ALTER TABLE saas_subscribers ADD COLUMN parent_workspace_id TEXT;");
+  const existingCols = new Set(columns.map((c) => c.name));
+  const extraCols: Array<[string, string]> = [
+    ["password_hash", "TEXT"],
+    ["parent_workspace_id", "TEXT"],
+    ["phone", "TEXT"],
+    ["country", "TEXT"],
+    ["tax_id", "TEXT"],
+    ["billing_name", "TEXT"],
+    ["billing_address", "TEXT"],
+    ["payment_method_label", "TEXT"],
+    ["next_billing_date", "TEXT"],
+    ["admin_notes", "TEXT"],
+  ];
+  for (const [colName, colType] of extraCols) {
+    if (!existingCols.has(colName)) {
+      db.exec(`ALTER TABLE saas_subscribers ADD COLUMN ${colName} ${colType};`);
+    }
   }
 
   db.exec(`

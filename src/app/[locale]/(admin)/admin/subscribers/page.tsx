@@ -3,6 +3,7 @@ import { useTranslations } from "next-intl";
 
 import React, { useState, useEffect, useMemo } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import { UserManagementModal, type UserModalTab } from "@/components/admin/UserManagementModal";
 import {
   Users,
   ShieldCheck,
@@ -49,6 +50,7 @@ export default function AdminSubscribersPage() {
   // Modales
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editModalInitialTab, setEditModalInitialTab] = useState<UserModalTab>("profile");
   const [selectedUser, setSelectedUser] = useState<SaaSUser | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -58,6 +60,7 @@ export default function AdminSubscribersPage() {
   const [newCompany, setNewCompany] = useState("");
   const [newPlan, setNewPlan] = useState<PlanTier>("starter");
   const [newSlots, setNewSlots] = useState<number>(1);
+  const [newPassword, setNewPassword] = useState("");
   const [formError, setFormError] = useState("");
 
   // Formulario de Edición
@@ -128,6 +131,7 @@ export default function AdminSubscribersPage() {
           companyName: newCompany,
           planTier: newPlan,
           slotsLimit: newSlots,
+          initialPassword: newPassword.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -143,6 +147,7 @@ export default function AdminSubscribersPage() {
       setNewCompany("");
       setNewPlan("starter");
       setNewSlots(1);
+      setNewPassword("");
       setNotice(t("noticeCreated", { company: newCompany, slots: newSlots }));
       setTimeout(() => setNotice(null), 3500);
     } catch (err: any) {
@@ -150,12 +155,9 @@ export default function AdminSubscribersPage() {
     }
   };
 
-  const handleOpenEdit = (user: SaaSUser) => {
+  const handleOpenEdit = (user: SaaSUser, tab: UserModalTab = "profile") => {
     setSelectedUser(user);
-    setEditCompany(user.companyName || "");
-    setEditPlan(user.planTier);
-    setEditSlots(user.slotsLimit);
-    setEditStatus(user.subscriptionStatus);
+    setEditModalInitialTab(tab);
     setIsEditModalOpen(true);
   };
 
@@ -566,11 +568,20 @@ export default function AdminSubscribersPage() {
                             <ExternalLink className="size-4" />
                           </button>
 
-                          {/* Editar */}
+                          {/* Gestión de contraseña y reseteo */}
                           <button
-                            onClick={() => handleOpenEdit(u)}
+                            onClick={() => handleOpenEdit(u, "security")}
+                            title="Cambiar o resetear contraseña"
+                            className="rounded-lg p-1.5 text-gray-500 hover:bg-amber-500/10 hover:text-amber-600 dark:text-gray-400 dark:hover:text-amber-400 cursor-pointer"
+                          >
+                            <Key className="size-4" />
+                          </button>
+
+                          {/* Editar perfil, suscripción y pagos */}
+                          <button
+                            onClick={() => handleOpenEdit(u, "profile")}
                             title={t("actionEditTooltip")}
-                            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+                            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 cursor-pointer"
                           >
                             <Edit3 className="size-4" />
                           </button>
@@ -694,6 +705,19 @@ export default function AdminSubscribersPage() {
                 </div>
               </div>
 
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Contraseña inicial (opcional, mín. 8 caracteres)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Dejar vacío si el usuario la creará después"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3.5 py-2 text-xs font-mono text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                />
+              </div>
+
               <div className="mt-6 flex justify-end gap-3 border-t border-gray-300 pt-4 dark:border-gray-800">
                 <button
                   type="button"
@@ -714,108 +738,19 @@ export default function AdminSubscribersPage() {
         </div>
       )}
 
-      {/* MODAL: Editar Suscriptor */}
+      {/* MODAL INTEGRAL: Perfil, Suscripción/Pagos y Seguridad/Contraseña */}
       {isEditModalOpen && selectedUser && (
-        <div className="fixed inset-0 z-99999 flex items-center justify-center overflow-y-auto bg-gray-900/70 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-lg rounded-lg border border-gray-300 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-gray-900">
-            <button
-              onClick={() => setIsEditModalOpen(false)}
-              className="absolute top-4 right-4 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"
-            >
-              <X className="size-5" />
-            </button>
-
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-              {t("modalEditTitle", { email: selectedUser.email })}
-            </h3>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {t("modalEditDesc")}
-            </p>
-
-            <form onSubmit={handleEditSubmit} className="mt-5 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                  {t("formCompanyShort")}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editCompany}
-                  onChange={(e) => setEditCompany(e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3.5 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                    {t("formPlan")}
-                  </label>
-                  <select
-                    value={editPlan}
-                    onChange={(e) => {
-                      const p = e.target.value as PlanTier;
-                      setEditPlan(p);
-                      setEditSlots(getPlanConfig(p).slots);
-                    }}
-                    className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                  >
-                    <option value="starter">{t("planStarterLabel")}</option>
-                    <option value="growth">{t("planGrowthLabel")}</option>
-                    <option value="business">{t("planBusinessLabel")}</option>
-                    <option value="custom">{t("planEnterpriseOption")}</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                    {t("formAccountSlots")}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={999}
-                    value={editSlots}
-                    onChange={(e) => setEditSlots(parseInt(e.target.value, 10) || 1)}
-                    className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                  {t("formSubscriptionStatus")}
-                </label>
-                <select
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as SubscriptionStatus)}
-                  className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                >
-                  <option value="active">{t("statusActive")}</option>
-                  <option value="trial">{t("statusTrialOption")}</option>
-                  <option value="past_due">{t("statusPastDue")}</option>
-                  <option value="canceled">{t("statusCanceledOption")}</option>
-                </select>
-              </div>
-
-              <div className="mt-6 flex justify-end gap-3 border-t border-gray-300 pt-4 dark:border-gray-800">
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(false)}
-                  className="rounded-lg border border-gray-200 px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400"
-                >
-                  {t("btnCancel")}
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[#0099ff] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#0088e6]"
-                >
-                  {t("btnSaveChanges")}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <UserManagementModal
+          user={selectedUser}
+          initialTab={editModalInitialTab}
+          onClose={() => setIsEditModalOpen(false)}
+          onSaved={async (msg) => {
+            await loadData();
+            refreshUserData();
+            setNotice(msg);
+            setTimeout(() => setNotice(null), 4000);
+          }}
+        />
       )}
     </div>
   );

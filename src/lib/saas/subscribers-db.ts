@@ -19,6 +19,14 @@ interface SubscriberRow {
   assigned_account_id: string | null;
   parent_workspace_id?: string | null;
   password_hash?: string | null;
+  phone?: string | null;
+  country?: string | null;
+  tax_id?: string | null;
+  billing_name?: string | null;
+  billing_address?: string | null;
+  payment_method_label?: string | null;
+  next_billing_date?: string | null;
+  admin_notes?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -37,7 +45,17 @@ function mapRowToUser(row: SubscriberRow): SaaSUser {
     avatarUrl: row.avatar_url || "/images/user/owner.png",
     assignedAccountId: row.assigned_account_id,
     lemonSubscriptionId: row.lemon_subscription_id,
+    lemonCustomerId: row.lemon_customer_id,
     billingPeriod: (row.billing_period as SaaSUser["billingPeriod"]) || "monthly",
+    phone: row.phone || undefined,
+    country: row.country || undefined,
+    taxId: row.tax_id || undefined,
+    billingName: row.billing_name || undefined,
+    billingAddress: row.billing_address || undefined,
+    paymentMethodLabel: row.payment_method_label || undefined,
+    nextBillingDate: row.next_billing_date || undefined,
+    adminNotes: row.admin_notes || undefined,
+    hasPassword: Boolean(row.password_hash && row.password_hash.trim().length > 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -83,7 +101,7 @@ export function getSubscriberAuthRecordByEmail(
 
 export function setSubscriberPasswordHash(
   id: string,
-  passwordHash: string
+  passwordHash: string | null
 ): SaaSUser | null {
   const db = getSocialSellingDb();
   const now = new Date().toISOString();
@@ -181,13 +199,24 @@ export function createSaasSubscriber(input: {
 export function updateSaasSubscriber(
   id: string,
   updates: {
+    email?: string;
     companyName?: string;
     name?: string;
+    role?: UserRole;
     planTier?: PlanTier;
     slotsLimit?: number;
     subscriptionStatus?: SubscriptionStatus;
     lemonSubscriptionId?: string | null;
+    lemonCustomerId?: string | null;
     billingPeriod?: string;
+    phone?: string | null;
+    country?: string | null;
+    taxId?: string | null;
+    billingName?: string | null;
+    billingAddress?: string | null;
+    paymentMethodLabel?: string | null;
+    nextBillingDate?: string | null;
+    adminNotes?: string | null;
   }
 ): SaaSUser | null {
   const db = getSocialSellingDb();
@@ -195,6 +224,26 @@ export function updateSaasSubscriber(
   if (!existing) return null;
 
   const isSuper = existing.role === "super_admin";
+  const nextEmail =
+    updates.email !== undefined && updates.email.trim()
+      ? updates.email.trim().toLowerCase()
+      : existing.email;
+
+  if (nextEmail !== existing.email.toLowerCase()) {
+    const conflict = db
+      .prepare("SELECT id FROM saas_subscribers WHERE LOWER(email) = LOWER(?) AND id != ?")
+      .get(nextEmail, id) as { id: string } | undefined;
+    if (conflict) {
+      throw new Error(`Ya existe otra cuenta registrada con el correo ${nextEmail}`);
+    }
+  }
+
+  const nextRole: UserRole = isSuper
+    ? "super_admin"
+    : updates.role && (updates.role === "client_admin" || updates.role === "member")
+      ? updates.role
+      : existing.role;
+
   const nextPlan = updates.planTier || existing.plan_tier;
   const nextSlots = isSuper
     ? 999
@@ -205,25 +254,54 @@ export function updateSaasSubscriber(
     : existing.slots_limit;
   const now = new Date().toISOString();
 
+  const optStr = (val: string | null | undefined, prev: string | null | undefined) => {
+    if (val === undefined) return prev ?? null;
+    if (val === null) return null;
+    const t = val.trim();
+    return t.length > 0 ? t : null;
+  };
+
   db.prepare(`
     UPDATE saas_subscribers
-    SET company_name = ?,
+    SET email = ?,
+        company_name = ?,
         name = ?,
+        role = ?,
         plan_tier = ?,
         slots_limit = ?,
         subscription_status = ?,
         lemon_subscription_id = ?,
+        lemon_customer_id = ?,
         billing_period = ?,
+        phone = ?,
+        country = ?,
+        tax_id = ?,
+        billing_name = ?,
+        billing_address = ?,
+        payment_method_label = ?,
+        next_billing_date = ?,
+        admin_notes = ?,
         updated_at = ?
     WHERE id = ?
   `).run(
+    nextEmail,
     updates.companyName !== undefined ? updates.companyName.trim() : existing.company_name,
     updates.name !== undefined ? updates.name.trim() : existing.name,
+    nextRole,
     nextPlan,
     nextSlots,
     isSuper ? "active" : updates.subscriptionStatus || existing.subscription_status,
-    updates.lemonSubscriptionId !== undefined ? updates.lemonSubscriptionId : existing.lemon_subscription_id,
+    optStr(updates.lemonSubscriptionId, existing.lemon_subscription_id),
+    optStr(updates.lemonCustomerId, existing.lemon_customer_id),
     updates.billingPeriod || existing.billing_period || "monthly",
+    optStr(updates.phone, existing.phone),
+    optStr(updates.country, existing.country),
+    optStr(updates.taxId, existing.tax_id),
+    optStr(updates.billingName, existing.billing_name),
+    optStr(updates.billingAddress, existing.billing_address),
+    optStr(updates.paymentMethodLabel, existing.payment_method_label),
+    optStr(updates.nextBillingDate, existing.next_billing_date),
+    optStr(updates.adminNotes, existing.admin_notes),
     now,
     id
   );

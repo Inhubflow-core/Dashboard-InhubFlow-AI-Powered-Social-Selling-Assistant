@@ -1,14 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/auth/session";
+import { hashPassword } from "@/lib/auth/password";
 import {
   listSaasSubscribers,
   createSaasSubscriber,
   updateSaasSubscriber,
   deleteSaasSubscriber,
+  setSubscriberPasswordHash,
   getGlobalSaaSStatsFromDb,
 } from "@/lib/saas/subscribers-db";
 import { getPlanConfig } from "@/lib/saas/plans";
-import type { PlanTier, SubscriptionStatus } from "@/lib/saas/types";
+import type { PlanTier, SubscriptionStatus, UserRole } from "@/lib/saas/types";
 
 export async function GET(req: NextRequest) {
   const auth = await requireSuperAdmin(req);
@@ -40,7 +42,18 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { email, name, companyName, planTier, slotsLimit, subscriptionStatus } = body;
+    const {
+      email,
+      name,
+      companyName,
+      planTier,
+      slotsLimit,
+      subscriptionStatus,
+      billingPeriod,
+      phone,
+      country,
+      initialPassword,
+    } = body;
 
     if (!email || !companyName) {
       return NextResponse.json(
@@ -49,17 +62,39 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (typeof initialPassword === "string" && initialPassword.trim().length > 0 && initialPassword.trim().length < 8) {
+      return NextResponse.json(
+        { error: "La contraseña inicial debe tener al menos 8 caracteres." },
+        { status: 400 }
+      );
+    }
+
     const plan = getPlanConfig((planTier as PlanTier) || "starter");
     const slots = typeof slotsLimit === "number" ? Math.max(1, slotsLimit) : plan.slots;
 
-    const newSubscriber = createSaasSubscriber({
+    let newSubscriber = createSaasSubscriber({
       email,
       name,
       companyName,
       planTier: (planTier as PlanTier) || "starter",
       slotsLimit: slots,
       subscriptionStatus: (subscriptionStatus as SubscriptionStatus) || "active",
+      billingPeriod: typeof billingPeriod === "string" ? billingPeriod : "monthly",
     });
+
+    if (phone || country) {
+      newSubscriber =
+        updateSaasSubscriber(newSubscriber.id, {
+          phone: typeof phone === "string" ? phone : undefined,
+          country: typeof country === "string" ? country : undefined,
+        }) || newSubscriber;
+    }
+
+    if (typeof initialPassword === "string" && initialPassword.trim().length >= 8) {
+      newSubscriber =
+        setSubscriberPasswordHash(newSubscriber.id, hashPassword(initialPassword.trim())) ||
+        newSubscriber;
+    }
 
     return NextResponse.json(
       {
@@ -87,7 +122,27 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { id, companyName, name, planTier, slotsLimit, subscriptionStatus } = body;
+    const {
+      id,
+      email,
+      companyName,
+      name,
+      role,
+      planTier,
+      slotsLimit,
+      subscriptionStatus,
+      billingPeriod,
+      lemonSubscriptionId,
+      lemonCustomerId,
+      phone,
+      country,
+      taxId,
+      billingName,
+      billingAddress,
+      paymentMethodLabel,
+      nextBillingDate,
+      adminNotes,
+    } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -97,11 +152,24 @@ export async function PUT(req: NextRequest) {
     }
 
     const updated = updateSaasSubscriber(id, {
+      email,
       companyName,
       name,
-      planTier: planTier as PlanTier,
-      slotsLimit,
-      subscriptionStatus: subscriptionStatus as SubscriptionStatus,
+      role: role as UserRole | undefined,
+      planTier: planTier as PlanTier | undefined,
+      slotsLimit: typeof slotsLimit === "number" ? slotsLimit : undefined,
+      subscriptionStatus: subscriptionStatus as SubscriptionStatus | undefined,
+      billingPeriod,
+      lemonSubscriptionId,
+      lemonCustomerId,
+      phone,
+      country,
+      taxId,
+      billingName,
+      billingAddress,
+      paymentMethodLabel,
+      nextBillingDate,
+      adminNotes,
     });
 
     if (!updated) {
@@ -116,12 +184,14 @@ export async function PUT(req: NextRequest) {
       user: updated,
     });
   } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    const status = message.includes("Ya existe") ? 409 : 500;
     return NextResponse.json(
       {
         error: "Error al actualizar suscriptor",
-        message: error instanceof Error ? error.message : String(error),
+        message,
       },
-      { status: 500 }
+      { status }
     );
   }
 }
