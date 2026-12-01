@@ -176,22 +176,10 @@ export function getStoredLevel1Monitors(): Level1Monitor[] {
         return m;
       });
 
-    // 2. Deduplicar estrictamente por publicación
+    // 2. Deduplicar estrictamente por publicación (sin re-inyectar mocks si el usuario vació la lista)
     const deduplicated = deduplicateLevel1Monitors(filtered);
     if (deduplicated.length !== parsed.length) {
       hadModifications = true;
-    }
-
-    // 3. Incorporar de initialLevel1Monitors solo si no existe ya un monitor para esa publicación Y no fue eliminado
-    for (const initMon of initialLevel1Monitors) {
-      const initKey = getLevel1MonitorKey(initMon);
-      if (!deletedKeys.has(initMon.id) && !deletedKeys.has(initKey)) {
-        const alreadyExists = deduplicated.some((m) => getLevel1MonitorKey(m) === initKey);
-        if (!alreadyExists) {
-          deduplicated.push(initMon);
-          hadModifications = true;
-        }
-      }
     }
 
     if (hadModifications) {
@@ -306,12 +294,13 @@ export function getStoredLevel2Monitors(): Level2CompetitorMonitor[] {
       return initialLevel2Monitors;
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       if (initialLevel2Monitors.length > 0) {
         localStorage.setItem(L2_KEY, JSON.stringify(initialLevel2Monitors));
       }
       return initialLevel2Monitors;
     }
+    if (parsed.length === 0) return [];
 
     let hadModifications = false;
     const monitors = parsed
@@ -371,12 +360,13 @@ export function getStoredLevel3GroupMonitors(): Level3GroupMonitor[] {
       return initialLevel3GroupMonitors;
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       if (initialLevel3GroupMonitors.length > 0) {
         localStorage.setItem(L3_GROUPS_KEY, JSON.stringify(initialLevel3GroupMonitors));
       }
       return initialLevel3GroupMonitors;
     }
+    if (parsed.length === 0) return [];
 
     const monitors = parsed
       .filter((m: Level3GroupMonitor) => Boolean(m && m.id && m.groupName))
@@ -414,12 +404,13 @@ export function getStoredLevel3Monitors(): Level3GlobalMonitor[] {
       return initialLevel3Monitors;
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       if (typeof window !== "undefined") {
         localStorage.setItem(L3_KEY, JSON.stringify(initialLevel3Monitors));
       }
       return initialLevel3Monitors;
     }
+    if (parsed.length === 0) return [];
 
     // Si los monitores almacenados aún son de la Opción A (Pedro Valladolid), migrar limpiamente a la Opción B
     const isOldOptionA = parsed.some((m) =>
