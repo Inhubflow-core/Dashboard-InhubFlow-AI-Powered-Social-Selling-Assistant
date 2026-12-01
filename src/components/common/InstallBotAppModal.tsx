@@ -78,11 +78,12 @@ export function InstallBotAppButton() {
   return (
     <>
       <button
+        type="button"
         onClick={() => setIsOpen(true)}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0099ff]/15 to-[#0099ff]/25 hover:from-[#0099ff]/25 hover:to-[#0099ff]/35 text-[#0099ff] border border-[#0099ff]/30 text-xs font-medium transition shadow-sm"
+        className="flex h-11 items-center gap-2 rounded-lg border border-[#222222] bg-[#222222] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#111111] dark:border-gray-700 dark:hover:bg-[#161616]"
         title={t("buttonTitle")}
       >
-        <Smartphone className="w-3.5 h-3.5" />
+        <Smartphone className="size-4 shrink-0" />
         <span className="hidden sm:inline">{t("button")}</span>
         <span className="sm:hidden">{t("buttonShort")}</span>
       </button>
