@@ -22,7 +22,7 @@ export function isResendConfigured(): boolean {
 export function getResendFromEmail(): string {
   return (
     process.env.RESEND_FROM_EMAIL?.trim() ||
-    "InhubFlow <onboarding@resend.dev>"
+    "InhubFlow <no-reply@inhubflow.online>"
   );
 }
 
