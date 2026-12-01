@@ -16,7 +16,12 @@ import {
   getSpeechLang,
   type BotUiLabels,
 } from "@/lib/bot/i18n";
-import { cleanTextForSpeech, listVoicesForLang, pickBestVoice, NEURAL_VOICES_BY_LOCALE } from "@/lib/bot/voice-engine";
+import {
+  cleanTextForSpeech,
+  pickBestVoice,
+  splitTextIntoSpeechChunks,
+  NEURAL_VOICES_BY_LOCALE,
+} from "@/lib/bot/voice-engine";
 import {
   Mic,
   MicOff,
@@ -760,6 +765,9 @@ export default function InhubBotAppPage() {
   isSendingRef.current = isSending;
   const isSpeakingRef = useRef(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const persistentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUnlockedRef = useRef(false);
+  const speechSessionIdRef = useRef(0);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const selectedNeuralVoiceRef = useRef("");
   selectedNeuralVoiceRef.current = selectedVoiceUri;
@@ -853,33 +861,84 @@ export default function InhubBotAppPage() {
     }
   }, [speechLang]);
 
+  // Micro WAV silencioso (44 bytes) para desbloquear reproducción en Safari iOS / Chrome Android PWA
+  const SILENT_WAV_DATA_URI =
+    "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+  const ensurePersistentAudio = useCallback((): HTMLAudioElement | null => {
+    if (typeof window === "undefined") return null;
+    if (!persistentAudioRef.current) {
+      const el = new Audio();
+      el.setAttribute("playsinline", "true");
+      el.preload = "auto";
+      persistentAudioRef.current = el;
+    }
+    return persistentAudioRef.current;
+  }, []);
+
+  const unlockMobileAudio = useCallback(() => {
+    if (audioUnlockedRef.current) return;
+    const el = ensurePersistentAudio();
+    if (!el) return;
+    try {
+      el.src = SILENT_WAV_DATA_URI;
+      el.muted = true;
+      const p = el.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          el.pause();
+          el.currentTime = 0;
+          el.muted = false;
+          audioUnlockedRef.current = true;
+        }).catch(() => {
+          el.muted = false;
+        });
+      }
+    } catch {}
+  }, [ensurePersistentAudio]);
+
+  const stopAllSpeech = useCallback(() => {
+    speechSessionIdRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+    if (currentAudioRef.current) {
+      try {
+        currentAudioRef.current.pause();
+        currentAudioRef.current.onended = null;
+        currentAudioRef.current.onerror = null;
+      } catch {}
+      currentAudioRef.current = null;
+    }
+    if (persistentAudioRef.current) {
+      try {
+        persistentAudioRef.current.pause();
+        persistentAudioRef.current.onended = null;
+        persistentAudioRef.current.onerror = null;
+      } catch {}
+    }
+    isSpeakingRef.current = false;
+    setIsBotSpeaking(false);
+  }, []);
+
   const toggleLiveMode = useCallback(() => {
     if (!recognitionRef.current) return;
+    unlockMobileAudio();
     if (liveModeRef.current) {
       liveModeRef.current = false;
       setLiveMode(false);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-      if (currentAudioRef.current) {
-        currentAudioRef.current.pause();
-        currentAudioRef.current = null;
-      }
-      isSpeakingRef.current = false;
-      setIsBotSpeaking(false);
+      stopAllSpeech();
       stopVoiceSession();
       return;
     }
     liveModeRef.current = true;
     setLiveMode(true);
     setVoiceEnabled(true);
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    isSpeakingRef.current = false;
-    setIsBotSpeaking(false);
+    stopAllSpeech();
     startLiveListening();
-  }, [startLiveListening, stopVoiceSession]);
+  }, [startLiveListening, stopAllSpeech, stopVoiceSession, unlockMobileAudio]);
 
   useEffect(() => {
     try {
@@ -905,8 +964,66 @@ export default function InhubBotAppPage() {
     };
   }, [speechLang]);
 
+  const fetchNeuralAudioUrl = useCallback(
+    async (chunkText: string, voiceId: string): Promise<string | null> => {
+      try {
+        const res = await fetch("/api/bot/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: chunkText, locale, voiceId }),
+        });
+        if (!res.ok) return null;
+        const buf = await res.arrayBuffer();
+        if (!buf.byteLength) return null;
+        const blob = new Blob([buf], { type: "audio/mpeg" });
+        return URL.createObjectURL(blob);
+      } catch {
+        return null;
+      }
+    },
+    [locale]
+  );
+
+  const playAudioUrlOnce = useCallback(
+    (url: string, sessionId: number): Promise<boolean> => {
+      const audio = ensurePersistentAudio();
+      if (!audio || speechSessionIdRef.current !== sessionId) {
+        URL.revokeObjectURL(url);
+        return Promise.resolve(false);
+      }
+      currentAudioRef.current = audio;
+      return new Promise((resolve) => {
+        const cleanup = (ok: boolean) => {
+          audio.onplay = null;
+          audio.onended = null;
+          audio.onerror = null;
+          URL.revokeObjectURL(url);
+          resolve(ok);
+        };
+        audio.onplay = () => {
+          if (speechSessionIdRef.current !== sessionId) return;
+          isSpeakingRef.current = true;
+          setIsBotSpeaking(true);
+          setEmotion("talking");
+        };
+        audio.onended = () => cleanup(true);
+        audio.onerror = () => cleanup(false);
+        audio.muted = false;
+        audio.src = url;
+        audio.load();
+        audio.play().catch((err) => {
+          console.warn("[Inhub Voice] Audio play blocked/failed:", err);
+          cleanup(false);
+        });
+      });
+    },
+    [ensurePersistentAudio]
+  );
+
   const previewAndSelectVoice = useCallback(
     (voiceId: string) => {
+      unlockMobileAudio();
+      stopAllSpeech();
       setSelectedVoiceUri(voiceId);
       selectedNeuralVoiceRef.current = voiceId;
       setVoiceEnabled(true);
@@ -918,94 +1035,94 @@ export default function InhubBotAppPage() {
         }
       } catch {}
 
-      // Play neural preview via server TTS
-      const previewVoice = voiceId || (neuralVoiceOptions[0]?.id ?? "es-ES-AlvaroNeural");
+      const previewVoice =
+        voiceId || (neuralVoiceOptions[0]?.id ?? "en-US-BrianMultilingualNeural");
+      const mySession = ++speechSessionIdRef.current;
       setEmotion("talking");
-      fetch("/api/bot/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: ui.voiceSampleText, locale, voiceId: previewVoice }),
-      })
-        .then((r) => r.ok ? r.arrayBuffer() : Promise.reject())
-        .then((buf) => {
-          if (currentAudioRef.current) {
-            currentAudioRef.current.pause();
-            currentAudioRef.current = null;
+      fetchNeuralAudioUrl(ui.voiceSampleText, previewVoice)
+        .then((url) => {
+          if (!url || speechSessionIdRef.current !== mySession) {
+            setEmotion("idle");
+            return;
           }
-          const blob = new Blob([buf], { type: "audio/mpeg" });
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          currentAudioRef.current = audio;
-          audio.onended = () => {
-            if (currentAudioRef.current === audio) currentAudioRef.current = null;
-            setEmotion("idle");
-            URL.revokeObjectURL(url);
-          };
-          audio.onerror = () => {
-            if (currentAudioRef.current === audio) currentAudioRef.current = null;
-            setEmotion("idle");
-            URL.revokeObjectURL(url);
-          };
-          return audio.play();
+          return playAudioUrlOnce(url, mySession).finally(() => {
+            if (speechSessionIdRef.current === mySession) {
+              isSpeakingRef.current = false;
+              setIsBotSpeaking(false);
+              setEmotion("idle");
+            }
+          });
         })
         .catch(() => setEmotion("idle"));
 
       setIsVoiceMenuOpen(false);
     },
-    [locale, neuralVoiceOptions, ui.voiceSampleText]
+    [
+      fetchNeuralAudioUrl,
+      locale,
+      neuralVoiceOptions,
+      playAudioUrlOnce,
+      stopAllSpeech,
+      ui.voiceSampleText,
+      unlockMobileAudio,
+    ]
   );
 
   const speakTextViaNeural = useCallback(
     async (text: string): Promise<boolean> => {
+      const chunks = splitTextIntoSpeechChunks(text, 200);
+      if (chunks.length === 0) return true;
+
+      stopAllSpeech();
+      const mySession = ++speechSessionIdRef.current;
+      const voiceId =
+        selectedNeuralVoiceRef.current ||
+        (neuralVoiceOptions[0]?.id ?? "en-US-BrianMultilingualNeural");
+
       try {
-        const voiceId = selectedNeuralVoiceRef.current || (neuralVoiceOptions[0]?.id ?? "es-ES-AlvaroNeural");
-        const res = await fetch("/api/bot/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, locale, voiceId }),
-        });
-        if (!res.ok) return false;
-        const buf = await res.arrayBuffer();
-        if (!buf.byteLength) return false;
-        if (currentAudioRef.current) {
-          currentAudioRef.current.pause();
-          currentAudioRef.current = null;
+        // Pre-fetch del primer bloque inmediatamente
+        let nextPromise: Promise<string | null> | null = fetchNeuralAudioUrl(chunks[0], voiceId);
+
+        for (let i = 0; i < chunks.length; i++) {
+          if (speechSessionIdRef.current !== mySession) return true;
+
+          const currentUrl = nextPromise ? await nextPromise : null;
+          // Pre-fetch en paralelo del siguiente bloque mientras suena el actual
+          nextPromise =
+            i + 1 < chunks.length && speechSessionIdRef.current === mySession
+              ? fetchNeuralAudioUrl(chunks[i + 1], voiceId)
+              : null;
+
+          if (speechSessionIdRef.current !== mySession) {
+            if (currentUrl) URL.revokeObjectURL(currentUrl);
+            return true;
+          }
+
+          if (!currentUrl) {
+            return i > 0;
+          }
+
+          const played = await playAudioUrlOnce(currentUrl, mySession);
+          if (!played) {
+            return i > 0;
+          }
         }
-        const blob = new Blob([buf], { type: "audio/mpeg" });
-        const url = URL.createObjectURL(blob);
-        const audio = new Audio(url);
-        currentAudioRef.current = audio;
-        return new Promise((resolve) => {
-          audio.onplay = () => { isSpeakingRef.current = true; setIsBotSpeaking(true); setEmotion("talking"); };
-          const done = () => {
-            if (currentAudioRef.current === audio) currentAudioRef.current = null;
-            isSpeakingRef.current = false;
-            setIsBotSpeaking(false);
-            setEmotion("idle");
-            URL.revokeObjectURL(url);
-            if (liveModeRef.current && !isSendingRef.current) {
-              if (liveResumeTimerRef.current) clearTimeout(liveResumeTimerRef.current);
-              liveResumeTimerRef.current = setTimeout(() => startLiveListening(), 280);
-            }
-            resolve(true);
-          };
-          audio.onended = done;
-          audio.onerror = () => {
-            if (currentAudioRef.current === audio) currentAudioRef.current = null;
-            URL.revokeObjectURL(url);
-            resolve(false);
-          };
-          audio.play().catch(() => {
-            if (currentAudioRef.current === audio) currentAudioRef.current = null;
-            URL.revokeObjectURL(url);
-            resolve(false);
-          });
-        });
+
+        if (speechSessionIdRef.current === mySession) {
+          isSpeakingRef.current = false;
+          setIsBotSpeaking(false);
+          setEmotion("idle");
+          if (liveModeRef.current && !isSendingRef.current) {
+            if (liveResumeTimerRef.current) clearTimeout(liveResumeTimerRef.current);
+            liveResumeTimerRef.current = setTimeout(() => startLiveListening(), 280);
+          }
+        }
+        return true;
       } catch {
         return false;
       }
     },
-    [locale, neuralVoiceOptions, startLiveListening]
+    [fetchNeuralAudioUrl, neuralVoiceOptions, playAudioUrlOnce, startLiveListening, stopAllSpeech]
   );
 
   const speakText = useCallback(
@@ -1066,6 +1183,8 @@ export default function InhubBotAppPage() {
 
       if (!textToSend && !explicitAction && !attachmentToSend) return;
 
+      unlockMobileAudio();
+      stopAllSpeech();
       if (voiceActiveRef.current) {
         stopVoiceSession();
       }
@@ -1696,9 +1815,8 @@ export default function InhubBotAppPage() {
 
   const handleMicPressStart = useCallback(() => {
     if (!recognitionRef.current || isSending || isHoldingMicRef.current) return;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    unlockMobileAudio();
+    stopAllSpeech();
     if (releaseSendTimerRef.current) {
       clearTimeout(releaseSendTimerRef.current);
       releaseSendTimerRef.current = null;
@@ -2087,7 +2205,15 @@ export default function InhubBotAppPage() {
             <SlidersHorizontal className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setVoiceEnabled(!voiceEnabled)}
+            onClick={() => {
+              const next = !voiceEnabled;
+              if (next) {
+                unlockMobileAudio();
+              } else {
+                stopAllSpeech();
+              }
+              setVoiceEnabled(next);
+            }}
             className={`flex items-center justify-center w-9 h-9 rounded-xl transition border cursor-pointer ${
               voiceEnabled
                 ? "bg-[#0099ff] text-white shadow-lg shadow-[#0099ff]/20 border-[#0099ff]/50"
@@ -2981,6 +3107,7 @@ export default function InhubBotAppPage() {
                         <button
                           type="button"
                           onClick={() => {
+                            unlockMobileAudio();
                             setVoiceEnabled(true);
                             speakText(m.text, true);
                           }}

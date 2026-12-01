@@ -5,33 +5,44 @@ export interface NeuralVoiceOption {
   label: string;
   region: string;
   gender: "male" | "female";
+  tier?: "multilingual" | "regional";
 }
 
+/**
+ * Voces neuronales verificadas 100% gratuitas ($0, sin tarjeta ni API key).
+ * Las voces MultilingualNeural son la generación más reciente y conversacional
+ * y hablan español, inglés y portugués con prosodia mucho más humana.
+ */
 export const NEURAL_VOICES_BY_LOCALE: Record<BotLocale, NeuralVoiceOption[]> = {
   es: [
-    { id: "es-ES-AlvaroNeural", label: "Álvaro", region: "España", gender: "male" },
-    { id: "es-MX-JorgeNeural", label: "Jorge", region: "México", gender: "male" },
-    { id: "es-AR-TomasNeural", label: "Tomás", region: "Argentina", gender: "male" },
-    { id: "es-CO-GonzaloNeural", label: "Gonzalo", region: "Colombia", gender: "male" },
-    { id: "es-ES-ElviraNeural", label: "Elvira", region: "España", gender: "female" },
-    { id: "es-MX-DaliaNeural", label: "Dalia", region: "México", gender: "female" },
+    { id: "en-US-BrianMultilingualNeural", label: "Brian (Ultra Natural)", region: "Multilingüe", gender: "male", tier: "multilingual" },
+    { id: "en-US-EmmaMultilingualNeural", label: "Emma (Ultra Natural)", region: "Multilingüe", gender: "female", tier: "multilingual" },
+    { id: "en-US-AvaMultilingualNeural", label: "Ava (Expresiva)", region: "Multilingüe", gender: "female", tier: "multilingual" },
+    { id: "es-MX-JorgeNeural", label: "Jorge", region: "México", gender: "male", tier: "regional" },
+    { id: "es-CO-GonzaloNeural", label: "Gonzalo", region: "Colombia", gender: "male", tier: "regional" },
+    { id: "es-AR-TomasNeural", label: "Tomás", region: "Argentina", gender: "male", tier: "regional" },
+    { id: "es-ES-AlvaroNeural", label: "Álvaro", region: "España", gender: "male", tier: "regional" },
+    { id: "es-MX-DaliaNeural", label: "Dalia", region: "México", gender: "female", tier: "regional" },
+    { id: "es-ES-XimenaNeural", label: "Ximena", region: "España", gender: "female", tier: "regional" },
   ],
   "pt-BR": [
-    { id: "pt-BR-AntonioNeural", label: "Antônio", region: "Brasil", gender: "male" },
-    { id: "pt-BR-FabioNeural", label: "Fábio", region: "Brasil", gender: "male" },
-    { id: "pt-BR-NicolauNeural", label: "Nicolau", region: "Brasil", gender: "male" },
-    { id: "pt-BR-FranciscaNeural", label: "Francisca", region: "Brasil", gender: "female" },
+    { id: "pt-BR-ThalitaMultilingualNeural", label: "Thalita (Ultra Natural)", region: "Brasil · Multi", gender: "female", tier: "multilingual" },
+    { id: "en-US-BrianMultilingualNeural", label: "Brian (Ultra Natural)", region: "Multilingüe", gender: "male", tier: "multilingual" },
+    { id: "pt-BR-AntonioNeural", label: "Antônio", region: "Brasil", gender: "male", tier: "regional" },
+    { id: "pt-BR-FabioNeural", label: "Fábio", region: "Brasil", gender: "male", tier: "regional" },
+    { id: "pt-BR-FranciscaNeural", label: "Francisca", region: "Brasil", gender: "female", tier: "regional" },
   ],
   en: [
-    { id: "en-US-AndrewNeural", label: "Andrew", region: "US", gender: "male" },
-    { id: "en-US-BrianNeural", label: "Brian", region: "US", gender: "male" },
-    { id: "en-US-GuyNeural", label: "Guy", region: "US", gender: "male" },
-    { id: "en-US-AriaNeural", label: "Aria", region: "US", gender: "female" },
+    { id: "en-US-BrianMultilingualNeural", label: "Brian (Ultra Natural)", region: "US · Multi", gender: "male", tier: "multilingual" },
+    { id: "en-US-EmmaMultilingualNeural", label: "Emma (Ultra Natural)", region: "US · Multi", gender: "female", tier: "multilingual" },
+    { id: "en-US-AvaMultilingualNeural", label: "Ava (Expressive)", region: "US · Multi", gender: "female", tier: "multilingual" },
+    { id: "en-US-GuyNeural", label: "Guy", region: "US", gender: "male", tier: "regional" },
+    { id: "en-US-AriaNeural", label: "Aria", region: "US", gender: "female", tier: "regional" },
   ],
 };
 
 export function getDefaultNeuralVoiceId(locale: BotLocale): string {
-  return NEURAL_VOICES_BY_LOCALE[locale]?.[0]?.id || "es-ES-AlvaroNeural";
+  return NEURAL_VOICES_BY_LOCALE[locale]?.[0]?.id || "en-US-BrianMultilingualNeural";
 }
 
 export function resolveNeuralVoiceId(locale: BotLocale, requestedVoiceId?: string): string {
@@ -42,10 +53,23 @@ export function resolveNeuralVoiceId(locale: BotLocale, requestedVoiceId?: strin
   return list[0].id;
 }
 
+export function getFallbackVoiceChain(locale: BotLocale, primaryVoiceId: string): string[] {
+  const list = NEURAL_VOICES_BY_LOCALE[locale] || NEURAL_VOICES_BY_LOCALE.es;
+  const fallbackPool = [
+    primaryVoiceId,
+    "en-US-BrianMultilingualNeural",
+    locale === "pt-BR" ? "pt-BR-AntonioNeural" : locale === "en" ? "en-US-EmmaMultilingualNeural" : "es-MX-JorgeNeural",
+    ...list.map((v) => v.id),
+  ];
+  return Array.from(new Set(fallbackPool)).slice(0, 3);
+}
+
 const PREFERRED_MALE_VOICE_NAMES = [
+  "brian",
   "alvaro",
   "jorge",
   "tomas",
+  "gonzalo",
   "dario",
   "pablo",
   "raul",
@@ -56,26 +80,20 @@ const PREFERRED_MALE_VOICE_NAMES = [
   "fabio",
   "julio",
   "nicolau",
-  "valerio",
-  "humberto",
   "guy",
   "andrew",
-  "brian",
   "christopher",
   "eric",
-  "steffan",
-  "davis",
-  "tony",
   "ryan",
-  "liam",
-  "george",
-  "arthur",
   "male",
   "hombre",
   "masculino",
 ];
 
 const KNOWN_FEMALE_VOICE_NAMES = [
+  "emma",
+  "ava",
+  "ximena",
   "elena",
   "dalia",
   "paloma",
@@ -89,7 +107,6 @@ const KNOWN_FEMALE_VOICE_NAMES = [
   "luciana",
   "aria",
   "jenny",
-  "ava",
   "samantha",
   "karen",
   "helena",
@@ -101,16 +118,72 @@ const KNOWN_FEMALE_VOICE_NAMES = [
 ];
 
 /**
- * Cleans markdown, URLs, and emojis so speech synthesis reads naturally.
+ * Limpia markdown, bloques de código, URLs y emojis para una lectura natural y fluida.
  */
 export function cleanTextForSpeech(text: string): string {
   return text
+    .replace(/```[\s\S]*?```/g, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/https?:\/\/\S+/gi, "")
+    .replace(/^\s*[-*•]\s+/gm, "")
     .replace(/[*_#`~>]+/g, "")
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2700}-\u{27BF}]/gu, "")
+    .replace(/\n{2,}/g, ". ")
+    .replace(/\n/g, ", ")
+    .replace(/\s*([.,!?])\s*/g, "$1 ")
+    .replace(/\.{2,}/g, ".")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Divide un texto limpio en bloques cortos respetando límites de oración
+ * para empezar a reproducir en < 1s y mantener fluidez natural sin cortes.
+ */
+export function splitTextIntoSpeechChunks(text: string, maxChunkChars = 200): string[] {
+  const clean = cleanTextForSpeech(text);
+  if (!clean) return [];
+  if (clean.length <= maxChunkChars) return [clean];
+
+  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const rawSentence of sentences) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+
+    if (!current) {
+      if (sentence.length <= maxChunkChars) {
+        current = sentence;
+      } else {
+        // Si una oración sola es muy larga, partir por comas o espacios
+        let rest = sentence;
+        while (rest.length > maxChunkChars) {
+          const cutIdx = Math.max(
+            rest.lastIndexOf(", ", maxChunkChars),
+            rest.lastIndexOf(" ", maxChunkChars)
+          );
+          const idx = cutIdx > 40 ? cutIdx + 1 : maxChunkChars;
+          chunks.push(rest.slice(0, idx).trim());
+          rest = rest.slice(idx).trim();
+        }
+        current = rest;
+      }
+      continue;
+    }
+
+    if (current.length + 1 + sentence.length <= maxChunkChars) {
+      current = `${current} ${sentence}`;
+    } else {
+      chunks.push(current);
+      current = sentence;
+    }
+  }
+
+  if (current) chunks.push(current);
+  // Limitar a 5 bloques (~1000 chars) para no extender indefinidamente en móvil
+  return chunks.slice(0, 5);
 }
 
 function scoreVoice(voice: SpeechSynthesisVoice, targetLang: string): number {
@@ -181,7 +254,7 @@ export function listVoicesForLang(
 }
 
 /**
- * Fallback browser voice selector if neural server TTS is unavailable.
+ * Fallback browser voice selector solo si el servidor neural TTS no responde.
  */
 export function pickBestVoice(
   voices: SpeechSynthesisVoice[],
