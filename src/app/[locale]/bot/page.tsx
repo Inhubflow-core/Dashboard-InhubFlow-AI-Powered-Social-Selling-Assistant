@@ -2368,15 +2368,6 @@ export default function InhubBotAppPage() {
                   </div>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <a
-                    href={`/${locale}`}
-                    className="w-full text-left px-2.5 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-white/8 hover:text-white transition flex items-center justify-between"
-                  >
-                    <span>
-                      {locale === "en" ? "Open Dashboard" : locale === "pt-BR" ? "Abrir Dashboard" : "Ir al Dashboard"}
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5 text-[#5abaff]" />
-                  </a>
                   <button
                     type="button"
                     onClick={async () => {
@@ -2561,24 +2552,15 @@ export default function InhubBotAppPage() {
           )}
         </div>
 
-        {/* Footer del sidebar con acceso al Dashboard y cuenta */}
-        <div className="px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/8 shrink-0 space-y-1">
-          <a
-            href={`/${locale}`}
-            className="flex items-center justify-between px-3 py-2 rounded-full text-xs font-medium text-slate-300 hover:text-white hover:bg-white/7 transition"
-          >
-            <span>
-              {locale === "en" ? "Open Dashboard" : locale === "pt-BR" ? "Abrir Dashboard" : "Ir al Dashboard"}
-            </span>
-            <ExternalLink className="w-3.5 h-3.5 text-[#5abaff]" />
-          </a>
-          {loggedUser && (
+        {/* Footer del sidebar con la cuenta logada */}
+        {loggedUser && (
+          <div className="px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-white/8 shrink-0">
             <div className="flex items-center gap-2.5 px-3 py-1.5 text-xs text-slate-400">
               <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               <span className="truncate">{loggedUser.email || loggedUser.name}</span>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
 
       {/* ── IMMERSIVE LIVE VOICE MODE (Bot estático + ondas de audio detrás; chat visible solo al finalizar) ── */}
