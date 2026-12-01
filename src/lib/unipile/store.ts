@@ -467,17 +467,9 @@ export function addStoredAccount(newAccount: ConnectedLinkedInAccount): Connecte
       })
       .map((a) => {
         if (a.id !== exists.id) return a;
-        const isRoberto = (a.name || "").toLowerCase().includes("roberto") || (newAccount.name || "").toLowerCase().includes("roberto");
-        const isTeam =
-          (a.name || "").toLowerCase().includes("cashgrow") ||
-          (newAccount.name || "").toLowerCase().includes("cashgrow") ||
-          (a.name || "").toLowerCase().includes("lynn") ||
-          (a.name || "").toLowerCase().includes("linn") ||
-          (newAccount.name || "").toLowerCase().includes("lynn") ||
-          (newAccount.name || "").toLowerCase().includes("linn");
-        const targetOwnerId = a.ownerId || newAccount.ownerId || (isRoberto || isTeam ? "usr-client-roberto-agencia" : undefined);
-        const targetUserId = a.assignedUserId || newAccount.assignedUserId || (isRoberto ? "usr-client-roberto-agencia" : isTeam ? "usr-team-lynn-01" : undefined);
-        const targetUserName = a.assignedUserName || newAccount.assignedUserName || (isRoberto ? "Roberto OrSe Agencia (Admin)" : isTeam ? "ADS CASHGROW (Team)" : undefined);
+        const targetOwnerId = a.ownerId || newAccount.ownerId;
+        const targetUserId = a.assignedUserId || newAccount.assignedUserId;
+        const targetUserName = a.assignedUserName || newAccount.assignedUserName;
 
         return {
           ...a,

@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Trash2,
   ShieldCheck,
-  UserCheck,
   Sliders,
 } from "lucide-react";
 import type { ConnectedLinkedInAccount } from "@/lib/unipile/types";
@@ -88,12 +87,6 @@ export default function LinkedInAccountCard({
           {isActive && (
             <span className="rounded-lg bg-brand-50 px-2 py-0.5 text-xs font-bold text-brand-600 dark:bg-brand-950/40 dark:text-brand-300 shrink-0">
               {t("cardActive")}
-            </span>
-          )}
-          {account.assignedUserName && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#0099ff]/10 px-2 py-0.5 text-xs font-bold text-[#0099ff] shrink-0">
-              <UserCheck className="size-2.5" />
-              <span>{account.assignedUserName}</span>
             </span>
           )}
           {account.targetLanguage && (
