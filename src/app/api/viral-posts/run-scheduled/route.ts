@@ -7,7 +7,8 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const result = await executeScheduledDispatch([]);
+    const scopedWs = auth.isCron ? undefined : auth.isSuperAdmin && auth.effectiveUser.id === auth.sessionUser.id ? undefined : auth.workspaceId;
+    const result = await executeScheduledDispatch([], scopedWs);
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("[Run Scheduled Posts GET] Error:", error);
@@ -25,7 +26,8 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const duePosts: SchedulablePost[] = Array.isArray(body.duePosts) ? body.duePosts : [];
-    const result = await executeScheduledDispatch(duePosts);
+    const scopedWs = auth.isCron ? undefined : auth.isSuperAdmin && auth.effectiveUser.id === auth.sessionUser.id ? undefined : auth.workspaceId;
+    const result = await executeScheduledDispatch(duePosts, scopedWs);
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("[Run Scheduled Posts POST] Error:", error);

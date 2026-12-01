@@ -1,13 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { getSocialSellingDb } from "./db";
-import { createDemoLead, DEMO_ACCOUNT_ID, DEMO_WORKSPACE_ID, recordDemoMessage } from "./demo-seed";
+import { createDemoLead, DEMO_WORKSPACE_ID, recordDemoMessage } from "./demo-seed";
+import { invalidateAccountsCache } from "@/lib/unipile/accounts-cache";
 import type { UnipileWebhookPayload } from "@/lib/unipile/types";
 
 type JsonRecord = Record<string, unknown>;
 
 function getObject(value: unknown): JsonRecord {
-  return value && typeof value === "object" ? value as JsonRecord : {};
+  return value && typeof value === "object" ? (value as JsonRecord) : {};
 }
 
 function getString(...values: unknown[]): string {
@@ -20,103 +21,539 @@ function payloadEventId(payload: UnipileWebhookPayload): string | null {
   return getString(payload.event_id, data.event_id, data.id, payload.message_id, data.message_id) || null;
 }
 
+function resolveWorkspaceForRemoteAccount(remoteAccountId: string): string {
+  if (!remoteAccountId) return "default";
+  try {
+    const db = getSocialSellingDb();
+    const cleanId = remoteAccountId.replace(/^acc-li-/, "").trim();
+    const row = db
+      .prepare(
+        "SELECT workspace_id FROM linkedin_accounts_v2 WHERE unipile_account_id = ? OR id = ? OR id = ? LIMIT 1"
+      )
+      .get(cleanId, remoteAccountId, `acc-li-${cleanId}`) as { workspace_id?: string } | undefined;
+    if (row?.workspace_id) return row.workspace_id;
+  } catch {
+    // fallback
+  }
+  return "default";
+}
+
+function syncProductionAccountStatus(
+  remoteAccountId: string,
+  newStatus: string,
+  nowIso: string
+): void {
+  if (!remoteAccountId || !newStatus) return;
+  try {
+    const db = getSocialSellingDb();
+    const cleanId = remoteAccountId.replace(/^acc-li-/, "").trim();
+    const rows = db
+      .prepare(
+        "SELECT id, payload_json FROM linkedin_accounts_v2 WHERE unipile_account_id = ? OR id = ? OR id = ?"
+      )
+      .all(cleanId, remoteAccountId, `acc-li-${cleanId}`) as Array<{
+      id: string;
+      payload_json: string;
+    }>;
+
+    for (const row of rows) {
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = row.payload_json ? JSON.parse(row.payload_json) : {};
+      } catch {
+        parsed = {};
+      }
+      parsed.status = newStatus;
+      parsed.lastSyncAt = `Actualizado vía webhook (${nowIso})`;
+      db.prepare(
+        "UPDATE linkedin_accounts_v2 SET status = ?, updated_at = ?, payload_json = ? WHERE id = ?"
+      ).run(newStatus, nowIso, JSON.stringify(parsed), row.id);
+    }
+    invalidateAccountsCache();
+  } catch (err) {
+    console.warn("[Webhook Persistence] Error actualizando estado de cuenta:", err);
+  }
+}
+
+function findLeadRowInWorkspace(
+  workspaceId: string,
+  params: { providerId?: string; profileUrl?: string; name?: string }
+): { id: string; full_name: string; stage: string; sequence_status: string; metadata_json: string } | null {
+  const db = getSocialSellingDb();
+  const rows = db
+    .prepare(
+      "SELECT id, full_name, stage, sequence_status, metadata_json, linkedin_url FROM crm_leads_360 WHERE workspace_id = ?"
+    )
+    .all(workspaceId) as Array<{
+    id: string;
+    full_name: string;
+    stage: string;
+    sequence_status: string;
+    metadata_json: string;
+    linkedin_url: string | null;
+  }>;
+
+  const cleanUrl = (params.profileUrl || "").trim().toLowerCase().replace(/\/+$/, "");
+  const cleanName = (params.name || "").trim().toLowerCase();
+  const cleanPid = (params.providerId || "").trim();
+
+  for (const r of rows) {
+    let meta: Record<string, unknown> = {};
+    try {
+      meta = r.metadata_json ? JSON.parse(r.metadata_json) : {};
+    } catch {
+      meta = {};
+    }
+    if (cleanPid && meta.providerId === cleanPid) return r;
+    const rowUrl = (r.linkedin_url || "").trim().toLowerCase().replace(/\/+$/, "");
+    if (cleanUrl && rowUrl && (rowUrl === cleanUrl || rowUrl.includes(cleanUrl) || cleanUrl.includes(rowUrl))) {
+      return r;
+    }
+    if (cleanName && r.full_name.trim().toLowerCase() === cleanName) {
+      return r;
+    }
+  }
+  return null;
+}
+
+function handleProductionInboundMessage(
+  workspaceId: string,
+  payload: UnipileWebhookPayload,
+  nowIso: string
+) {
+  const db = getSocialSellingDb();
+  const data = getObject(payload.data);
+  const sender = getObject(payload.sender || data.sender);
+
+  const isSender =
+    payload.is_sender !== undefined
+      ? Boolean(payload.is_sender)
+      : data.is_sender !== undefined
+      ? Boolean(data.is_sender)
+      : false;
+  if (isSender) return;
+
+  const senderName =
+    getString(sender.attendee_name, sender.name, data.sender_name) || "Contacto de LinkedIn";
+  const senderId = getString(sender.attendee_provider_id, sender.provider_id, data.sender_id);
+  const profileUrl = getString(
+    sender.attendee_profile_url,
+    sender.profile_url,
+    data.sender_profile_url
+  );
+  const body = getString(payload.message, data.message, data.text);
+  const messageId = getString(payload.message_id, data.message_id, data.id) || `msg-${Date.now()}`;
+  const chatId = getString(payload.chat_id, data.chat_id);
+  const sentAt = getString(payload.timestamp, data.timestamp) || nowIso;
+
+  // 1. Stop on Reply automático sobre crm_leads_360 del workspace
+  const matchedLead = findLeadRowInWorkspace(workspaceId, {
+    providerId: senderId,
+    profileUrl,
+    name: senderName,
+  });
+
+  if (matchedLead) {
+    let meta: Record<string, any> = {};
+    try {
+      meta = matchedLead.metadata_json ? JSON.parse(matchedLead.metadata_json) : {};
+    } catch {
+      meta = {};
+    }
+    const timeline = Array.isArray(meta.timeline) ? meta.timeline : [];
+    timeline.unshift({
+      id: `tl-${Date.now()}`,
+      timestamp: sentAt,
+      title: "Respuesta recibida en LinkedIn (Stop on Reply)",
+      detail: body.slice(0, 180) || "El prospecto respondió por mensaje directo.",
+      type: "reply",
+    });
+    meta.stage = "active_conversation";
+    meta.sequenceStatus = "replied";
+    meta.hasReplied = true;
+    meta.lastActivityAt = sentAt;
+    meta.timeline = timeline;
+    if (chatId) meta.chatId = chatId;
+    if (senderId) meta.providerId = senderId;
+
+    db.prepare(
+      `UPDATE crm_leads_360
+       SET stage = 'active_conversation',
+           sequence_status = 'replied',
+           updated_at = ?,
+           metadata_json = ?
+       WHERE id = ? AND workspace_id = ?`
+    ).run(nowIso, JSON.stringify(meta), matchedLead.id, workspaceId);
+  }
+
+  // 2. Actualizar o crear conversación en inbox_conversations_v2 del workspace
+  const convRows = db
+    .prepare("SELECT id, metadata_json FROM inbox_conversations_v2 WHERE workspace_id = ?")
+    .all(workspaceId) as Array<{ id: string; metadata_json: string }>;
+
+  let existingConv: { id: string; metadata_json: string } | undefined;
+  for (const row of convRows) {
+    try {
+      const m = JSON.parse(row.metadata_json);
+      if (
+        (chatId && m.unipileChatId === chatId) ||
+        (matchedLead && m.leadId === matchedLead.id) ||
+        m.leadName?.trim().toLowerCase() === senderName.trim().toLowerCase()
+      ) {
+        existingConv = row;
+        break;
+      }
+    } catch {}
+  }
+
+  const incomingMsgObj = {
+    id: messageId,
+    sender: "lead",
+    text: body,
+    timestamp: sentAt,
+  };
+
+  if (existingConv) {
+    let meta: Record<string, any> = {};
+    try {
+      meta = JSON.parse(existingConv.metadata_json);
+    } catch {
+      meta = {};
+    }
+    const messages = Array.isArray(meta.messages) ? meta.messages : [];
+    if (!messages.some((m: any) => m?.id === messageId)) {
+      messages.push(incomingMsgObj);
+    }
+    meta.unread = true;
+    meta.lastMessage = body;
+    meta.lastMessageAt = sentAt;
+    meta.crmStageId = "active_conversation";
+    if (chatId) meta.unipileChatId = chatId;
+    meta.messages = messages;
+
+    db.prepare(
+      `UPDATE inbox_conversations_v2
+       SET unipile_chat_id = COALESCE(?, unipile_chat_id),
+           crm_stage_id = 'active_conversation',
+           unread = 1,
+           updated_at = ?,
+           metadata_json = ?
+       WHERE id = ? AND workspace_id = ?`
+    ).run(chatId || null, nowIso, JSON.stringify(meta), existingConv.id, workspaceId);
+  } else if (body) {
+    const newConvId = chatId ? `conv-${chatId}` : `conv-${randomUUID()}`;
+    const newConvMeta = {
+      id: newConvId,
+      leadId: matchedLead?.id || "",
+      leadName: senderName,
+      unipileChatId: chatId || undefined,
+      crmStageId: "active_conversation",
+      unread: true,
+      lastMessage: body,
+      lastMessageAt: sentAt,
+      linkedinUrl: profileUrl || undefined,
+      messages: [incomingMsgObj],
+    };
+
+    db.prepare(
+      `INSERT OR IGNORE INTO inbox_conversations_v2 (
+        id, workspace_id, lead_id, lead_name, unipile_chat_id, crm_stage_id, unread, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, 'active_conversation', 1, ?, ?)`
+    ).run(
+      newConvId,
+      workspaceId,
+      matchedLead?.id || "",
+      senderName,
+      chatId || null,
+      nowIso,
+      JSON.stringify(newConvMeta)
+    );
+  }
+}
+
+function handleProductionAcceptedInvitation(
+  workspaceId: string,
+  payload: UnipileWebhookPayload,
+  nowIso: string
+) {
+  const db = getSocialSellingDb();
+  const data = getObject(payload.data);
+  const providerId = getString(
+    payload.user_provider_id,
+    data.user_provider_id,
+    data.provider_id,
+    data.user_id
+  );
+  const profileUrl = getString(payload.user_profile_url, data.user_profile_url, data.profile_url);
+  const name = getString(payload.sender?.name, data.sender_name);
+
+  const matched = findLeadRowInWorkspace(workspaceId, { providerId, profileUrl, name });
+  if (!matched) return;
+
+  let meta: Record<string, any> = {};
+  try {
+    meta = matched.metadata_json ? JSON.parse(matched.metadata_json) : {};
+  } catch {
+    meta = {};
+  }
+
+  const nextStage =
+    matched.stage === "lead_captured" || matched.stage === "in_sequence"
+      ? "connected_material_sent"
+      : matched.stage;
+
+  const timeline = Array.isArray(meta.timeline) ? meta.timeline : [];
+  timeline.unshift({
+    id: `tl-${Date.now()}`,
+    timestamp: nowIso,
+    title: "Invitación aceptada en LinkedIn",
+    detail: "El prospecto ahora es contacto de 1er grado.",
+    type: "connection",
+  });
+
+  meta.stage = nextStage;
+  meta.hasAcceptedInvite = true;
+  meta.connectionDegree = "1st";
+  meta.lastActivityAt = nowIso;
+  meta.timeline = timeline;
+  if (providerId) meta.providerId = providerId;
+
+  db.prepare(
+    `UPDATE crm_leads_360
+     SET stage = ?,
+         updated_at = ?,
+         metadata_json = ?
+     WHERE id = ? AND workspace_id = ?`
+  ).run(nextStage, nowIso, JSON.stringify(meta), matched.id, workspaceId);
+}
+
 export function persistUnipileEvent(payload: UnipileWebhookPayload, result: JsonRecord) {
-  if (process.env.INHUBFLOW_DEMO_PERSISTENCE !== "true") return { persisted: false, duplicate: false };
   const db = getSocialSellingDb();
   const event = getString(payload.event) || "unknown";
   const externalEventId = payloadEventId(payload);
   const eventId = `webhook-${randomUUID()}`;
-  const insert = db.prepare(`INSERT OR IGNORE INTO webhook_events
-    (id, workspace_id, provider, external_event_id, event_type, payload_json, result_json, status, processed_at)
-    VALUES (?, ?, 'unipile', ?, ?, ?, ?, 'processed', datetime('now'))`).run(
-      eventId, DEMO_WORKSPACE_ID, externalEventId, event,
-      JSON.stringify(payload), JSON.stringify(result),
-    );
-  if (!insert.changes) return { persisted: true, duplicate: true };
 
-  const accountId = getString(payload.account_id, getObject(payload.data).account_id);
-  if (accountId && accountId !== "demo-unipile-account") {
-    db.prepare("UPDATE webhook_events SET status = 'ignored', error_message = 'Account is not part of the demo workspace' WHERE id = ?").run(eventId);
+  if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
+    const insert = db
+      .prepare(
+        `INSERT OR IGNORE INTO webhook_events
+        (id, workspace_id, provider, external_event_id, event_type, payload_json, result_json, status, processed_at)
+        VALUES (?, ?, 'unipile', ?, ?, ?, ?, 'processed', datetime('now'))`
+      )
+      .run(
+        eventId,
+        DEMO_WORKSPACE_ID,
+        externalEventId,
+        event,
+        JSON.stringify(payload),
+        JSON.stringify(result)
+      );
+    if (!insert.changes) return { persisted: true, duplicate: true };
+
+    const accountId = getString(payload.account_id, getObject(payload.data).account_id);
+    if (accountId && accountId !== "demo-unipile-account") {
+      db.prepare(
+        "UPDATE webhook_events SET status = 'ignored', error_message = 'Account is not part of the demo workspace' WHERE id = ?"
+      ).run(eventId);
+      return { persisted: true, duplicate: false };
+    }
+
+    const data = getObject(payload.data);
+    const sender = getObject(payload.sender || data.sender);
+    const senderName =
+      getString(sender.attendee_name, sender.name, data.sender_name) || "Contacto de demostracion";
+    const senderId = getString(sender.attendee_provider_id, sender.provider_id, data.sender_id);
+    const profileUrl = getString(
+      sender.attendee_profile_url,
+      sender.profile_url,
+      data.sender_profile_url
+    );
+    const eventType = event.toLowerCase();
+
+    if (eventType === "comment_received" || eventType === "new_comment_received") {
+      const comment = getString(payload.message, data.text, data.message);
+      if (/(SISTEMA|INFO|GUIA|QUIERO|INTERESA)/i.test(comment)) {
+        createDemoLead(db, {
+          name: senderName,
+          headline: getString(sender.headline, data.headline),
+          profileUrl,
+          providerId: senderId || undefined,
+          source: "comment",
+        });
+      }
+    }
+
+    if (eventType === "message_received" || eventType === "chat_updated") {
+      const body = getString(payload.message, data.message, data.text);
+      const messageId = getString(payload.message_id, data.message_id, data.id);
+      const chatId = getString(payload.chat_id, data.chat_id);
+      if (body && messageId && chatId) {
+        const { leadId, conversationId } = createDemoLead(db, {
+          name: senderName,
+          profileUrl,
+          providerId: senderId || undefined,
+          source: "message",
+        });
+        if (conversationId) {
+          recordDemoMessage(db, {
+            conversationId,
+            externalMessageId: messageId,
+            direction: "inbound",
+            senderName,
+            body,
+            sentAt: getString(payload.timestamp, data.timestamp) || new Date().toISOString(),
+          });
+          db.prepare(
+            "UPDATE conversations SET external_chat_id = ? WHERE id = ? AND workspace_id = ?"
+          ).run(chatId, conversationId, DEMO_WORKSPACE_ID);
+        }
+        db.prepare("UPDATE leads SET stage = 'conversation' WHERE id = ? AND workspace_id = ?").run(
+          leadId,
+          DEMO_WORKSPACE_ID
+        );
+      }
+    }
+
     return { persisted: true, duplicate: false };
   }
 
+  // Persistencia Multi-Tenant en Producción Real
   const data = getObject(payload.data);
-  const sender = getObject(payload.sender || data.sender);
-  const senderName = getString(sender.attendee_name, sender.name, data.sender_name) || "Contacto de demostracion";
-  const senderId = getString(sender.attendee_provider_id, sender.provider_id, data.sender_id);
-  const profileUrl = getString(sender.attendee_profile_url, sender.profile_url, data.sender_profile_url);
+  const remoteAccountId = getString(
+    payload.AccountStatus?.account_id,
+    payload.account_id,
+    data.account_id
+  );
+  const workspaceId = resolveWorkspaceForRemoteAccount(remoteAccountId);
+  const nowIso = new Date().toISOString();
+
+  const insert = db
+    .prepare(
+      `INSERT OR IGNORE INTO webhook_events
+      (id, workspace_id, provider, external_event_id, event_type, payload_json, result_json, status, processed_at)
+      VALUES (?, ?, 'unipile', ?, ?, ?, ?, 'processed', datetime('now'))`
+    )
+    .run(
+      eventId,
+      workspaceId,
+      externalEventId,
+      event,
+      JSON.stringify(payload),
+      JSON.stringify(result)
+    );
+  if (!insert.changes) return { persisted: true, duplicate: true };
+
   const eventType = event.toLowerCase();
+  const accountStatusUpdated = result.accountStatusUpdated as
+    | { accountId?: string; status?: string }
+    | undefined;
 
-  if (eventType === "comment_received" || eventType === "new_comment_received") {
-    const comment = getString(payload.message, data.text, data.message);
-    if (/(SISTEMA|INFO|GUIA|QUIERO|INTERESA)/i.test(comment)) {
-      createDemoLead(db, { name: senderName, headline: getString(sender.headline, data.headline), profileUrl, providerId: senderId || undefined, source: "comment" });
-    }
+  if (accountStatusUpdated?.status) {
+    syncProductionAccountStatus(
+      accountStatusUpdated.accountId || remoteAccountId,
+      accountStatusUpdated.status,
+      nowIso
+    );
+  } else if (eventType === "message_received" || eventType === "chat_updated") {
+    handleProductionInboundMessage(workspaceId, payload, nowIso);
+  } else if (eventType === "invitation_accepted" || eventType === "new_relation") {
+    handleProductionAcceptedInvitation(workspaceId, payload, nowIso);
   }
 
-  if (eventType === "message_received" || eventType === "chat_updated") {
-    const body = getString(payload.message, data.message, data.text);
-    const messageId = getString(payload.message_id, data.message_id, data.id);
-    const chatId = getString(payload.chat_id, data.chat_id);
-    if (body && messageId && chatId) {
-      const { leadId, conversationId } = createDemoLead(db, { name: senderName, profileUrl, providerId: senderId || undefined, source: "message" });
-      if (conversationId) {
-        recordDemoMessage(db, { conversationId, externalMessageId: messageId, direction: "inbound", senderName, body, sentAt: getString(payload.timestamp, data.timestamp) || new Date().toISOString() });
-        db.prepare("UPDATE conversations SET external_chat_id = ? WHERE id = ? AND workspace_id = ?").run(chatId, conversationId, DEMO_WORKSPACE_ID);
-      }
-      db.prepare("UPDATE leads SET stage = 'conversation' WHERE id = ? AND workspace_id = ?").run(leadId, DEMO_WORKSPACE_ID);
-    }
-  }
-
-  return { persisted: true, duplicate: false };
+  return { persisted: true, duplicate: false, workspaceId };
 }
 
 export function listDemoInbox() {
   const db = getSocialSellingDb();
-  return db.prepare(`SELECT c.id, c.external_chat_id AS chatId, c.last_message AS lastMessage,
-      c.last_message_at AS lastMessageAt, c.unread, l.id AS leadId, l.full_name AS leadName,
-      l.headline, l.stage
-    FROM conversations c LEFT JOIN leads l ON l.id = c.lead_id
-    WHERE c.workspace_id = ? ORDER BY c.last_message_at DESC`).all(DEMO_WORKSPACE_ID);
+  return db
+    .prepare(
+      `SELECT c.id, c.external_chat_id AS chatId, c.last_message AS lastMessage,
+        c.last_message_at AS lastMessageAt, c.unread, l.id AS leadId, l.full_name AS leadName,
+        l.headline, l.stage
+      FROM conversations c LEFT JOIN leads l ON l.id = c.lead_id
+      WHERE c.workspace_id = ? ORDER BY c.last_message_at DESC`
+    )
+    .all(DEMO_WORKSPACE_ID);
 }
 
 export function listDemoLeads() {
-  return getSocialSellingDb().prepare(`SELECT id, full_name AS fullName, headline, profile_url AS profileUrl,
-      source, stage, created_at AS createdAt FROM leads WHERE workspace_id = ? ORDER BY created_at DESC`).all(DEMO_WORKSPACE_ID);
+  return getSocialSellingDb()
+    .prepare(
+      `SELECT id, full_name AS fullName, headline, profile_url AS profileUrl,
+        source, stage, created_at AS createdAt FROM leads WHERE workspace_id = ? ORDER BY created_at DESC`
+    )
+    .all(DEMO_WORKSPACE_ID);
 }
 
 export function listDemoMessages(conversationId: string) {
-  return getSocialSellingDb().prepare(`SELECT id, external_message_id AS externalMessageId,
-      direction, sender_name AS senderName, body, sent_at AS sentAt
-    FROM conversation_messages WHERE workspace_id = ? AND conversation_id = ? ORDER BY sent_at ASC`)
+  return getSocialSellingDb()
+    .prepare(
+      `SELECT id, external_message_id AS externalMessageId,
+        direction, sender_name AS senderName, body, sent_at AS sentAt
+      FROM conversation_messages WHERE workspace_id = ? AND conversation_id = ? ORDER BY sent_at ASC`
+    )
     .all(DEMO_WORKSPACE_ID, conversationId);
 }
 
-export function createDemoInboundMessage(input: { senderName: string; message: string; providerId: string; chatId: string; messageId: string }) {
+export function createDemoInboundMessage(input: {
+  senderName: string;
+  message: string;
+  providerId: string;
+  chatId: string;
+  messageId: string;
+}) {
   const db = getSocialSellingDb();
-  const { leadId, conversationId } = createDemoLead(db, { name: input.senderName, providerId: input.providerId, source: "message" });
+  const { leadId, conversationId } = createDemoLead(db, {
+    name: input.senderName,
+    providerId: input.providerId,
+    source: "message",
+  });
   if (!conversationId) throw new Error("No se pudo crear la conversacion de demostracion");
-  db.prepare("UPDATE conversations SET external_chat_id = ? WHERE id = ? AND workspace_id = ?").run(input.chatId, conversationId, DEMO_WORKSPACE_ID);
-  recordDemoMessage(db, { conversationId, externalMessageId: input.messageId, direction: "inbound", senderName: input.senderName, body: input.message, sentAt: new Date().toISOString() });
-  db.prepare("UPDATE leads SET stage = 'conversation' WHERE id = ? AND workspace_id = ?").run(leadId, DEMO_WORKSPACE_ID);
+  db.prepare("UPDATE conversations SET external_chat_id = ? WHERE id = ? AND workspace_id = ?").run(
+    input.chatId,
+    conversationId,
+    DEMO_WORKSPACE_ID
+  );
+  recordDemoMessage(db, {
+    conversationId,
+    externalMessageId: input.messageId,
+    direction: "inbound",
+    senderName: input.senderName,
+    body: input.message,
+    sentAt: new Date().toISOString(),
+  });
+  db.prepare("UPDATE leads SET stage = 'conversation' WHERE id = ? AND workspace_id = ?").run(
+    leadId,
+    DEMO_WORKSPACE_ID
+  );
   return { leadId, conversationId };
 }
 
-export function advanceDemoLeadForAcceptedInvitation(input: { name: string; providerId: string; profileUrl?: string }) {
+export function advanceDemoLeadForAcceptedInvitation(input: {
+  name: string;
+  providerId: string;
+  profileUrl?: string;
+}) {
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE !== "true") return { updated: false };
   const db = getSocialSellingDb();
-  const lead = db.prepare("SELECT id FROM leads WHERE workspace_id = ? AND provider_id = ?")
+  const lead = db
+    .prepare("SELECT id FROM leads WHERE workspace_id = ? AND provider_id = ?")
     .get(DEMO_WORKSPACE_ID, input.providerId) as { id: string } | undefined;
   if (!lead) return { updated: false };
-  db.prepare("UPDATE leads SET stage = 'connected', updated_at = datetime('now') WHERE workspace_id = ? AND id = ?")
-    .run(DEMO_WORKSPACE_ID, lead.id);
+  db.prepare(
+    "UPDATE leads SET stage = 'connected', updated_at = datetime('now') WHERE workspace_id = ? AND id = ?"
+  ).run(DEMO_WORKSPACE_ID, lead.id);
   return { updated: true, leadId: lead.id };
 }
 
 export function getDemoWebhookEvents(limit = 50) {
-  return getSocialSellingDb().prepare(`SELECT id, event_type AS event, external_event_id AS externalEventId,
-      status, attempts, received_at AS receivedAt, processed_at AS processedAt, error_message AS error
-    FROM webhook_events WHERE workspace_id = ? ORDER BY received_at DESC LIMIT ?`).all(DEMO_WORKSPACE_ID, limit);
+  return getSocialSellingDb()
+    .prepare(
+      `SELECT id, event_type AS event, external_event_id AS externalEventId,
+        status, attempts, received_at AS receivedAt, processed_at AS processedAt, error_message AS error
+      FROM webhook_events WHERE workspace_id = ? ORDER BY received_at DESC LIMIT ?`
+    )
+    .all(DEMO_WORKSPACE_ID, limit);
 }
 
 export function clearDemoPersistence() {

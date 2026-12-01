@@ -1,9 +1,9 @@
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { unipile } from "@/lib/unipile/client";
-import { getStoredAccounts } from "@/lib/unipile/store";
 
 export interface SchedulablePost {
   id: string;
+  workspaceId?: string;
   title?: string;
   format?: string;
   content: string;
@@ -17,53 +17,98 @@ export interface SchedulablePost {
 export interface ScheduledDispatchResult {
   ok: boolean;
   processed: number;
-  published: Array<{ id: string; linkedinPostId: string; publishedAt: string }>;
-  failed: Array<{ id: string; error: string }>;
+  published: Array<{ id: string; linkedinPostId: string; publishedAt: string; workspaceId: string }>;
+  failed: Array<{ id: string; error: string; workspaceId?: string }>;
   skippedBecauseBusy?: boolean;
 }
 
 const globalScheduler = globalThis as typeof globalThis & {
   __inhubViralSchedulerStarted?: boolean;
   __inhubScheduledDispatchRunning?: boolean;
+  __inhubSchedulerTickCount?: number;
 };
 
 function isAccountHealthy(acc: any): boolean {
   if (!acc) return false;
-  if (acc.status === "OK" || acc.status === "CONNECTED") return true;
-  if (Array.isArray(acc.sources) && acc.sources.some((s: any) => s.status === "OK" || s.status === "CONNECTED")) {
+  const st = String(acc.status || "").toUpperCase();
+  if (st === "OK" || st === "CONNECTED") return true;
+  if (
+    Array.isArray(acc.sources) &&
+    acc.sources.some((s: any) => {
+      const sSt = String(s?.status || "").toUpperCase();
+      return sSt === "OK" || sSt === "CONNECTED";
+    })
+  ) {
     return true;
   }
   return false;
 }
 
-function cleanUnipileId(id?: string): string {
-  return (id || "").replace(/^acc-li-/, "");
+function cleanUnipileId(id?: string | null): string {
+  return (id || "").replace(/^acc-li-/, "").trim();
 }
 
-async function resolveHealthyAccountId(
+/**
+ * Resuelve una cuenta de LinkedIn saludable estrictamente dentro del workspace dueño del post.
+ * Nunca cae a la cuenta de otro cliente multi-tenant.
+ */
+function resolveWorkspaceHealthyAccountId(
+  workspaceId: string,
   requestedAccountId: string | undefined,
   liveAccounts: any[]
-): Promise<string> {
-  let targetAccountId = cleanUnipileId(requestedAccountId);
-  let selectedAccountObj = liveAccounts.find((a) => cleanUnipileId(a.id) === targetAccountId);
+): string {
+  const db = getSocialSellingDb();
+  const ws = workspaceId || "default";
+  const wsRows = db
+    .prepare(
+      "SELECT id, unipile_account_id, status FROM linkedin_accounts_v2 WHERE workspace_id = ? ORDER BY updated_at DESC"
+    )
+    .all(ws) as Array<{ id: string; unipile_account_id: string | null; status: string }>;
 
-  if (!selectedAccountObj || !isAccountHealthy(selectedAccountObj)) {
-    const healthyLive = liveAccounts.find(isAccountHealthy);
-    if (healthyLive) {
-      targetAccountId = cleanUnipileId(healthyLive.id);
-      selectedAccountObj = healthyLive;
+  const liveByRemoteId = new Map<string, any>();
+  for (const acc of liveAccounts) {
+    if (acc?.id) {
+      liveByRemoteId.set(cleanUnipileId(acc.id), acc);
     }
   }
 
-  if (!targetAccountId) {
-    const stored = getStoredAccounts();
-    const healthyStored = stored.find((a) => a.status === "OK");
-    if (healthyStored) {
-      targetAccountId = cleanUnipileId(healthyStored.unipileAccountId || healthyStored.id);
+  const allowedRemoteIds = new Set(
+    wsRows
+      .map((r) => cleanUnipileId(r.unipile_account_id || r.id))
+      .filter(Boolean)
+  );
+
+  const cleanRequested = cleanUnipileId(requestedAccountId);
+  if (cleanRequested) {
+    const belongsToWs =
+      allowedRemoteIds.size > 0
+        ? allowedRemoteIds.has(cleanRequested)
+        : ws === "default";
+    if (belongsToWs) {
+      const liveAcc = liveByRemoteId.get(cleanRequested);
+      if (liveAcc && isAccountHealthy(liveAcc)) {
+        return cleanRequested;
+      }
     }
   }
 
-  return targetAccountId;
+  // Fallback seguro: otra cuenta saludable del mismo workspace
+  for (const row of wsRows) {
+    const remoteId = cleanUnipileId(row.unipile_account_id || row.id);
+    if (!remoteId) continue;
+    const liveAcc = liveByRemoteId.get(remoteId);
+    if (liveAcc && isAccountHealthy(liveAcc)) {
+      return remoteId;
+    }
+  }
+
+  // Solo si es workspace raíz sin filas aún en linkedin_accounts_v2
+  if (ws === "default" && wsRows.length === 0) {
+    const healthyRoot = liveAccounts.find(isAccountHealthy);
+    if (healthyRoot?.id) return cleanUnipileId(healthyRoot.id);
+  }
+
+  return "";
 }
 
 function buildPostAttachments(post: SchedulablePost) {
@@ -93,10 +138,11 @@ function buildPostAttachments(post: SchedulablePost) {
 
 /**
  * Ejecuta el despacho de publicaciones programadas cuya fecha y hora (`scheduledAt`) ya venció.
- * Protegido por lock en memoria para evitar envíos duplicados entre el cron interno y peticiones HTTP.
+ * Protegido por lock en memoria y aislamiento estricto por workspace_id.
  */
 export async function executeScheduledDispatch(
-  clientDuePosts: SchedulablePost[] = []
+  clientDuePosts: SchedulablePost[] = [],
+  scopedWorkspaceId?: string
 ): Promise<ScheduledDispatchResult> {
   if (globalScheduler.__inhubScheduledDispatchRunning) {
     return {
@@ -113,16 +159,26 @@ export async function executeScheduledDispatch(
     const nowIso = new Date().toISOString();
     const db = getSocialSellingDb();
 
-    const dbDueRows = db
-      .prepare(
-        `SELECT * FROM viral_posts
-         WHERE status = 'scheduled'
-           AND scheduled_at IS NOT NULL
-           AND scheduled_at <= ?`
-      )
-      .all(nowIso) as any[];
+    const dbDueRows = scopedWorkspaceId
+      ? (db
+          .prepare(
+            `SELECT * FROM viral_posts
+             WHERE workspace_id = ?
+               AND status = 'scheduled'
+               AND scheduled_at IS NOT NULL
+               AND scheduled_at <= ?`
+          )
+          .all(scopedWorkspaceId, nowIso) as any[])
+      : (db
+          .prepare(
+            `SELECT * FROM viral_posts
+             WHERE status = 'scheduled'
+               AND scheduled_at IS NOT NULL
+               AND scheduled_at <= ?`
+          )
+          .all(nowIso) as any[]);
 
-    const mergedById = new Map<string, SchedulablePost>();
+    const mergedById = new Map<string, SchedulablePost & { _metadata?: Record<string, any> }>();
 
     for (const row of dbDueRows) {
       let metadata: Record<string, any> = {};
@@ -133,6 +189,7 @@ export async function executeScheduledDispatch(
       }
       mergedById.set(row.id, {
         id: row.id,
+        workspaceId: row.workspace_id || "default",
         title: row.title,
         format: row.format,
         content: row.content,
@@ -141,21 +198,28 @@ export async function executeScheduledDispatch(
         carouselPdfUrl: metadata.carouselPdfUrl,
         coverImage: metadata.coverImage,
         mediaUrl: metadata.mediaUrl,
+        _metadata: metadata,
       });
     }
 
     for (const post of clientDuePosts) {
       if (!post || !post.id || !post.content?.trim()) continue;
       if (post.scheduledAt && post.scheduledAt > nowIso) continue;
-      const existingRow = db.prepare("SELECT status FROM viral_posts WHERE id = ?").get(post.id) as
-        | { status?: string }
-        | undefined;
+      const existingRow = db
+        .prepare("SELECT status, workspace_id FROM viral_posts WHERE id = ?")
+        .get(post.id) as { status?: string; workspace_id?: string } | undefined;
       if (existingRow?.status === "published") continue;
+
+      const postWs = scopedWorkspaceId || existingRow?.workspace_id || post.workspaceId || "default";
+      if (scopedWorkspaceId && existingRow?.workspace_id && existingRow.workspace_id !== scopedWorkspaceId) {
+        continue;
+      }
 
       const prev = mergedById.get(post.id);
       mergedById.set(post.id, {
         ...(prev || {}),
         ...post,
+        workspaceId: postWs,
       });
     }
 
@@ -171,6 +235,7 @@ export async function executeScheduledDispatch(
         published: [],
         failed: postsToRun.map((p) => ({
           id: p.id,
+          workspaceId: p.workspaceId,
           error: "Unipile no configurado en este entorno.",
         })),
       };
@@ -184,32 +249,44 @@ export async function executeScheduledDispatch(
       console.warn("[Run Scheduled Posts] Error consultando cuentas Unipile:", err);
     }
 
-    const checkStatusStmt = db.prepare("SELECT status FROM viral_posts WHERE id = ?");
-    const updateStmt = db.prepare(`
+    const checkStatusStmt = db.prepare("SELECT status, metadata_json FROM viral_posts WHERE id = ?");
+    const updatePublishedStmt = db.prepare(`
       UPDATE viral_posts
       SET status = 'published',
           published_at = ?,
-          linkedin_post_id = ?
+          linkedin_post_id = ?,
+          post_url = COALESCE(?, post_url)
+      WHERE id = ?
+    `);
+    const updateErrorStmt = db.prepare(`
+      UPDATE viral_posts
+      SET metadata_json = ?
       WHERE id = ?
     `);
 
-    const published: Array<{ id: string; linkedinPostId: string; publishedAt: string }> = [];
-    const failed: Array<{ id: string; error: string }> = [];
+    const published: Array<{ id: string; linkedinPostId: string; publishedAt: string; workspaceId: string }> = [];
+    const failed: Array<{ id: string; error: string; workspaceId?: string }> = [];
 
     for (const post of postsToRun) {
+      const postWs = post.workspaceId || "default";
       try {
-        // Re-verificar en SQLite que no haya sido publicado en paralelo
-        const currentRow = checkStatusStmt.get(post.id) as { status?: string } | undefined;
+        const currentRow = checkStatusStmt.get(post.id) as
+          | { status?: string; metadata_json?: string }
+          | undefined;
         if (currentRow?.status === "published") continue;
 
         if (!post.content || !post.content.trim()) {
-          failed.push({ id: post.id, error: "Contenido vacío" });
+          failed.push({ id: post.id, workspaceId: postWs, error: "Contenido vacío" });
           continue;
         }
 
-        const accountId = await resolveHealthyAccountId(post.targetAccountId, liveAccounts);
+        const accountId = resolveWorkspaceHealthyAccountId(postWs, post.targetAccountId, liveAccounts);
         if (!accountId) {
-          failed.push({ id: post.id, error: "No hay una cuenta de LinkedIn conectada (OK)." });
+          failed.push({
+            id: post.id,
+            workspaceId: postWs,
+            error: "No hay una cuenta de LinkedIn conectada (OK) en este workspace.",
+          });
           continue;
         }
 
@@ -221,13 +298,24 @@ export async function executeScheduledDispatch(
         });
 
         const linkedinPostId = result.post_id || result.id || `up_post_${Date.now()}`;
+        const postUrl =
+          (result as any).post_url ||
+          (String(linkedinPostId).startsWith("urn:li:")
+            ? `https://www.linkedin.com/feed/update/${linkedinPostId}/`
+            : null);
         const publishedAt = new Date().toISOString();
 
-        updateStmt.run(publishedAt, linkedinPostId, post.id);
-        published.push({ id: post.id, linkedinPostId, publishedAt });
+        updatePublishedStmt.run(publishedAt, linkedinPostId, postUrl, post.id);
+        published.push({ id: post.id, linkedinPostId, publishedAt, workspaceId: postWs });
       } catch (err: any) {
+        const errMsg = err?.message || "Error desconocido al publicar";
         console.error(`[Run Scheduled Posts] Error publicando ${post.id}:`, err);
-        failed.push({ id: post.id, error: err?.message || "Error desconocido al publicar" });
+        try {
+          let meta = post._metadata || {};
+          meta = { ...meta, lastDispatchError: errMsg, lastDispatchAt: new Date().toISOString() };
+          updateErrorStmt.run(JSON.stringify(meta), post.id);
+        } catch {}
+        failed.push({ id: post.id, workspaceId: postWs, error: errMsg });
       }
     }
 
@@ -243,26 +331,46 @@ export async function executeScheduledDispatch(
 }
 
 /**
- * Inicia el scheduler autónomo 24/7 en el servidor Node.js (ideal para Coolify / Docker).
- * Revisa cada 2 minutos las publicaciones programadas en SQLite y las publica sin depender del navegador.
+ * Inicia el scheduler autónomo 24/7 en el servidor Node.js (ideal para Coolify / Docker / VPS).
+ * Revisa cada 2 minutos publicaciones programadas y cada 10 minutos secuencias lineales pendientes.
  */
 export function startViralPostsScheduler(): void {
   if (globalScheduler.__inhubViralSchedulerStarted) return;
+  if (process.env.ENABLE_SERVER_CRON === "false") return;
   globalScheduler.__inhubViralSchedulerStarted = true;
+  globalScheduler.__inhubSchedulerTickCount = 0;
 
   const INTERVAL_MS = 2 * 60 * 1000;
   const INITIAL_DELAY_MS = 15 * 1000;
 
   const tick = async () => {
+    const cycle = (globalScheduler.__inhubSchedulerTickCount =
+      (globalScheduler.__inhubSchedulerTickCount || 0) + 1);
+
     try {
       const result = await executeScheduledDispatch([]);
       if (result.published.length > 0) {
         console.log(
-          `[ViralPosts Scheduler] Publicados automáticamente ${result.published.length} post(s) programados.`
+          `[Server Cron] Publicados automáticamente ${result.published.length} post(s) programados.`
         );
       }
     } catch (err) {
-      console.warn("[ViralPosts Scheduler] Error en ciclo programado:", err);
+      console.warn("[Server Cron] Error en despacho de posts programados:", err);
+    }
+
+    // Cada 5 ciclos (~10 minutos), avanzar un paso de campañas lineales vencidas
+    if (cycle % 5 === 1) {
+      try {
+        const { executeLinearCampaignsCronTick } = await import("@/lib/campaigns/cron-worker");
+        const campResult = await executeLinearCampaignsCronTick();
+        if (campResult.executedSteps > 0) {
+          console.log(
+            `[Server Cron] Campañas lineales: ${campResult.executedSteps} acción(es) ejecutadas en ${campResult.workspacesProcessed} workspace(s).`
+          );
+        }
+      } catch (err) {
+        console.warn("[Server Cron] Error en worker de campañas lineales:", err);
+      }
     }
   };
 
@@ -276,5 +384,5 @@ export function startViralPostsScheduler(): void {
     }
   }, INITIAL_DELAY_MS);
 
-  console.log("[ViralPosts Scheduler] Cron interno 24/7 activado (revisión cada 2 minutos).");
+  console.log("[Server Cron] Scheduler autónomo 24/7 activado (posts cada 2m, campañas cada 10m).");
 }
