@@ -483,6 +483,38 @@ function ensureSaasSubscribersSchema(db: Database.Database): void {
   if (!columns.some((col) => col.name === "password_hash")) {
     db.exec("ALTER TABLE saas_subscribers ADD COLUMN password_hash TEXT;");
   }
+  if (!columns.some((col) => col.name === "parent_workspace_id")) {
+    db.exec("ALTER TABLE saas_subscribers ADD COLUMN parent_workspace_id TEXT;");
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS password_reset_tokens_v2 (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_email ON password_reset_tokens_v2(email);
+
+    CREATE TABLE IF NOT EXISTS support_tickets_v2 (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'default',
+      user_id TEXT,
+      user_email TEXT,
+      user_name TEXT,
+      subject TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'technical',
+      priority TEXT NOT NULL DEFAULT 'medium',
+      status TEXT NOT NULL DEFAULT 'open',
+      description TEXT NOT NULL DEFAULT '',
+      last_reply TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_support_tickets_ws ON support_tickets_v2(workspace_id);
+  `);
 
   const countRow = db.prepare("SELECT COUNT(*) as total FROM saas_subscribers").get() as { total: number };
   if (countRow.total === 0) {

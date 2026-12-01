@@ -1,5 +1,6 @@
 import { requireAuth } from '@/lib/auth/session';
 import { getSocialSellingDb } from '@/lib/persistence/db';
+import { checkNewAccountSlotAvailable } from '@/lib/saas/limits';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 import type { UnipileProxyConfig } from '@/lib/unipile/types';
@@ -94,6 +95,24 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           { error: "Por favor proporciona tu correo y contraseña de LinkedIn." },
           { status: 400 }
+        );
+      }
+    }
+
+    if (!reconnectAccountId) {
+      const slotCheck = checkNewAccountSlotAvailable(
+        getSocialSellingDb(),
+        auth.workspaceId,
+        auth,
+        typeof accountId === "string" ? [accountId] : []
+      );
+      if (!slotCheck.ok) {
+        return NextResponse.json(
+          {
+            errorCode: "SLOTS_LIMIT_REACHED",
+            error: `Has alcanzado el límite de ${slotCheck.slotsLimit} cuenta(s) de LinkedIn permitida(s) en tu plan.`,
+          },
+          { status: 403 }
         );
       }
     }

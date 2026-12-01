@@ -151,7 +151,8 @@ export default function MyPostsSignalRadarView({
 }: {
   hideBreadcrumb?: boolean;
 } = {}) {
-  const { currentUser } = useAuth();
+  const { currentUser, isSuperAdmin } = useAuth();
+  const canUseSimulator = isSuperAdmin || process.env.NODE_ENV !== "production";
   const t = useTranslations("signals.myPosts");
   const tCommon = useTranslations("signals.common");
   const {
@@ -1554,13 +1555,15 @@ export default function MyPostsSignalRadarView({
                     >
                       {isScanningId === selectedMonitorForLeads.id ? tCommon("scanningBtn") : tCommon("scanBtn")}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSimulateCommentLead(selectedMonitorForLeads)}
-                      className="rounded-lg border border-gray-300 px-3.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300"
-                    >
-                      {t("simulateCommentBtn")}
-                    </button>
+                    {canUseSimulator && (
+                      <button
+                        type="button"
+                        onClick={() => handleSimulateCommentLead(selectedMonitorForLeads)}
+                        className="rounded-lg border border-gray-300 px-3.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300"
+                      >
+                        {t("simulateCommentBtn")}
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1602,13 +1605,17 @@ export default function MyPostsSignalRadarView({
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-gray-300 dark:border-gray-800">
-              <button
-                type="button"
-                onClick={() => handleSimulateCommentLead(selectedMonitorForLeads)}
-                className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400"
-              >
-                {t("simulateCommentBtn")}
-              </button>
+              {canUseSimulator ? (
+                <button
+                  type="button"
+                  onClick={() => handleSimulateCommentLead(selectedMonitorForLeads)}
+                  className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400"
+                >
+                  {t("simulateCommentBtn")}
+                </button>
+              ) : (
+                <span />
+              )}
               <div className="flex items-center gap-2">
                 {(() => {
                   const { targetListId } = getEffectiveLevel1LeadCount(selectedMonitorForLeads);

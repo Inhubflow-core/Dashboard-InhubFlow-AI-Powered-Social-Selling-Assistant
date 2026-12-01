@@ -17,6 +17,7 @@ interface SubscriberRow {
   billing_period: string | null;
   avatar_url: string | null;
   assigned_account_id: string | null;
+  parent_workspace_id?: string | null;
   password_hash?: string | null;
   created_at: string;
   updated_at: string;
@@ -28,6 +29,7 @@ function mapRowToUser(row: SubscriberRow): SaaSUser {
     email: row.email,
     name: row.name,
     role: row.role,
+    ownerId: row.parent_workspace_id || undefined,
     companyName: row.company_name || undefined,
     slotsLimit: row.slots_limit,
     planTier: row.plan_tier,
@@ -352,4 +354,128 @@ export function getGlobalSaaSStatsFromDb(): GlobalSaaSStats {
     growthCount,
     businessCount,
   };
+}
+
+export function syncTeamMembersToSubscribers(
+  workspaceId: string,
+  members: Array<{
+    id?: unknown;
+    email?: unknown;
+    name?: unknown;
+    assignedAccountId?: unknown;
+  }>
+): void {
+  const db = getSocialSellingDb();
+  const owner = getSaasSubscriberById(workspaceId);
+  const now = new Date().toISOString();
+
+  const planTier: PlanTier = owner?.planTier || "starter";
+  const slotsLimit = owner?.slotsLimit || 1;
+  const subscriptionStatus: SubscriptionStatus = owner?.subscriptionStatus || "active";
+  const companyName = owner?.companyName || owner?.name || null;
+
+  const normalized = members
+    .map((m) => ({
+      id: typeof m.id === "string" && m.id.trim() ? m.id.trim() : "",
+      email: typeof m.email === "string" ? m.email.trim().toLowerCase() : "",
+      name: typeof m.name === "string" && m.name.trim() ? m.name.trim() : "",
+      assignedAccountId:
+        typeof m.assignedAccountId === "string" && m.assignedAccountId.trim()
+          ? m.assignedAccountId.trim()
+          : null,
+    }))
+    .filter((m) => Boolean(m.email) && m.email !== owner?.email.toLowerCase());
+
+  const activeEmails = new Set(normalized.map((m) => m.email));
+
+  const tx = db.transaction(() => {
+    const existingScoped = db
+      .prepare("SELECT id, email FROM saas_subscribers WHERE parent_workspace_id = ? AND role = 'member'")
+      .all(workspaceId) as Array<{ id: string; email: string }>;
+
+    for (const row of existingScoped) {
+      if (!activeEmails.has(row.email.trim().toLowerCase())) {
+        db.prepare("DELETE FROM saas_subscribers WHERE id = ?").run(row.id);
+      }
+    }
+
+    for (const member of normalized) {
+      const existingByEmail = db
+        .prepare("SELECT * FROM saas_subscribers WHERE LOWER(email) = LOWER(?)")
+        .get(member.email) as SubscriberRow | undefined;
+
+      if (existingByEmail) {
+        if (existingByEmail.role !== "member") continue;
+        // Solo actualizar si pertenece a este workspace o aún no tiene padre asignado
+        if (
+          existingByEmail.parent_workspace_id &&
+          existingByEmail.parent_workspace_id !== workspaceId
+        ) {
+          continue;
+        }
+        db.prepare(`
+          UPDATE saas_subscribers
+          SET name = COALESCE(NULLIF(?, ''), name),
+              company_name = ?,
+              plan_tier = ?,
+              slots_limit = ?,
+              subscription_status = ?,
+              assigned_account_id = ?,
+              parent_workspace_id = ?,
+              updated_at = ?
+          WHERE id = ?
+        `).run(
+          member.name,
+          companyName,
+          planTier,
+          slotsLimit,
+          subscriptionStatus,
+          member.assignedAccountId,
+          workspaceId,
+          now,
+          existingByEmail.id
+        );
+      } else {
+        const memberId = member.id || `usr-mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        db.prepare(`
+          INSERT INTO saas_subscribers (
+            id, email, name, role, company_name, plan_tier, slots_limit,
+            subscription_status, avatar_url, assigned_account_id, parent_workspace_id,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, 'member', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          memberId,
+          member.email,
+          member.name || member.email.split("@")[0],
+          companyName,
+          planTier,
+          slotsLimit,
+          subscriptionStatus,
+          "/images/user/owner.png",
+          member.assignedAccountId,
+          workspaceId,
+          now,
+          now
+        );
+      }
+    }
+  });
+
+  tx();
+}
+
+export function deleteTeamMemberSubscriber(workspaceId: string, memberId: string): void {
+  const db = getSocialSellingDb();
+  const memberRow = db
+    .prepare("SELECT email FROM team_members_v2 WHERE id = ? AND workspace_id = ?")
+    .get(memberId, workspaceId) as { email?: string } | undefined;
+
+  if (memberRow?.email) {
+    db.prepare(
+      "DELETE FROM saas_subscribers WHERE LOWER(email) = LOWER(?) AND parent_workspace_id = ? AND role = 'member'"
+    ).run(memberRow.email, workspaceId);
+  }
+  db.prepare(
+    "DELETE FROM saas_subscribers WHERE id = ? AND parent_workspace_id = ? AND role = 'member'"
+  ).run(memberId, workspaceId);
 }

@@ -1,5 +1,6 @@
 import { requireAdminOrSuperAdmin, requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import { getWorkspacePlanLimits } from "@/lib/saas/limits";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -68,6 +69,33 @@ export async function PUT(req: NextRequest) {
         { ok: false, error: "Se requiere 'account' o 'accounts[]'." },
         { status: 400 }
       );
+    }
+
+    if (!auth.isSuperAdmin) {
+      const limits = getWorkspacePlanLimits(auth.workspaceId, auth);
+      if (!limits.isUnlimited) {
+        const existingRows = db
+          .prepare("SELECT id FROM linkedin_accounts_v2 WHERE workspace_id = ?")
+          .all(auth.workspaceId) as Array<{ id: string }>;
+        const existingIds = new Set(existingRows.map((r) => r.id));
+        let addedNew = 0;
+        for (const acc of list as Array<Record<string, unknown>>) {
+          if (acc && typeof acc.id === "string" && acc.id.trim() && !existingIds.has(acc.id)) {
+            existingIds.add(acc.id);
+            addedNew++;
+          }
+        }
+        if (addedNew > 0 && existingIds.size > limits.slotsLimit) {
+          return NextResponse.json(
+            {
+              ok: false,
+              errorCode: "SLOTS_LIMIT_REACHED",
+              error: `Has alcanzado el límite de ${limits.slotsLimit} cuenta(s) de LinkedIn de tu plan.`,
+            },
+            { status: 403 }
+          );
+        }
+      }
     }
 
     const stmt = db.prepare(`

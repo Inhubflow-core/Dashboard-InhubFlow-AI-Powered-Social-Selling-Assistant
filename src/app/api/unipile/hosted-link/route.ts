@@ -1,4 +1,6 @@
 import { requireAuth } from '@/lib/auth/session';
+import { getSocialSellingDb } from '@/lib/persistence/db';
+import { checkNewAccountSlotAvailable } from '@/lib/saas/limits';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 
@@ -28,6 +30,25 @@ export async function POST(req: NextRequest) {
       reconnectAccountId.startsWith('acc_') &&
       !reconnectAccountId.startsWith('demo-') &&
       !reconnectAccountId.startsWith('up_acc_');
+
+    if (!isV2Acc) {
+      const slotCheck = checkNewAccountSlotAvailable(
+        getSocialSellingDb(),
+        auth.workspaceId,
+        auth,
+        typeof reconnectAccountId === 'string' ? [reconnectAccountId] : []
+      );
+      if (!slotCheck.ok) {
+        return NextResponse.json(
+          {
+            ok: false,
+            errorCode: 'SLOTS_LIMIT_REACHED',
+            error: `Límite de ${slotCheck.slotsLimit} cuenta(s) conectada(s) alcanzado en tu plan.`,
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     const type = isV2Acc ? 'reconnect' : 'create';
     const response = await unipile.getHostedAuthLink({

@@ -1,5 +1,11 @@
 import { requireAdminOrSuperAdmin, requireAuth } from "@/lib/auth/session";
+import { isResendConfigured, sendTeamInviteEmail } from "@/lib/email/resend";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import { getWorkspacePlanLimits } from "@/lib/saas/limits";
+import {
+  deleteTeamMemberSubscriber,
+  syncTeamMembersToSubscribers,
+} from "@/lib/saas/subscribers-db";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -63,6 +69,25 @@ export async function POST(req: NextRequest) {
     const now = new Date().toISOString();
 
     if (Array.isArray(body.members)) {
+      const limits = getWorkspacePlanLimits(workspaceId, auth);
+      if (!limits.isUnlimited && body.members.length > limits.maxTeamMembers) {
+        return NextResponse.json(
+          {
+            ok: false,
+            errorCode: "TEAM_LIMIT_REACHED",
+            error: `Tu plan permite hasta ${limits.maxTeamMembers} miembro(s) adicional(es) de equipo.`,
+          },
+          { status: 403 }
+        );
+      }
+
+      const existingRows = db
+        .prepare("SELECT email FROM team_members_v2 WHERE workspace_id = ?")
+        .all(workspaceId) as Array<{ email: string }>;
+      const knownEmails = new Set(
+        existingRows.map((r) => String(r.email || "").trim().toLowerCase()).filter(Boolean)
+      );
+
       const tx = db.transaction((items: Array<Record<string, unknown>>) => {
         db.prepare("DELETE FROM team_members_v2 WHERE workspace_id = ?").run(workspaceId);
         const stmt = db.prepare(`
@@ -75,6 +100,30 @@ export async function POST(req: NextRequest) {
         }
       });
       tx(body.members);
+
+      // Sincronizar miembros del equipo en saas_subscribers para que puedan iniciar sesión en /signin
+      syncTeamMembersToSubscribers(
+        workspaceId,
+        body.members as Array<{ id?: unknown; email?: unknown; name?: unknown; assignedAccountId?: unknown }>
+      );
+
+      // Notificar por correo a los miembros recién agregados
+      if (isResendConfigured()) {
+        const origin =
+          process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
+          `${req.headers.get("x-forwarded-proto") || "https"}://${req.headers.get("host") || "app.inhubflow.online"}`;
+        for (const m of body.members as Array<Record<string, unknown>>) {
+          const email = typeof m?.email === "string" ? m.email.trim().toLowerCase() : "";
+          if (email && !knownEmails.has(email)) {
+            sendTeamInviteEmail({
+              to: email,
+              companyName: auth.effectiveUser.companyName || auth.effectiveUser.name,
+              inviterName: auth.sessionUser.name,
+              activateUrl: `${origin}/reset-password`,
+            }).catch(() => {});
+          }
+        }
+      }
     }
 
     if (Array.isArray(body.invitations)) {
@@ -123,6 +172,7 @@ export async function DELETE(req: NextRequest) {
 
     const db = getSocialSellingDb();
     if (kind === "member") {
+      deleteTeamMemberSubscriber(auth.workspaceId, id);
       db.prepare("DELETE FROM team_members_v2 WHERE id = ? AND workspace_id = ?").run(
         id,
         auth.workspaceId

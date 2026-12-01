@@ -3739,6 +3739,58 @@ assert(
   'Webhook de Lemon Squeezy exige secreto HMAC obligatorio en producción'
 );
 
+// MÓDULO 10: Resend Reset Password, Sync Equipo, Límites de Plan y Soporte Real
+assert(
+  dbMultiTenantCode.includes('password_reset_tokens_v2') &&
+    dbMultiTenantCode.includes('support_tickets_v2') &&
+    dbMultiTenantCode.includes('parent_workspace_id'),
+  'db.ts crea password_reset_tokens_v2, support_tickets_v2 y parent_workspace_id'
+);
+
+const resendCode = fs.readFileSync('src/lib/email/resend.ts', 'utf8');
+assert(
+  resendCode.includes('process.env.RESEND_API_KEY') &&
+    resendCode.includes('https://api.resend.com/emails') &&
+    !/['"]re_[A-Za-z0-9_]{10,}['"]/.test(resendCode),
+  'resend.ts usa RESEND_API_KEY desde entorno sin hardcodear credenciales'
+);
+
+assert(
+  fs.existsSync('src/app/api/auth/forgot-password/route.ts') &&
+    fs.existsSync('src/app/api/auth/reset-password/route.ts'),
+  'Existen endpoints /api/auth/forgot-password y /api/auth/reset-password'
+);
+
+const teamApiCode = fs.readFileSync('src/app/api/team/route.ts', 'utf8');
+const accountsApiCode = fs.readFileSync('src/app/api/accounts/route.ts', 'utf8');
+const hostedLinkCode = fs.readFileSync('src/app/api/unipile/hosted-link/route.ts', 'utf8');
+const authNativeCode = fs.readFileSync('src/app/api/unipile/auth-native/route.ts', 'utf8');
+assert(
+  teamApiCode.includes('syncTeamMembersToSubscribers') &&
+    teamApiCode.includes('deleteTeamMemberSubscriber') &&
+    teamApiCode.includes('TEAM_LIMIT_REACHED') &&
+    accountsApiCode.includes('SLOTS_LIMIT_REACHED') &&
+    hostedLinkCode.includes('SLOTS_LIMIT_REACHED') &&
+    authNativeCode.includes('SLOTS_LIMIT_REACHED'),
+  'Team sincroniza con saas_subscribers y APIs bloquean exceso de slots/equipo en servidor'
+);
+
+const ticketsPageCode = fs.readFileSync('src/app/[locale]/(admin)/support/tickets/page.tsx', 'utf8');
+assert(
+  fs.existsSync('src/app/api/support/tickets/route.ts') &&
+    fs.existsSync('src/app/api/support/status/route.ts') &&
+    !ticketsPageCode.includes('INITIAL_TICKETS'),
+  'Soporte usa SQLite (/api/support/tickets) y estado real (/api/support/status) sin mocks'
+);
+
+const radarMyPostsCode = fs.readFileSync('src/components/signals/MyPostsSignalRadarView.tsx', 'utf8');
+const campaignsPageCode = fs.readFileSync('src/app/[locale]/(admin)/campaigns/page.tsx', 'utf8');
+assert(
+  radarMyPostsCode.includes('canUseSimulator') &&
+    campaignsPageCode.includes('canUseSimulator'),
+  'Controles de simulación restringidos a SuperAdmin/desarrollo en MyPosts y Campaigns'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

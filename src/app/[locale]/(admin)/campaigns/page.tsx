@@ -159,7 +159,8 @@ export default function CampaignsPage() {
       description: sanitizeUnipileText(step.description),
     };
   };
-  const { currentUser } = useAuth();
+  const { currentUser, isSuperAdmin } = useAuth();
+  const canUseSimulator = isSuperAdmin || process.env.NODE_ENV !== "production";
   const [campaigns, setCampaigns] = useState<LinearSequenceCampaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("seq-lead-lists");
   const [leadLists, setLeadLists] = useState<LeadListGroup[]>([]);
@@ -800,38 +801,40 @@ export default function CampaignsPage() {
               <span>{t("safetyLimits", { count: activeCampaign.dailyLimits.maxConnectionsPerDay })}</span>
             </button>
 
-            <div className="inline-flex rounded-lg shadow-xs">
-              <button
-                type="button"
-                disabled={isExecutingRunner}
-                onClick={handleExecuteRunnerSim}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-l-lg bg-[#0099ff] hover:bg-[#0088e6] text-white text-xs font-semibold transition disabled:opacity-50"
-                title={t("simulateStepTitle", { current: Math.min(simulatedStepIndex + 1, activeCampaign.steps.length), total: activeCampaign.steps.length })}
-              >
-                {isExecutingRunner ? (
-                  <>
-                    <span className="h-3 w-3 rounded-full border-2 border-white/40 border-t-white animate-spin"></span>
-                    <span>{t("executing")}</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="size-3.5" />
-                    <span>
-                      {t("simulateStep", { current: Math.min(simulatedStepIndex + 1, activeCampaign.steps.length), total: activeCampaign.steps.length })}
-                    </span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={isExecutingRunner}
-                onClick={handleExecuteAllStepsSim}
-                className="px-2.5 py-1.5 rounded-r-lg bg-[#0088e6] hover:bg-[#0077cc] text-white text-xs font-semibold border-l border-white/20 transition disabled:opacity-50"
-                title={t("simulateAllTitle")}
-              >
-                <Sparkles className="size-3.5" />
-              </button>
-            </div>
+            {canUseSimulator && (
+              <div className="inline-flex rounded-lg shadow-xs">
+                <button
+                  type="button"
+                  disabled={isExecutingRunner}
+                  onClick={handleExecuteRunnerSim}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-l-lg bg-[#0099ff] hover:bg-[#0088e6] text-white text-xs font-semibold transition disabled:opacity-50"
+                  title={t("simulateStepTitle", { current: Math.min(simulatedStepIndex + 1, activeCampaign.steps.length), total: activeCampaign.steps.length })}
+                >
+                  {isExecutingRunner ? (
+                    <>
+                      <span className="h-3 w-3 rounded-full border-2 border-white/40 border-t-white animate-spin"></span>
+                      <span>{t("executing")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="size-3.5" />
+                      <span>
+                        {t("simulateStep", { current: Math.min(simulatedStepIndex + 1, activeCampaign.steps.length), total: activeCampaign.steps.length })}
+                      </span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isExecutingRunner}
+                  onClick={handleExecuteAllStepsSim}
+                  className="px-2.5 py-1.5 rounded-r-lg bg-[#0088e6] hover:bg-[#0077cc] text-white text-xs font-semibold border-l border-white/20 transition disabled:opacity-50"
+                  title={t("simulateAllTitle")}
+                >
+                  <Sparkles className="size-3.5" />
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
