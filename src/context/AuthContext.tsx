@@ -9,6 +9,7 @@ import {
   setSessionUserId,
   getUserCapacity,
   getStoredUsers,
+  saveStoredUsers,
   upsertStoredUser,
   clearAuthStorage,
   updateSubscriber,
@@ -94,6 +95,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const remoteUser = data.user;
         upsertStoredUser(remoteUser);
         setSessionUserId(remoteUser.id);
+        if (remoteUser.role === "super_admin") {
+          // Sincronizar lista real de suscriptores desde SQLite para el menú "Trocar Conta"
+          fetch("/api/saas/subscribers", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((subData) => {
+              if (!cancelled && Array.isArray(subData?.subscribers) && subData.subscribers.length > 0) {
+                saveStoredUsers(subData.subscribers);
+              }
+            })
+            .catch(() => {});
+        }
         if (remoteUser.role === "super_admin" && data.actingUser && data.actingUser.id !== remoteUser.id) {
           upsertStoredUser(data.actingUser);
           setCurrentUserId(data.actingUser.id);

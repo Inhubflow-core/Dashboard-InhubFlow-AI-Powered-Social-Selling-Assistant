@@ -169,21 +169,11 @@ export function getStoredUsers(): SaaSUser[] {
         return u;
       });
 
-    // Asegurar que las 3 cuentas canónicas estén siempre presentes
-    const existingIds = new Set(cleanUsers.map((u: SaaSUser) => u.id));
-    const merged = [...cleanUsers];
-    for (const initUser of initialSaaSUsers) {
-      if (!existingIds.has(initUser.id)) {
-        merged.push(initUser);
-      }
-    }
-
-    if (merged.length !== parsed.length) {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(merged));
-    }
-    return merged;
+    // No re-inyectar clientes de demostración eliminados de la base de datos.
+    // Solo preservar la lista sincronizada desde SQLite / localStorage.
+    return cleanUsers.length > 0 ? cleanUsers : [initialSaaSUsers[0]];
   } catch {
-    return initialSaaSUsers;
+    return [initialSaaSUsers[0]];
   }
 }
 
