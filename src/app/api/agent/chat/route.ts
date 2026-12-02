@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const locale = getBotLocale(typeof body.locale === "string" ? body.locale : undefined);
+  const voiceMode = Boolean(body.voiceMode);
   const ui = BOT_UI_LABELS[locale];
   const message = String(body.message || "").trim();
   const sessionId = typeof body.sessionId === "string" && body.sessionId.trim()
@@ -232,6 +233,7 @@ export async function POST(req: NextRequest) {
           sdrConfigSummary: kb.sdrConfigSummary,
           linkedinStatusSummary,
           presenceSummary,
+          voiceMode,
         });
 
         // 3. Combinar historial persistido en SQLite (si existe) con fallback del cliente

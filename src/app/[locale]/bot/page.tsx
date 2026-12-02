@@ -1426,6 +1426,7 @@ export default function InhubBotAppPage() {
               fileName: attachmentToSend?.fileName,
               history: historyPayload,
               locale,
+              voiceMode: liveModeRef.current,
             }),
           });
 
@@ -1593,6 +1594,9 @@ export default function InhubBotAppPage() {
           if (liveModeRef.current && !isHoldingMicRef.current) {
             if (liveSilenceTimerRef.current) clearTimeout(liveSilenceTimerRef.current);
             if (combined.trim()) {
+              // VAD adaptable: respuestas cortas envían rápido (1.15s); ideas largas dan más margen de pausa (1.75s)
+              const wordCount = combined.trim().split(/\s+/).length;
+              const adaptiveSilenceMs = wordCount <= 4 ? 1150 : 1750;
               liveSilenceTimerRef.current = setTimeout(() => {
                 liveSilenceTimerRef.current = null;
                 if (!liveModeRef.current || isHoldingMicRef.current || isSendingRef.current) return;
@@ -1609,7 +1613,7 @@ export default function InhubBotAppPage() {
                 liveVoiceTranscriptRef.current = "";
                 setInputValue("");
                 void handleSendRef.current(finalSpoken);
-              }, 1350);
+              }, adaptiveSilenceMs);
             }
           }
         };
@@ -2713,10 +2717,30 @@ export default function InhubBotAppPage() {
                 <span className="pointer-events-none absolute w-44 h-44 rounded-full border-2 border-transparent border-t-[#00aaff] border-r-[#5abaff]/50 animate-spin" />
               )}
 
-              {/* Imagen del bot 100% quieta (staticMode) encima de las ondas */}
-              <div className="relative z-10 pointer-events-none">
+              {/* Imagen del bot 100% quieta (staticMode) encima de las ondas; tocar interrumpe al bot (Barge-in) */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isBotSpeaking) {
+                    stopAllSpeech();
+                    startLiveListening();
+                  } else if (!isListening && !isSending) {
+                    startLiveListening();
+                  }
+                }}
+                aria-label={
+                  isBotSpeaking
+                    ? locale === "en"
+                      ? "Interrupt and speak"
+                      : locale === "pt-BR"
+                        ? "Interromper e falar"
+                        : "Interrumpir y hablar"
+                    : ui.liveModeListeningLabel
+                }
+                className="relative z-10 rounded-full focus:outline-none cursor-pointer active:scale-95 transition-transform"
+              >
                 <InHubLiveAvatar emotion={emotion} size="2xl" hideStatusDot staticMode />
-              </div>
+              </button>
             </div>
 
             {/* Estado discreto debajo del bot */}
@@ -2735,6 +2759,16 @@ export default function InhubBotAppPage() {
                   ? agentStatus || ui.processingText
                   : ui.liveModeListeningLabel}
             </p>
+
+            {isBotSpeaking && (
+              <p className="mt-1.5 text-[11px] text-slate-400 text-center">
+                {locale === "en"
+                  ? "Tap Inhub to interrupt and speak"
+                  : locale === "pt-BR"
+                    ? "Toque no Inhub para interromper e falar"
+                    : "Toca a Inhub para interrumpir y hablar"}
+              </p>
+            )}
 
             {isListening && inputValue.trim() && (
               <p className="mt-2 max-w-xs sm:max-w-sm text-xs text-slate-300/90 text-center line-clamp-2 px-3">

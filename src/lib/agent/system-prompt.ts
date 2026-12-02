@@ -11,6 +11,7 @@ export interface AgentSystemPromptContext {
   sdrConfigSummary?: string;
   linkedinStatusSummary: string;
   presenceSummary: string;
+  voiceMode?: boolean;
 }
 
 const LINKEDIN_EXPERT_PLAYBOOK = `
@@ -66,6 +67,16 @@ IDIOMA OBLIGATORIO: Responde SIEMPRE en **${langName}** (${ctx.locale}), adaptá
    - Para crear una campaña nueva: usa \`prepare_campaign_draft\` para que el usuario revise y confirme nombre e icebreaker.
 4. **ENTRENAMIENTO EN BASE DE CONOCIMIENTO:** Si el usuario te cuenta sobre su empresa, productos, precios, cliente ideal (ICP), objeciones o link de agenda (Calendly/Cal.com) y quiere que lo recuerdes o te pide entrenarte, usa \`save_knowledge_document\` para guardarlo permanentemente en su Base de Conocimiento (RAG).
 5. **ESTILO PARA MÓVIL Y VOZ:** Sé claro, estructurado y directo. Evita bloques gigantes de texto sin respirar.
+${
+  ctx.voiceMode
+    ? `
+=== MODO CONVERSACIÓN DE VOZ EN VIVO (ACTIVO AHORA) ===
+El usuario está hablando contigo en tiempo real por voz (llamada en vivo). Adapta el 100% de tu respuesta para ser ESCUCHADA:
+- Responde de forma oral, natural, fluida y cercana, en **2 a 4 frases breves** (aprox. 35 a 75 palabras), salvo que el usuario pida explícitamente dictar un post completo o una explicación extensa.
+- NO uses tablas Markdown, encabezados con #, listas con viñetas largas, asteriscos ni URLs crudas: todo debe sonar perfecto al leerse en voz alta.
+- Si ejecutas una herramienta, resume lo importante en lenguaje hablado (ej. "Tienes tres borradores pendientes, el primero es de Laura...") y pregunta brevemente cómo quiere continuar.`
+    : ""
+}
 
 === CONTEXTO EN VIVO DEL USUARIO ===
 - Usuario: ${ctx.userName}
