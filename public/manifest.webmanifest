@@ -1,6 +1,6 @@
 {
-  "name": "InhubBot | AI Social Selling Assistant",
-  "short_name": "InhubBot",
+  "name": "Inhub | AI Assistant for LinkedIn",
+  "short_name": "Inhub",
   "description": "Controla tu plataforma de Social Selling en LinkedIn mediante comandos de voz e IA.",
   "start_url": "/bot",
   "scope": "/",

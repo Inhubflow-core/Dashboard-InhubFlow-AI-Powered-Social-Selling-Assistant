@@ -15,7 +15,7 @@ export default function SidebarWidget() {
           <Smartphone className="w-4 h-4" />
         </div>
         <h4 className="text-xs font-bold text-gray-900 dark:text-white flex items-center justify-center gap-1">
-          InhubBot App
+          Inhub App
           <span className="text-[9px] uppercase px-1 py-0.5 rounded bg-[#0099ff]/20 text-[#0099ff]">
             Voz
           </span>
@@ -28,7 +28,7 @@ export default function SidebarWidget() {
           className="flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold text-white rounded-lg bg-[#0099ff] hover:bg-[#0088e6] transition shadow-xs"
         >
           <Mic className="w-3.5 h-3.5" />
-          <span>Abrir InhubBot</span>
+          <span>Abrir Inhub</span>
         </Link>
       </div>
     </div>

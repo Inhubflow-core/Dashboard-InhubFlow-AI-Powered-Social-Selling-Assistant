@@ -188,8 +188,8 @@
     "botApp": {
       "button": "Baixar App",
       "buttonShort": "App",
-      "buttonTitle": "Baixar e instalar o InhubBot no seu celular ou computador",
-      "title": "InhubBot App",
+      "buttonTitle": "Baixar e instalar o Inhub no seu celular ou computador",
+      "title": "Inhub App",
       "badge": "PWA",
       "subtitle": "Controle o LinkedIn com comandos de voz pelo seu celular",
       "scanTitle": "Escaneie este código com a câmera do seu celular:",
@@ -201,7 +201,7 @@
       "instructionIos": "Toque no botão Compartilhar e selecione \"Adicionar à tela de início\".",
       "installBtn": "Instalar neste dispositivo",
       "openBrowser": "Abrir App no navegador",
-      "qrAlt": "Escanear InhubBot App"
+      "qrAlt": "Escanear Inhub App"
     }
   },
   "userDropdown": {

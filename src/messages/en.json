@@ -188,8 +188,8 @@
     "botApp": {
       "button": "Download App",
       "buttonShort": "App",
-      "buttonTitle": "Download and install InhubBot on your mobile or desktop",
-      "title": "InhubBot App",
+      "buttonTitle": "Download and install Inhub on your mobile or desktop",
+      "title": "Inhub App",
       "badge": "PWA",
       "subtitle": "Control LinkedIn using voice commands from your phone",
       "scanTitle": "Scan this code with your phone camera:",
@@ -201,7 +201,7 @@
       "instructionIos": "Tap Share and select \"Add to Home Screen\".",
       "installBtn": "Install on this device",
       "openBrowser": "Open App in browser",
-      "qrAlt": "Scan InhubBot App"
+      "qrAlt": "Scan Inhub App"
     }
   },
   "userDropdown": {
