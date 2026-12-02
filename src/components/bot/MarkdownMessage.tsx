@@ -23,7 +23,7 @@ function renderInline(text: string, isLight: boolean): React.ReactNode {
       return (
         <code
           key={idx}
-          className={`px-1.5 py-0.5 rounded border text-[12px] font-mono ${
+          className={`px-1.5 py-0.5 rounded border text-[13px] font-mono ${
             isLight
               ? "bg-slate-200/80 border-slate-300 text-[#0070cc]"
               : "bg-black/50 border-white/10 text-[#70c4ff]"
@@ -98,18 +98,18 @@ function CodeBlock({ code, lang, isLight }: { code: string; lang?: string; isLig
         isLight ? "border-slate-200 bg-slate-900" : "border-white/10 bg-black/60"
       }`}
     >
-      <div className="flex items-center justify-between px-3 py-1.5 bg-white/5 border-b border-white/8 text-[10px] text-slate-400">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-white/5 border-b border-white/8 text-xs text-slate-400">
         <span className="uppercase tracking-wider">{lang || "texto"}</span>
         <button
           type="button"
           onClick={handleCopy}
           className="inline-flex items-center gap-1 text-[#70c4ff] hover:text-white cursor-pointer"
         >
-          {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? "Copiado" : "Copiar"}</span>
         </button>
       </div>
-      <pre className="p-3 text-xs text-slate-100 overflow-x-auto whitespace-pre-wrap leading-relaxed font-mono">
+      <pre className="p-3 text-[13px] text-slate-100 overflow-x-auto whitespace-pre-wrap leading-relaxed font-mono">
         {code}
       </pre>
     </div>
@@ -144,10 +144,10 @@ export function MarkdownMessage({ text, isLight = false }: { text: string; isLig
       const level = headingMatch[1].length;
       const cls =
         level === 1
-          ? `text-base font-bold mt-2.5 mb-1 ${isLight ? "text-slate-900" : "text-white"}`
+          ? `text-[17px] font-bold mt-2.5 mb-1 ${isLight ? "text-slate-900" : "text-white"}`
           : level === 2
-            ? `text-[15px] font-semibold mt-2 mb-1 ${isLight ? "text-slate-900" : "text-white"}`
-            : `text-sm font-semibold mt-2 mb-0.5 ${isLight ? "text-[#0070cc]" : "text-[#70c4ff]"}`;
+            ? `text-base font-semibold mt-2 mb-1 ${isLight ? "text-slate-900" : "text-white"}`
+            : `text-[15px] font-semibold mt-2 mb-0.5 ${isLight ? "text-[#0070cc]" : "text-[#70c4ff]"}`;
       blocks.push(
         <div key={`h-${i}`} className={cls}>
           {renderInline(headingMatch[2], isLight)}
@@ -161,7 +161,7 @@ export function MarkdownMessage({ text, isLight = false }: { text: string; isLig
       blocks.push(
         <blockquote
           key={`q-${i}`}
-          className={`my-1.5 pl-3 border-l-2 border-[#0099ff]/60 italic text-[13px] ${
+          className={`my-1.5 pl-3 border-l-2 border-[#0099ff]/60 italic text-sm ${
             isLight ? "text-slate-600" : "text-slate-300"
           }`}
         >
@@ -227,5 +227,5 @@ export function MarkdownMessage({ text, isLight = false }: { text: string; isLig
     i++;
   }
 
-  return <div className="text-sm space-y-0.5 break-words">{blocks}</div>;
+  return <div className="text-[15px] space-y-0.5 break-words">{blocks}</div>;
 }

@@ -372,12 +372,12 @@ function ProfileVerifyCard({
         border: "1px solid rgba(0,153,255,0.28)",
       }}
     >
-      <div className="flex items-center justify-between text-[11px] font-semibold text-[#70c4ff]">
+      <div className="flex items-center justify-between text-[13px] font-semibold text-[#70c4ff]">
         <span className="flex items-center gap-1.5">
           <UserCheck className="w-3.5 h-3.5 text-[#0099ff]" />
           {ui.verifyTitle}
         </span>
-        <span className={`px-2 py-0.5 rounded-full text-[10px] border ${badge.className}`}>
+        <span className={`px-2 py-0.5 rounded-full text-xs border ${badge.className}`}>
           {badge.label}
         </span>
       </div>
@@ -412,11 +412,11 @@ function ProfileVerifyCard({
               </a>
             )}
           </div>
-          <p className="text-xs text-slate-300 line-clamp-2 leading-snug mt-0.5">
+          <p className="text-[13px] text-slate-300 line-clamp-2 leading-snug mt-0.5">
             {current.headline}
           </p>
           {(current.company || current.location) && (
-            <p className="text-[11px] text-[#5abaff] truncate mt-1">
+            <p className="text-[13px] text-[#5abaff] truncate mt-1">
               {[current.company, current.location].filter(Boolean).join(" · ")}
             </p>
           )}
@@ -424,7 +424,7 @@ function ProfileVerifyCard({
       </div>
 
       {acted ? (
-        <div className="text-xs font-medium text-slate-300 px-1">
+        <div className="text-[13px] font-medium text-slate-300 px-1">
           {acted === "confirmed" ? ui.confirmedStatus : ui.rejectedStatus}
         </div>
       ) : (
@@ -436,7 +436,7 @@ function ProfileVerifyCard({
               setActed("confirmed");
               onConfirm(current);
             }}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-[13px] font-semibold text-white transition cursor-pointer disabled:opacity-50"
             style={{ background: "linear-gradient(135deg, #0099ff, #0070cc)" }}
           >
             <Check className="w-3.5 h-3.5" />
@@ -449,7 +449,7 @@ function ProfileVerifyCard({
               setActed("rejected");
               onReject(remaining);
             }}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-medium text-slate-300 bg-white/8 hover:bg-white/15 border border-white/10 transition cursor-pointer disabled:opacity-50"
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-[13px] font-medium text-slate-300 bg-white/8 hover:bg-white/15 border border-white/10 transition cursor-pointer disabled:opacity-50"
           >
             <X className="w-3.5 h-3.5" />
             {remaining.length > 0 ? ui.confirmSeeOther(remaining.length) : ui.confirmNo}
@@ -458,7 +458,7 @@ function ProfileVerifyCard({
       )}
 
       {!acted && intendedAction && userContext && (
-        <p className="text-[10px] text-slate-400 px-0.5">{ui.verifySafetyNote}</p>
+        <p className="text-xs text-slate-400 px-0.5">{ui.verifySafetyNote}</p>
       )}
     </div>
   );
@@ -514,20 +514,20 @@ function ApprovalActionCard({
         border: "1px solid rgba(0,153,255,0.32)",
       }}
     >
-      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#70c4ff]">
+      <div className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[#70c4ff]">
         <span className="flex items-center gap-1.5">
           {typeMeta.icon}
           {typeMeta.label}
         </span>
         {initialApproval.targetName && (
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/8 text-slate-200 truncate max-w-[150px]">
+          <span className="text-xs px-2 py-0.5 rounded-full bg-white/8 text-slate-200 truncate max-w-[150px]">
             {ui.forLabel} {initialApproval.targetName}
           </span>
         )}
       </div>
 
       {initialApproval.targetPostSnippet && (
-        <div className="p-2 rounded-lg bg-black/35 border border-white/8 text-[11px] text-slate-400 italic line-clamp-2">
+        <div className="p-2 rounded-lg bg-black/35 border border-white/8 text-[13px] text-slate-400 italic line-clamp-2">
           {ui.originalPostLabel} “{initialApproval.targetPostSnippet}...”
         </div>
       )}
@@ -538,24 +538,24 @@ function ApprovalActionCard({
             value={draftText}
             onChange={(e) => setDraftText(e.target.value)}
             rows={initialApproval.type === "post" ? 7 : 4}
-            className="w-full rounded-xl p-2.5 text-xs text-white bg-black/60 border border-[#0099ff]/40 focus:outline-none focus:ring-1 focus:ring-[#0099ff] leading-relaxed"
+            className="w-full rounded-xl p-2.5 text-[13px] text-white bg-black/60 border border-[#0099ff]/40 focus:outline-none focus:ring-1 focus:ring-[#0099ff] leading-relaxed"
           />
           <button
             type="button"
             onClick={() => setIsEditing(false)}
-            className="text-[11px] font-semibold text-[#0099ff] hover:text-white cursor-pointer"
+            className="text-[13px] font-semibold text-[#0099ff] hover:text-white cursor-pointer"
           >
             {ui.saveDraftChanges}
           </button>
         </div>
       ) : (
-        <div className="p-3 rounded-xl bg-black/45 border border-white/8 text-xs text-slate-100 whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
+        <div className="p-3 rounded-xl bg-black/45 border border-white/8 text-[13px] text-slate-100 whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
           {draftText}
         </div>
       )}
 
       {status !== "pending" ? (
-        <div className="text-xs font-semibold pt-0.5 text-emerald-300">
+        <div className="text-[13px] font-semibold pt-0.5 text-emerald-300">
           {status === "approved" && ui.statusApproved}
           {status === "scheduled" && ui.statusScheduled}
           {status === "discarded" && ui.statusDiscarded}
@@ -568,7 +568,7 @@ function ApprovalActionCard({
                 type="datetime-local"
                 value={scheduleDate}
                 onChange={(e) => setScheduleDate(e.target.value)}
-                className="flex-1 min-w-[160px] bg-transparent text-xs text-white focus:outline-none"
+                className="flex-1 min-w-[160px] bg-transparent text-[13px] text-white focus:outline-none"
               />
               <button
                 type="button"
@@ -577,7 +577,7 @@ function ApprovalActionCard({
                   setStatus("scheduled");
                   onSchedule(currentPayload, new Date(scheduleDate).toISOString());
                 }}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#0099ff] text-white cursor-pointer disabled:opacity-50"
+                className="px-3 py-1.5 rounded-lg text-[13px] font-semibold bg-[#0099ff] text-white cursor-pointer disabled:opacity-50"
               >
                 {ui.confirmDateBtn}
               </button>
@@ -592,7 +592,7 @@ function ApprovalActionCard({
                 setStatus("approved");
                 onApprove(currentPayload);
               }}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold text-white transition cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-[13px] font-semibold text-white transition cursor-pointer disabled:opacity-50"
               style={{ background: "linear-gradient(135deg, #0099ff, #0070cc)" }}
             >
               <Check className="w-3.5 h-3.5" />
@@ -603,7 +603,7 @@ function ApprovalActionCard({
               type="button"
               disabled={disabled}
               onClick={() => setIsEditing((prev) => !prev)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-200 bg-white/8 hover:bg-white/15 border border-white/10 transition cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[13px] font-medium text-slate-200 bg-white/8 hover:bg-white/15 border border-white/10 transition cursor-pointer"
             >
               <Pencil className="w-3 h-3" />
               {isEditing ? ui.doneEditBtn : ui.editBtn}
@@ -614,7 +614,7 @@ function ApprovalActionCard({
                 type="button"
                 disabled={disabled}
                 onClick={() => setShowScheduler((prev) => !prev)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-[#70c4ff] bg-[#0099ff]/12 hover:bg-[#0099ff]/20 border border-[#0099ff]/25 transition cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[13px] font-medium text-[#70c4ff] bg-[#0099ff]/12 hover:bg-[#0099ff]/20 border border-[#0099ff]/25 transition cursor-pointer"
               >
                 <Calendar className="w-3 h-3" />
                 {ui.scheduleBtn}
@@ -628,7 +628,7 @@ function ApprovalActionCard({
                 setStatus("discarded");
                 onDiscard();
               }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[13px] font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
               {ui.discardBtn}
@@ -667,36 +667,36 @@ function CampaignDraftCard({
         border: "1px solid rgba(0,153,255,0.32)",
       }}
     >
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#70c4ff]">
+      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#70c4ff]">
         <Rocket className="w-3.5 h-3.5 text-[#0099ff]" />
         <span>{ui.campaignDraftTitle}</span>
       </div>
 
       <div className="space-y-2">
         <div>
-          <label className="block text-[10px] text-[#5abaff] mb-1">{ui.campaignNameLabel}</label>
+          <label className="block text-xs text-[#5abaff] mb-1">{ui.campaignNameLabel}</label>
           <input
             type="text"
             value={name}
             disabled={status !== "pending"}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-xl px-2.5 py-2 text-xs text-white bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] disabled:opacity-70"
+            className="w-full rounded-xl px-2.5 py-2 text-[13px] text-white bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] disabled:opacity-70"
           />
         </div>
         <div>
-          <label className="block text-[10px] text-[#5abaff] mb-1">{ui.campaignIcebreakerLabel}</label>
+          <label className="block text-xs text-[#5abaff] mb-1">{ui.campaignIcebreakerLabel}</label>
           <textarea
             rows={3}
             value={icebreaker}
             disabled={status !== "pending"}
             onChange={(e) => setIcebreaker(e.target.value)}
-            className="w-full rounded-xl px-2.5 py-2 text-xs text-slate-100 bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] leading-relaxed disabled:opacity-70"
+            className="w-full rounded-xl px-2.5 py-2 text-[13px] text-slate-100 bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] leading-relaxed disabled:opacity-70"
           />
         </div>
       </div>
 
       {status !== "pending" ? (
-        <div className="text-xs font-semibold text-emerald-300">
+        <div className="text-[13px] font-semibold text-emerald-300">
           {status === "created" ? ui.campaignCreatedStatus : ui.statusDiscarded}
         </div>
       ) : (
@@ -708,7 +708,7 @@ function CampaignDraftCard({
               setStatus("created");
               onCreate(name.trim(), icebreaker.trim());
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[13px] font-semibold text-white cursor-pointer disabled:opacity-50"
             style={{ background: "linear-gradient(135deg, #0099ff, #0070cc)" }}
           >
             <Check className="w-3.5 h-3.5" />
@@ -721,7 +721,7 @@ function CampaignDraftCard({
               setStatus("discarded");
               onDiscard();
             }}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[13px] font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
             {ui.discardBtn}
@@ -2148,7 +2148,7 @@ export default function InhubBotAppPage() {
           <div
             className={`${
               isHero ? "mb-3" : "mb-2"
-            } max-w-xs sm:max-w-md px-3.5 py-1.5 rounded-full border text-xs text-center truncate ${
+            } max-w-xs sm:max-w-md px-3.5 py-1.5 rounded-full border text-[13px] text-center truncate ${
               isLight
                 ? "bg-[#f0f9ff] border-[#0099ff]/35 text-slate-800"
                 : "bg-[#0099ff]/15 border-[#0099ff]/40 text-white"
@@ -2227,7 +2227,7 @@ export default function InhubBotAppPage() {
           )}
         </div>
         <span
-          className={`${isHero ? "mt-2.5 text-xs px-3" : "mt-1.5 text-[11px]"} font-medium text-center transition-colors ${
+          className={`${isHero ? "mt-2.5 text-[13px] px-3" : "mt-1.5 text-[13px]"} font-medium text-center transition-colors ${
             liveMode
               ? "text-emerald-300 animate-pulse"
               : micActive
@@ -2407,7 +2407,7 @@ export default function InhubBotAppPage() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <span className="w-full h-full flex items-center justify-center bg-[#0099ff]/25 text-white text-xs font-bold">
+                  <span className="w-full h-full flex items-center justify-center bg-[#0099ff]/25 text-white text-[13px] font-bold">
                     {initials}
                   </span>
                 )}
@@ -2427,7 +2427,7 @@ export default function InhubBotAppPage() {
                 style={{ background: "rgba(10, 14, 22, 0.97)", backdropFilter: "blur(16px)" }}
               >
                 <div className="flex items-center gap-2.5 pb-2 border-b border-white/10">
-                  <div className="w-10 h-10 rounded-full overflow-hidden border border-[#0099ff]/40 shrink-0 flex items-center justify-center bg-[#0099ff]/20 text-white text-xs font-bold">
+                  <div className="w-10 h-10 rounded-full overflow-hidden border border-[#0099ff]/40 shrink-0 flex items-center justify-center bg-[#0099ff]/20 text-white text-[13px] font-bold">
                     {loggedUser.avatarUrl && !userAvatarFailed ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -2445,12 +2445,12 @@ export default function InhubBotAppPage() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-white truncate">{loggedUser.name}</p>
+                    <p className="text-[13px] font-semibold text-white truncate">{loggedUser.name}</p>
                     {loggedUser.email && (
-                      <p className="text-[11px] text-slate-400 truncate">{loggedUser.email}</p>
+                      <p className="text-[13px] text-slate-400 truncate">{loggedUser.email}</p>
                     )}
                     {loggedUser.companyName && loggedUser.companyName !== loggedUser.name && (
-                      <p className="text-[10px] text-[#70c4ff] truncate">{loggedUser.companyName}</p>
+                      <p className="text-xs text-[#70c4ff] truncate">{loggedUser.companyName}</p>
                     )}
                   </div>
                 </div>
@@ -2463,7 +2463,7 @@ export default function InhubBotAppPage() {
                       } catch {}
                       window.location.href = `/${locale}/signin`;
                     }}
-                    className="w-full text-left px-2.5 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/15 transition cursor-pointer"
+                    className="w-full text-left px-2.5 py-2 rounded-xl text-[13px] font-medium text-rose-300 hover:bg-rose-500/15 transition cursor-pointer"
                   >
                     {locale === "en" ? "Sign out" : locale === "pt-BR" ? "Sair da conta" : "Cerrar sesión"}
                   </button>
@@ -2482,13 +2482,13 @@ export default function InhubBotAppPage() {
                 className="absolute right-0 top-11 z-40 w-72 max-h-80 overflow-y-auto rounded-2xl border border-[#0099ff]/25 p-2 shadow-2xl"
                 style={{ background: "rgba(10, 14, 22, 0.97)", backdropFilter: "blur(16px)" }}
               >
-                <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#70c4ff] border-b border-white/10 mb-1">
+                <div className="px-2.5 py-1.5 text-[13px] font-semibold uppercase tracking-wider text-[#70c4ff] border-b border-white/10 mb-1">
                   {ui.voicePickerTitle}
                 </div>
                 <button
                   type="button"
                   onClick={() => previewAndSelectVoice("")}
-                  className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center justify-between transition cursor-pointer ${
+                  className={`w-full text-left px-2.5 py-2 rounded-xl text-[13px] flex items-center justify-between transition cursor-pointer ${
                     !selectedVoiceUri
                       ? "bg-[#0099ff]/20 text-white border border-[#0099ff]/40"
                       : "text-slate-300 hover:bg-white/8"
@@ -2498,7 +2498,7 @@ export default function InhubBotAppPage() {
                   {!selectedVoiceUri && <Check className="w-3.5 h-3.5 text-[#0099ff] shrink-0" />}
                 </button>
                 {neuralVoiceOptions.length === 0 ? (
-                  <p className="px-2.5 py-3 text-xs text-slate-400">{ui.noVoicesFound}</p>
+                  <p className="px-2.5 py-3 text-[13px] text-slate-400">{ui.noVoicesFound}</p>
                 ) : (
                   <div className="mt-1 space-y-0.5">
                     {neuralVoiceOptions.map((voice) => {
@@ -2508,7 +2508,7 @@ export default function InhubBotAppPage() {
                           key={voice.id}
                           type="button"
                           onClick={() => previewAndSelectVoice(voice.id)}
-                          className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                          className={`w-full text-left px-2.5 py-2 rounded-xl text-[13px] flex items-center justify-between gap-2 transition cursor-pointer ${
                             isSelected
                               ? "bg-[#0099ff]/20 text-white border border-[#0099ff]/40"
                               : "text-slate-300 hover:bg-white/8"
@@ -2516,7 +2516,7 @@ export default function InhubBotAppPage() {
                         >
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium">{voice.label}</p>
-                            <p className="text-[10px] text-slate-400">
+                            <p className="text-xs text-slate-400">
                               {voice.region} · {voice.gender === "male" ? "♂" : "♀"} · Neural
                             </p>
                           </div>
@@ -2574,7 +2574,7 @@ export default function InhubBotAppPage() {
           <button
             type="button"
             onClick={() => startNewSession()}
-            className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full text-xs font-medium border transition cursor-pointer ${
+            className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-full text-[13px] font-medium border transition cursor-pointer ${
               isLight
                 ? "text-slate-800 bg-white hover:bg-slate-100 border-slate-200 shadow-xs"
                 : "text-white bg-white/8 hover:bg-white/14 border-white/10"
@@ -2586,14 +2586,14 @@ export default function InhubBotAppPage() {
         </div>
 
         {/* Etiqueta "Recientes" */}
-        <div className={`px-4 pb-2 text-[11px] font-medium uppercase tracking-wider shrink-0 ${isLight ? "text-slate-500" : "text-slate-400"}`}>
+        <div className={`px-4 pb-2 text-[13px] font-medium uppercase tracking-wider shrink-0 ${isLight ? "text-slate-500" : "text-slate-400"}`}>
           {ui.sessionsPanelTitle}
         </div>
 
         {/* Lista limpia estilo Gemini */}
         <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-0.5">
           {sessions.length === 0 ? (
-            <p className="text-xs text-slate-500 text-center py-8 px-4">{ui.noSessionsText}</p>
+            <p className="text-[13px] text-slate-500 text-center py-8 px-4">{ui.noSessionsText}</p>
           ) : (
             sessions.map((s) => {
               const isActive = s.id === activeSessionId;
@@ -2632,7 +2632,7 @@ export default function InhubBotAppPage() {
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] truncate leading-snug">{s.title}</p>
-                      <p className="text-[10px] text-slate-500 truncate">
+                      <p className="text-xs text-slate-500 truncate">
                         {dateLabel} · {ui.messagesCountLabel(userTurns)}
                       </p>
                     </div>
@@ -2656,7 +2656,7 @@ export default function InhubBotAppPage() {
         {/* Footer del sidebar con la cuenta logada */}
         {loggedUser && (
           <div className={`px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] border-t shrink-0 ${isLight ? "border-slate-200" : "border-white/8"}`}>
-            <div className={`flex items-center gap-2.5 px-3 py-1.5 text-xs ${isLight ? "text-slate-600" : "text-slate-400"}`}>
+            <div className={`flex items-center gap-2.5 px-3 py-1.5 text-[13px] ${isLight ? "text-slate-600" : "text-slate-400"}`}>
               <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
               <span className="truncate">{loggedUser.email || loggedUser.name}</span>
             </div>
@@ -2667,7 +2667,7 @@ export default function InhubBotAppPage() {
       {/* ── IMMERSIVE LIVE VOICE MODE (Bot estático + ondas de audio detrás; chat visible solo al finalizar) ── */}
       {liveMode && (
         <div className="flex-1 flex flex-col items-center justify-between px-6 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))] min-h-0 overflow-hidden select-none">
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/35 text-emerald-300 text-xs font-medium">
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/12 border border-emerald-400/35 text-emerald-300 text-[13px] font-medium">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>
               {locale === "en"
@@ -2780,7 +2780,7 @@ export default function InhubBotAppPage() {
             </p>
 
             {isBotSpeaking && (
-              <p className="mt-1.5 text-[11px] text-slate-400 text-center">
+              <p className="mt-1.5 text-[13px] text-slate-400 text-center">
                 {locale === "en"
                   ? "Tap Inhub to interrupt and speak"
                   : locale === "pt-BR"
@@ -2790,7 +2790,7 @@ export default function InhubBotAppPage() {
             )}
 
             {isListening && inputValue.trim() && (
-              <p className="mt-2 max-w-xs sm:max-w-sm text-xs text-slate-300/90 text-center line-clamp-2 px-3">
+              <p className="mt-2 max-w-xs sm:max-w-sm text-[13px] text-slate-300/90 text-center line-clamp-2 px-3">
                 “{inputValue.trim()}”
               </p>
             )}
@@ -2811,7 +2811,7 @@ export default function InhubBotAppPage() {
             >
               <PhoneOff className="w-7 h-7" />
             </button>
-            <span className="text-[11px] text-slate-400 text-center">
+            <span className="text-[13px] text-slate-400 text-center">
               {locale === "en"
                 ? "End conversation to view full transcript"
                 : locale === "pt-BR"
@@ -2927,7 +2927,7 @@ export default function InhubBotAppPage() {
                     key={chip.id}
                     type="button"
                     onClick={() => handleSend(chip.prompt)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium border transition cursor-pointer active:scale-95 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] font-medium border transition cursor-pointer active:scale-95 ${
                       isLight
                         ? "bg-[#f0f9ff] hover:bg-[#e0f2fe] border-[#0099ff]/30 text-slate-800"
                         : "bg-[#0099ff]/12 hover:bg-[#0099ff]/22 border-[#0099ff]/30 text-slate-100"
@@ -3019,7 +3019,7 @@ export default function InhubBotAppPage() {
                       handleSend(chip.label, undefined, undefined, null);
                     }}
                     disabled={isSending || isListening}
-                    className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-50 ${
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-medium whitespace-nowrap shrink-0 transition cursor-pointer disabled:opacity-50 ${
                       isLight
                         ? "hover:border-[#0099ff]/60 hover:bg-[#e0f2fe]"
                         : "hover:border-[#0099ff]/60 hover:text-white"
@@ -3086,18 +3086,18 @@ export default function InhubBotAppPage() {
                   )}
 
                   {m.attachmentName && (
-                    <div className="mb-2 flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/25 border border-white/20 text-xs text-white">
+                    <div className="mb-2 flex items-center gap-2 px-2.5 py-2 rounded-xl bg-black/25 border border-white/20 text-[13px] text-white">
                       <FileText className="w-4 h-4 shrink-0 text-white" />
                       <span className="truncate max-w-[200px] font-medium">{m.attachmentName}</span>
                       {m.attachmentSize && (
-                        <span className="text-[10px] text-blue-100 shrink-0">{m.attachmentSize}</span>
+                        <span className="text-xs text-blue-100 shrink-0">{m.attachmentSize}</span>
                       )}
                     </div>
                   )}
 
                   {m.text && (
                     isUser ? (
-                      <div className="text-sm whitespace-pre-wrap leading-relaxed">
+                      <div className="text-[15px] whitespace-pre-wrap leading-relaxed">
                         {m.text.split("\n").map((line, idx) => (
                           <React.Fragment key={idx}>
                             {idx > 0 && <br />}
@@ -3194,30 +3194,30 @@ export default function InhubBotAppPage() {
                               className="p-3 rounded-xl space-y-2.5"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.15)" }}
                             >
-                              <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+                              <div className="flex items-center justify-between text-[13px] font-semibold text-slate-300">
                                 <span className="flex items-center gap-1.5">
                                   <BarChart3 className="w-3.5 h-3.5 text-[#0099ff]" />
                                   {ui.keyMetrics}
                                 </span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">
                                   {ui.realtimeBadge}
                                 </span>
                               </div>
-                              <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div className="grid grid-cols-2 gap-2 text-[13px]">
                                 <div className="p-2 rounded-lg bg-white/5">
-                                  <span className="text-[#5abaff] block text-[11px]">{ui.crmLeads}</span>
+                                  <span className="text-[#5abaff] block text-[13px]">{ui.crmLeads}</span>
                                   <span className="text-lg font-bold text-white">{s.leads?.total || 0}</span>
                                 </div>
                                 <div className="p-2 rounded-lg bg-white/5">
-                                  <span className="text-[#5abaff] block text-[11px]">{ui.highIntent}</span>
+                                  <span className="text-[#5abaff] block text-[13px]">{ui.highIntent}</span>
                                   <span className="text-lg font-bold text-emerald-400">{s.leads?.qualified || 0}</span>
                                 </div>
                                 <div className="p-2 rounded-lg bg-white/5">
-                                  <span className="text-[#5abaff] block text-[11px]">{ui.activeCampaigns}</span>
+                                  <span className="text-[#5abaff] block text-[13px]">{ui.activeCampaigns}</span>
                                   <span className="text-lg font-bold text-[#0099ff]">{s.campaigns?.active || 0} / {s.campaigns?.total || 0}</span>
                                 </div>
                                 <div className="p-2 rounded-lg bg-white/5">
-                                  <span className="text-[#5abaff] block text-[11px]">{ui.scheduledPosts}</span>
+                                  <span className="text-[#5abaff] block text-[13px]">{ui.scheduledPosts}</span>
                                   <span className="text-lg font-bold text-amber-400">{s.posts?.scheduled || 0}</span>
                                 </div>
                               </div>
@@ -3233,7 +3233,7 @@ export default function InhubBotAppPage() {
                               className="p-3 rounded-xl space-y-2"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.15)" }}
                             >
-                              <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+                              <div className="flex items-center justify-between text-[13px] font-semibold text-slate-300">
                                 <span className="flex items-center gap-1.5">
                                   <Layers className="w-3.5 h-3.5 text-[#0099ff]" />
                                   {ui.linearSequences}
@@ -3245,15 +3245,15 @@ export default function InhubBotAppPage() {
                                   return (
                                     <div
                                       key={camp.id}
-                                      className="flex items-center justify-between p-2 rounded-lg text-xs bg-white/5"
+                                      className="flex items-center justify-between p-2 rounded-lg text-[13px] bg-white/5"
                                     >
                                       <div className="min-w-0 pr-2">
                                         <span className="font-medium text-white block truncate">{camp.name}</span>
-                                        <span className="text-[10px] text-[#5abaff]">{ui.codeLabel} {camp.code}</span>
+                                        <span className="text-xs text-[#5abaff]">{ui.codeLabel} {camp.code}</span>
                                       </div>
                                       <button
                                         onClick={() => handleToggleCampaign(camp.id, camp.name, camp.status)}
-                                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[13px] font-medium transition cursor-pointer ${
                                           isActive
                                             ? "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
                                             : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
@@ -3276,7 +3276,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2 text-xs"
+                              className="p-3 rounded-xl space-y-2 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.15)" }}
                             >
                               <div className="flex items-center justify-between gap-2 font-semibold text-slate-300">
@@ -3285,7 +3285,7 @@ export default function InhubBotAppPage() {
                                   <span className="truncate">{post.title}</span>
                                 </span>
                                 <span
-                                  className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 ${
+                                  className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${
                                     isPublished
                                       ? "bg-emerald-500/20 text-emerald-300"
                                       : isScheduled
@@ -3300,7 +3300,7 @@ export default function InhubBotAppPage() {
                                       : ui.draftBadge}
                                 </span>
                               </div>
-                              <p className="text-slate-300 line-clamp-3 p-2 rounded-lg font-mono text-[11px] bg-white/5">
+                              <p className="text-slate-300 line-clamp-3 p-2 rounded-lg font-mono text-[13px] bg-white/5">
                                 {post.content}
                               </p>
                               {post.postUrl && (
@@ -3308,7 +3308,7 @@ export default function InhubBotAppPage() {
                                   href={String(post.postUrl)}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5abaff] hover:text-white underline"
+                                  className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#5abaff] hover:text-white underline"
                                 >
                                   <ExternalLink className="w-3 h-3" />
                                   <span>LinkedIn</span>
@@ -3323,7 +3323,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2 text-xs"
+                              className="p-3 rounded-xl space-y-2 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.15)" }}
                             >
                               <div className="flex items-center justify-between font-semibold text-slate-300">
@@ -3334,12 +3334,12 @@ export default function InhubBotAppPage() {
                               </div>
                               <div className="space-y-1.5">
                                 {leads.map((l: any) => (
-                                  <div key={l.id} className="flex items-center justify-between p-2 rounded-lg text-xs bg-white/5">
+                                  <div key={l.id} className="flex items-center justify-between p-2 rounded-lg text-[13px] bg-white/5">
                                     <div className="min-w-0 pr-2">
                                       <span className="font-medium text-white block truncate">{l.name}</span>
-                                      <span className="text-[10px] text-[#5abaff] block truncate">{l.headline}</span>
+                                      <span className="text-xs text-[#5abaff] block truncate">{l.headline}</span>
                                     </div>
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">
+                                    <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400">
                                       {l.score} pts
                                     </span>
                                   </div>
@@ -3354,7 +3354,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2 text-xs"
+                              className="p-3 rounded-xl space-y-2 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.15)" }}
                             >
                               <div className="flex items-center gap-2">
@@ -3380,7 +3380,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              className="p-3 rounded-xl space-y-2.5 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.2)" }}
                             >
                               <div className="flex items-center justify-between font-semibold text-slate-200">
@@ -3394,7 +3394,7 @@ export default function InhubBotAppPage() {
                                   onClick={() =>
                                     handleSend(ui.createSignalCmdLabel, "create_signal", {}, null)
                                   }
-                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0099ff]/20 text-[#70c4ff] hover:text-white text-[10px] font-semibold cursor-pointer"
+                                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0099ff]/20 text-[#70c4ff] hover:text-white text-xs font-semibold cursor-pointer"
                                 >
                                   <Plus className="w-3 h-3" />
                                   {ui.createSignalBtn}
@@ -3402,7 +3402,7 @@ export default function InhubBotAppPage() {
                               </div>
 
                               {signals.length === 0 ? (
-                                <p className="text-slate-300 text-xs">{ui.noSignalsText}</p>
+                                <p className="text-slate-300 text-[13px]">{ui.noSignalsText}</p>
                               ) : (
                                 <div className="space-y-1.5">
                                   {signals.map((sig) => {
@@ -3415,7 +3415,7 @@ export default function InhubBotAppPage() {
                                       >
                                         <div className="min-w-0 pr-2">
                                           <span className="font-medium text-white block truncate">{sig.title}</span>
-                                          <span className="text-[10px] text-[#5abaff]">
+                                          <span className="text-xs text-[#5abaff]">
                                             {sig.level} · {sig.leadsCount} leads
                                           </span>
                                         </div>
@@ -3430,7 +3430,7 @@ export default function InhubBotAppPage() {
                                               null
                                             )
                                           }
-                                          className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                                          className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[13px] font-medium transition cursor-pointer ${
                                             isActive
                                               ? "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
                                               : "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
@@ -3489,7 +3489,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              className="p-3 rounded-xl space-y-2.5 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.22)" }}
                             >
                               <div className="flex items-center justify-between font-semibold text-slate-200">
@@ -3501,7 +3501,7 @@ export default function InhubBotAppPage() {
                                       ? "Rascunhos Pendentes do SDR IA"
                                       : "Borradores pendientes del SDR IA"}
                                 </span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
                                   {drafts.length}
                                 </span>
                               </div>
@@ -3511,18 +3511,18 @@ export default function InhubBotAppPage() {
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="font-semibold text-white truncate">{d.leadName}</span>
                                       {typeof d.confidence === "number" && (
-                                        <span className="text-[10px] text-[#70c4ff] shrink-0">
+                                        <span className="text-xs text-[#70c4ff] shrink-0">
                                           {Math.round(d.confidence <= 1 ? d.confidence * 100 : d.confidence)}%
                                         </span>
                                       )}
                                     </div>
                                     {d.inboundMessage && (
-                                      <p className="text-[11px] text-slate-400 italic line-clamp-2">
+                                      <p className="text-[13px] text-slate-400 italic line-clamp-2">
                                         “{d.inboundMessage}”
                                       </p>
                                     )}
                                     {d.suggestedReply && (
-                                      <p className="text-[11px] text-slate-100 bg-white/5 rounded-lg p-2 leading-relaxed">
+                                      <p className="text-[13px] text-slate-100 bg-white/5 rounded-lg p-2 leading-relaxed">
                                         {d.suggestedReply}
                                       </p>
                                     )}
@@ -3539,7 +3539,7 @@ export default function InhubBotAppPage() {
                                                 : `Aprueba el borrador SDR pendiente para ${d.leadName} (ID ${d.id})`
                                           )
                                         }
-                                        className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50"
+                                        className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[13px] font-semibold text-white cursor-pointer disabled:opacity-50"
                                         style={{ background: "linear-gradient(135deg, #0099ff, #0070cc)" }}
                                       >
                                         <Check className="w-3 h-3" />
@@ -3557,7 +3557,7 @@ export default function InhubBotAppPage() {
                                                 : `Rechaza el borrador SDR pendiente para ${d.leadName} (ID ${d.id})`
                                           )
                                         }
-                                        className="flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer disabled:opacity-50"
+                                        className="flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[13px] font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer disabled:opacity-50"
                                       >
                                         <X className="w-3 h-3" />
                                         {locale === "en" ? "Reject" : locale === "pt-BR" ? "Rejeitar" : "Rechazar"}
@@ -3579,7 +3579,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              className="p-3 rounded-xl space-y-2.5 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.22)" }}
                             >
                               <div className="flex items-center justify-between font-semibold text-slate-200">
@@ -3587,7 +3587,7 @@ export default function InhubBotAppPage() {
                                   <FileText className="w-3.5 h-3.5 text-[#0099ff] shrink-0" />
                                   <span className="truncate">{String(card.data.title || "Carrusel PDF")}</span>
                                 </span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff] shrink-0">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff] shrink-0">
                                   {slides.length} slides
                                 </span>
                               </div>
@@ -3597,14 +3597,14 @@ export default function InhubBotAppPage() {
                                     key={sidx}
                                     className="min-w-[175px] max-w-[190px] p-2.5 rounded-xl bg-black/45 border border-white/10 shrink-0 space-y-1"
                                   >
-                                    <span className="text-[10px] font-semibold text-[#5abaff]">
+                                    <span className="text-xs font-semibold text-[#5abaff]">
                                       Slide {s.slideNumber || sidx + 1}
                                     </span>
                                     {s.headline && (
-                                      <p className="text-xs font-semibold text-white leading-snug">{s.headline}</p>
+                                      <p className="text-[13px] font-semibold text-white leading-snug">{s.headline}</p>
                                     )}
                                     {s.body && (
-                                      <p className="text-[11px] text-slate-300 leading-snug line-clamp-4">{s.body}</p>
+                                      <p className="text-[13px] text-slate-300 leading-snug line-clamp-4">{s.body}</p>
                                     )}
                                   </div>
                                 ))}
@@ -3630,7 +3630,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              className="p-3 rounded-xl space-y-2.5 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.2)" }}
                             >
                               <div className="flex items-center justify-between font-semibold text-slate-200">
@@ -3638,22 +3638,22 @@ export default function InhubBotAppPage() {
                                   <Inbox className="w-3.5 h-3.5 text-[#0099ff]" />
                                   {ui.inboxTitle}
                                 </span>
-                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff]">
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff]">
                                   {inbox.unreadCount || 0} {ui.unreadLabel}
                                 </span>
                               </div>
                               <div className="grid grid-cols-2 gap-2">
                                 <div className="p-2 rounded-lg bg-white/5">
-                                  <span className="text-[10px] text-[#5abaff] block">{ui.unreadLabel}</span>
+                                  <span className="text-xs text-[#5abaff] block">{ui.unreadLabel}</span>
                                   <span className="text-base font-bold text-white">{inbox.unreadCount || 0}</span>
                                 </div>
                                 <div className="p-2 rounded-lg bg-white/5">
-                                  <span className="text-[10px] text-[#5abaff] block">{ui.pendingSdrLabel}</span>
+                                  <span className="text-xs text-[#5abaff] block">{ui.pendingSdrLabel}</span>
                                   <span className="text-base font-bold text-amber-300">{inbox.pendingSdrDrafts || 0}</span>
                                 </div>
                               </div>
                               {convs.length === 0 ? (
-                                <p className="text-slate-300 text-xs">{ui.noInboxText}</p>
+                                <p className="text-slate-300 text-[13px]">{ui.noInboxText}</p>
                               ) : (
                                 <div className="space-y-1.5">
                                   {convs.map((c) => (
@@ -3661,11 +3661,11 @@ export default function InhubBotAppPage() {
                                       <div className="min-w-0">
                                         <span className="font-medium text-white block truncate">{c.leadName}</span>
                                         {c.lastMessage && (
-                                          <span className="text-[10px] text-slate-300 block truncate">{c.lastMessage}</span>
+                                          <span className="text-xs text-slate-300 block truncate">{c.lastMessage}</span>
                                         )}
                                       </div>
                                       {c.unread > 0 && (
-                                        <span className="px-1.5 py-0.5 rounded-full bg-[#0099ff] text-white text-[10px] font-bold shrink-0">
+                                        <span className="px-1.5 py-0.5 rounded-full bg-[#0099ff] text-white text-xs font-bold shrink-0">
                                           {c.unread}
                                         </span>
                                       )}
@@ -3694,7 +3694,7 @@ export default function InhubBotAppPage() {
                           return (
                             <div
                               key={cidx}
-                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              className="p-3 rounded-xl space-y-2.5 text-[13px]"
                               style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.2)" }}
                             >
                               <div className="flex items-center justify-between font-semibold text-slate-200">
@@ -3702,19 +3702,19 @@ export default function InhubBotAppPage() {
                                   <Kanban className="w-3.5 h-3.5 text-[#0099ff]" />
                                   {ui.pipelineTitle}
                                 </span>
-                                <span className="text-[10px] text-[#70c4ff]">
+                                <span className="text-xs text-[#70c4ff]">
                                   {ui.totalLeadsLabel}: {pipe.total || 0}
                                 </span>
                               </div>
                               {stages.length === 0 ? (
-                                <p className="text-slate-300 text-xs">{ui.noPipelineText}</p>
+                                <p className="text-slate-300 text-[13px]">{ui.noPipelineText}</p>
                               ) : (
                                 <>
                                   <div className="flex flex-wrap gap-1.5">
                                     {stages.map((st) => (
                                       <span
                                         key={st.stage}
-                                        className="px-2 py-1 rounded-lg bg-white/6 border border-white/10 text-[10px] text-slate-200"
+                                        className="px-2 py-1 rounded-lg bg-white/6 border border-white/10 text-xs text-slate-200"
                                       >
                                         {st.stage}: <strong className="text-white">{st.count}</strong>
                                       </span>
@@ -3722,13 +3722,13 @@ export default function InhubBotAppPage() {
                                   </div>
                                   {topLeads.length > 0 && (
                                     <div className="space-y-1 pt-1">
-                                      <span className="text-[10px] text-[#5abaff] font-semibold block">
+                                      <span className="text-xs text-[#5abaff] font-semibold block">
                                         {ui.topLeadsLabel}
                                       </span>
                                       {topLeads.slice(0, 3).map((l) => (
                                         <div key={l.id} className="flex items-center justify-between p-1.5 rounded-lg bg-white/5">
                                           <span className="truncate text-white font-medium pr-2">{l.name}</span>
-                                          <span className="text-[10px] font-bold text-emerald-400 shrink-0">{l.score} pts</span>
+                                          <span className="text-xs font-bold text-emerald-400 shrink-0">{l.score} pts</span>
                                         </div>
                                       ))}
                                     </div>
@@ -3745,7 +3745,7 @@ export default function InhubBotAppPage() {
                   )}
 
                   <div className={`flex items-center justify-between gap-3 mt-2 ${isUser ? "text-blue-100" : "text-[#5abaff]/60"}`}>
-                    <span className="text-[10px]">{m.timestamp}</span>
+                    <span className="text-xs">{m.timestamp}</span>
                     {!isUser && m.text && (
                       <div className="flex items-center gap-1.5">
                         <button
@@ -3785,7 +3785,7 @@ export default function InhubBotAppPage() {
           })}
 
           {isSending && (
-            <div className="flex items-center gap-2 text-xs text-[#5abaff] pl-2">
+            <div className="flex items-center gap-2 text-[13px] text-[#5abaff] pl-2">
               <span className="flex gap-0.5">
                 <span className="w-1.5 h-1.5 bg-[#0099ff]/60 rounded-full animate-bounce [animation-delay:0ms]" />
                 <span className="w-1.5 h-1.5 bg-[#0099ff]/60 rounded-full animate-bounce [animation-delay:150ms]" />
@@ -3811,7 +3811,7 @@ export default function InhubBotAppPage() {
               key={idx}
               onClick={() => handleSend(chip, undefined, undefined, null)}
               disabled={isSending || isListening}
-              className="shrink-0 text-xs px-3 py-1.5 rounded-full transition disabled:opacity-50 cursor-pointer"
+              className="shrink-0 text-[13px] px-3 py-1.5 rounded-full transition disabled:opacity-50 cursor-pointer"
               style={
                 isLight
                   ? {
@@ -3844,7 +3844,7 @@ export default function InhubBotAppPage() {
         style={{ background: isLight ? "#ffffff" : "#000000" }}
       >
         {fileError && (
-          <div className="max-w-4xl mx-auto mb-2 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 flex items-center justify-between">
+          <div className="max-w-4xl mx-auto mb-2 px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-[13px] text-rose-300 flex items-center justify-between">
             <span>{fileError}</span>
             <button type="button" onClick={() => setFileError(null)} className="ml-2 text-rose-200 cursor-pointer">
               <X className="w-3.5 h-3.5" />
@@ -3872,11 +3872,11 @@ export default function InhubBotAppPage() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0099ff]/12 border border-[#0099ff]/35 text-xs text-white max-w-[260px]">
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0099ff]/12 border border-[#0099ff]/35 text-[13px] text-white max-w-[260px]">
                 <FileText className="w-4 h-4 text-[#0099ff] shrink-0" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{pendingAttachment.fileName}</p>
-                  <p className="text-[10px] text-[#70c4ff]">{pendingAttachment.sizeLabel}</p>
+                  <p className="text-xs text-[#70c4ff]">{pendingAttachment.sizeLabel}</p>
                 </div>
                 <button
                   type="button"
@@ -3888,7 +3888,7 @@ export default function InhubBotAppPage() {
                 </button>
               </div>
             )}
-            <span className="text-xs text-[#70c4ff]">
+            <span className="text-[13px] text-[#70c4ff]">
               {pendingAttachment.isImage
                 ? ui.imageReadyHint
                 : ui.attachmentReadyHint(pendingAttachment.fileName)}
