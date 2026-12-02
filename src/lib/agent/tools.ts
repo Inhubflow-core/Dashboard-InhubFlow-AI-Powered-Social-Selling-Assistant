@@ -12,6 +12,11 @@ import { INITIAL_KNOWLEDGE_SOURCES } from "@/lib/sdr/knowledge-data";
 import type { KnowledgeSource } from "@/lib/sdr/types";
 import { unipile } from "@/lib/unipile/client";
 import { getNicheViralPosts } from "@/lib/viral-posts/niche-search";
+import {
+  EXTENDED_GEMINI_DECLARATIONS,
+  executeExtendedAgentTool,
+  getExtendedToolLabel,
+} from "./tools-extended";
 
 export interface AgentCard {
   type:
@@ -145,6 +150,8 @@ export function getToolProgressLabel(toolName: string, locale: BotLocale): strin
   };
   const entry = map[toolName];
   if (!entry) {
+    const extLabel = getExtendedToolLabel(toolName, locale);
+    if (extLabel) return extLabel;
     return locale === "en"
       ? "Working on your request..."
       : locale === "pt-BR"
@@ -436,6 +443,7 @@ export const AGENT_GEMINI_TOOLS = [
           "Consulta en qué página o módulo del Dashboard web está posicionado el usuario actualmente.",
         parameters: { type: "OBJECT", properties: {} },
       },
+      ...EXTENDED_GEMINI_DECLARATIONS,
     ],
   },
 ];
@@ -1201,7 +1209,10 @@ export async function executeAgentTool(
       };
     }
 
-    default:
+    default: {
+      const extResult = await executeExtendedAgentTool(name, args, ctx);
+      if (extResult) return extResult;
       return { result: { ok: false, error: `Herramienta desconocida: ${name}` } };
+    }
   }
 }

@@ -1,0 +1,1115 @@
+import "server-only";
+import { resolveActiveLinkedInAccount, type ApprovalActionPayload } from "@/lib/bot/agent-helpers";
+import type { BotLocale } from "@/lib/bot/i18n";
+import { getSocialSellingDb } from "@/lib/persistence/db";
+import { getPlanConfig } from "@/lib/saas/plans";
+import { getSaasSubscriberById } from "@/lib/saas/subscribers-db";
+import { unipile } from "@/lib/unipile/client";
+import type { AgentToolContext, AgentToolExecutionResult } from "./tools";
+
+export const EXTENDED_TOOL_LABELS: Record<string, { es: string; en: string; pt: string }> = {
+  read_inbox_conversation: {
+    es: "Leyendo mensajes de la conversación en Smart Inbox...",
+    en: "Reading conversation messages in Smart Inbox...",
+    pt: "Lendo mensagens da conversa no Smart Inbox...",
+  },
+  prepare_inbox_reply: {
+    es: "Preparando respuesta de DM para tu aprobación...",
+    en: "Preparing DM reply for your approval...",
+    pt: "Preparando resposta de DM para sua aprovação...",
+  },
+  list_pending_sdr_drafts: {
+    es: "Consultando borradores pendientes del Asistente SDR IA...",
+    en: "Checking pending AI SDR drafts...",
+    pt: "Consultando rascunhos pendentes do Assistente SDR IA...",
+  },
+  decide_sdr_draft: {
+    es: "Procesando tu decisión sobre el borrador SDR...",
+    en: "Processing your decision on the SDR draft...",
+    pt: "Processando sua decisão sobre o rascunho SDR...",
+  },
+  set_sdr_mode: {
+    es: "Actualizando modo del Asistente SDR IA...",
+    en: "Updating AI SDR operating mode...",
+    pt: "Atualizando modo do Assistente SDR IA...",
+  },
+  update_viral_post: {
+    es: "Actualizando publicación en tu calendario...",
+    en: "Updating post in your calendar...",
+    pt: "Atualizando publicação no seu calendário...",
+  },
+  delete_viral_post: {
+    es: "Eliminando borrador/publicación...",
+    en: "Deleting draft/post...",
+    pt: "Excluindo rascunho/publicação...",
+  },
+  prepare_carousel_draft: {
+    es: "Diseñando estructura de carrusel PDF diapositiva por diapositiva...",
+    en: "Designing PDF carousel slide-by-slide structure...",
+    pt: "Criando estrutura de carrossel PDF slide por slide...",
+  },
+  scan_signal_radar_live: {
+    es: "Escaneando LinkedIn en vivo con Signal Radar...",
+    en: "Scanning LinkedIn live with Signal Radar...",
+    pt: "Escaneando LinkedIn ao vivo com Signal Radar...",
+  },
+  delete_signal_monitor: {
+    es: "Eliminando monitor de Signal Radar...",
+    en: "Deleting Signal Radar monitor...",
+    pt: "Excluindo monitor do Signal Radar...",
+  },
+  list_lead_lists: {
+    es: "Consultando tus listas inteligentes de leads...",
+    en: "Checking your smart lead lists...",
+    pt: "Consultando suas listas inteligentes de leads...",
+  },
+  create_lead_list: {
+    es: "Creando nueva lista inteligente de leads...",
+    en: "Creating new smart lead list...",
+    pt: "Criando nova lista inteligente de leads...",
+  },
+  assign_list_to_campaign: {
+    es: "Asignando lista de leads a la campaña...",
+    en: "Assigning lead list to campaign...",
+    pt: "Atribuindo lista de leads à campanha...",
+  },
+  delete_campaign: {
+    es: "Eliminando campaña de prospección...",
+    en: "Deleting outreach campaign...",
+    pt: "Excluindo campanha de prospecção...",
+  },
+  get_account_limits_and_plan: {
+    es: "Consultando límites de seguridad, plan y equipo...",
+    en: "Checking safety limits, plan, and team...",
+    pt: "Consultando limites de segurança, plano e equipe...",
+  },
+  update_account_safety_limits: {
+    es: "Actualizando límites diarios de seguridad anti-baneo...",
+    en: "Updating daily anti-ban safety limits...",
+    pt: "Atualizando limites diários de segurança...",
+  },
+  create_support_ticket: {
+    es: "Registrando tu ticket de soporte técnico...",
+    en: "Creating your support ticket...",
+    pt: "Registrando seu ticket de suporte técnico...",
+  },
+};
+
+export const EXTENDED_GEMINI_DECLARATIONS = [
+  {
+    name: "read_inbox_conversation",
+    description:
+      "Lee los mensajes recientes de una conversación específica del Smart Inbox buscando por nombre del prospecto o ID de conversación.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        leadNameOrChatId: {
+          type: "STRING",
+          description: "Nombre completo o parcial del prospecto, o ID de la conversación.",
+        },
+      },
+      required: ["leadNameOrChatId"],
+    },
+  },
+  {
+    name: "prepare_inbox_reply",
+    description:
+      "Prepara una tarjeta de aprobación (Human-in-the-Loop) con un borrador de mensaje directo para responder a un prospecto del Smart Inbox.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        recipientName: {
+          type: "STRING",
+          description: "Nombre del prospecto destinatario.",
+        },
+        messageText: {
+          type: "STRING",
+          description: "Texto sugerido de respuesta directa.",
+        },
+        recipientProviderId: {
+          type: "STRING",
+          description: "Opcional: provider_id del destinatario si se conoce.",
+        },
+      },
+      required: ["recipientName", "messageText"],
+    },
+  },
+  {
+    name: "list_pending_sdr_drafts",
+    description:
+      "Lista los borradores de respuesta generados por el Asistente SDR IA que están esperando aprobación humana.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "decide_sdr_draft",
+    description:
+      "Aprueba o rechaza un borrador pendiente del Asistente SDR IA por su ID o nombre del lead (opcionalmente con texto editado).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        draftIdOrLeadName: {
+          type: "STRING",
+          description: "ID del borrador SDR o nombre del prospecto.",
+        },
+        decision: {
+          type: "STRING",
+          description: "'approve' para aprobar/marcar enviado o 'reject' para descartar.",
+        },
+        editedReply: {
+          type: "STRING",
+          description: "Opcional: texto modificado si el usuario pidió ajustar el borrador antes de aprobar.",
+        },
+      },
+      required: ["draftIdOrLeadName", "decision"],
+    },
+  },
+  {
+    name: "set_sdr_mode",
+    description:
+      "Cambia el modo de operación del Asistente SDR IA entre 'copilot' (borradores para aprobación en 1 clic) y 'autopilot' (respuesta automática 24/7).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        mode: {
+          type: "STRING",
+          description: "Modo deseado: 'copilot' o 'autopilot'.",
+        },
+      },
+      required: ["mode"],
+    },
+  },
+  {
+    name: "update_viral_post",
+    description:
+      "Edita un post o borrador existente (título, contenido, fecha programada, palabra clave de Lead Magnet, Auto-DM o Auto-Like).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        postIdOrTitle: {
+          type: "STRING",
+          description: "ID o título parcial del post a editar.",
+        },
+        title: { type: "STRING", description: "Nuevo título opcional." },
+        content: { type: "STRING", description: "Nuevo contenido opcional." },
+        scheduledAt: { type: "STRING", description: "Nueva fecha/hora ISO opcional para reprogramar." },
+        leadMagnetKeyword: {
+          type: "STRING",
+          description: "Palabra clave CTA del Lead Magnet (ej. 'SISTEMA', 'GUIA').",
+        },
+        autoDmEnabled: { type: "BOOLEAN", description: "Activar o desactivar Auto-DM al comentar." },
+        autoDmMessage: {
+          type: "STRING",
+          description: "Mensaje automático de DM con el recurso del Lead Magnet.",
+        },
+        autoLikeComment: { type: "BOOLEAN", description: "Dar Auto-Like a los comentarios." },
+      },
+      required: ["postIdOrTitle"],
+    },
+  },
+  {
+    name: "delete_viral_post",
+    description:
+      "Elimina un borrador o publicación programada (no elimina publicaciones ya emitidas en LinkedIn salvo que se confirme).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        postIdOrTitle: {
+          type: "STRING",
+          description: "ID o título parcial del post a eliminar.",
+        },
+      },
+      required: ["postIdOrTitle"],
+    },
+  },
+  {
+    name: "prepare_carousel_draft",
+    description:
+      "Crea y guarda un borrador de Carrusel PDF diapositiva por diapositiva en Viral Posts (con portada, slides de contenido y CTA final) y devuelve vista previa.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING", description: "Título del carrusel." },
+        caption: { type: "STRING", description: "Texto acompañante (copy) del post en LinkedIn." },
+        slides: {
+          type: "ARRAY",
+          description: "Lista de diapositivas (cada una con título y texto breve).",
+          items: {
+            type: "OBJECT",
+            properties: {
+              heading: { type: "STRING" },
+              body: { type: "STRING" },
+            },
+          },
+        },
+        leadMagnetKeyword: {
+          type: "STRING",
+          description: "Opcional: palabra clave CTA de Lead Magnet.",
+        },
+      },
+      required: ["title", "caption", "slides"],
+    },
+  },
+  {
+    name: "scan_signal_radar_live",
+    description:
+      "Ejecuta un escaneo en vivo en LinkedIn vía Unipile buscando publicaciones recientes por palabra clave o competidor para detectar prospectos con intención de compra.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        keywords: {
+          type: "STRING",
+          description: "Palabras clave, tema o nombre del competidor a escanear.",
+        },
+        saveAsMonitor: {
+          type: "BOOLEAN",
+          description: "Si true, también guarda y activa un monitor en Signal Radar.",
+        },
+      },
+      required: ["keywords"],
+    },
+  },
+  {
+    name: "delete_signal_monitor",
+    description: "Elimina un monitor de Signal Radar por su ID o título.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        signalIdOrTitle: {
+          type: "STRING",
+          description: "ID o título del monitor a eliminar.",
+        },
+      },
+      required: ["signalIdOrTitle"],
+    },
+  },
+  {
+    name: "list_lead_lists",
+    description: "Lista todas las listas inteligentes de leads del workspace con su conteo y campaña asignada.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "create_lead_list",
+    description:
+      "Crea una nueva lista inteligente de leads en el CRM (opcionalmente asignando leads filtrados por etapa o intent_score mínimo).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        name: { type: "STRING", description: "Nombre de la nueva lista de leads." },
+        signalLevel: {
+          type: "STRING",
+          description: "Origen: 'level_1', 'level_2', 'level_3' o 'level_4'.",
+        },
+        minScore: {
+          type: "NUMBER",
+          description: "Opcional: agregar automáticamente leads del CRM con intent_score >= minScore.",
+        },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "assign_list_to_campaign",
+    description: "Asigna una lista inteligente de leads existente a una campaña lineal de prospección.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        listIdOrName: { type: "STRING", description: "ID o nombre de la lista de leads." },
+        campaignIdOrName: { type: "STRING", description: "ID, código o nombre de la campaña." },
+      },
+      required: ["listIdOrName", "campaignIdOrName"],
+    },
+  },
+  {
+    name: "delete_campaign",
+    description: "Elimina una campaña lineal de prospección por ID, código o nombre.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        campaignIdOrName: { type: "STRING", description: "ID, código o nombre de la campaña." },
+      },
+      required: ["campaignIdOrName"],
+    },
+  },
+  {
+    name: "get_account_limits_and_plan",
+    description:
+      "Consulta el plan contratado, slots de LinkedIn usados/disponibles, límites diarios de seguridad (invitaciones, DMs, visitas, horario laboral) y miembros del equipo.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "update_account_safety_limits",
+    description:
+      "Actualiza los límites diarios seguros de prospección (máx. 20 invitaciones, máx. 20 DMs, máx. 20 visitas) y el horario laboral (Lun–Vie) para proteger la cuenta de LinkedIn.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        dailyInvitations: { type: "NUMBER", description: "Invitaciones diarias (entre 1 y 20)." },
+        dailyMessages: { type: "NUMBER", description: "Mensajes diarios (entre 1 y 20)." },
+        dailyVisits: { type: "NUMBER", description: "Visitas diarias (entre 1 y 20)." },
+        workStartHour: { type: "NUMBER", description: "Hora inicio (0-23, ej. 9)." },
+        workEndHour: { type: "NUMBER", description: "Hora fin (1-23, ej. 18)." },
+      },
+    },
+  },
+  {
+    name: "create_support_ticket",
+    description:
+      "Crea un ticket oficial de soporte técnico en la plataforma cuando el usuario reporta un error, problema de cuenta o solicitud de ayuda.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        subject: { type: "STRING", description: "Asunto claro del ticket." },
+        description: { type: "STRING", description: "Descripción detallada del problema o solicitud." },
+        category: {
+          type: "STRING",
+          description: "Categoría: 'technical', 'billing', 'linkedin_account' o 'general'.",
+        },
+        priority: { type: "STRING", description: "Prioridad: 'low', 'medium' o 'high'." },
+      },
+      required: ["subject", "description"],
+    },
+  },
+];
+
+export async function executeExtendedAgentTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: AgentToolContext
+): Promise<AgentToolExecutionResult | null> {
+  const db = getSocialSellingDb();
+  const wsId = ctx.workspaceId;
+
+  switch (name) {
+    case "read_inbox_conversation": {
+      const q = String(args.leadNameOrChatId || "").trim().toLowerCase();
+      if (!q) return { result: { ok: false, error: "Indica el nombre del prospecto o ID del chat." } };
+
+      const rows = db
+        .prepare(
+          "SELECT id, lead_name, crm_stage_id, unread, updated_at, metadata_json FROM inbox_conversations_v2 WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 40"
+        )
+        .all(wsId) as Array<{
+        id: string;
+        lead_name: string;
+        crm_stage_id?: string;
+        unread: number;
+        updated_at: string;
+        metadata_json?: string;
+      }>;
+
+      const match = rows.find(
+        (r) => r.id.toLowerCase() === q || r.lead_name.toLowerCase().includes(q)
+      );
+      if (!match) {
+        return {
+          result: {
+            ok: false,
+            error: `No encontré ninguna conversación en el Inbox para "${args.leadNameOrChatId}".`,
+            recentChats: rows.slice(0, 6).map((r) => ({ id: r.id, leadName: r.lead_name, unread: r.unread })),
+          },
+        };
+      }
+
+      let meta: Record<string, any> = {};
+      try {
+        meta = match.metadata_json ? JSON.parse(match.metadata_json) : {};
+      } catch {}
+
+      let messages: Array<{ sender: string; text: string; timestamp?: string }> = [];
+      if (Array.isArray(meta.messages)) {
+        messages = meta.messages.slice(-12).map((m: any) => ({
+          sender: m.sender || m.direction || "prospect",
+          text: String(m.text || m.body || m.content || ""),
+          timestamp: m.timestamp || m.sentAt,
+        }));
+      }
+
+      if (messages.length === 0) {
+        try {
+          const msgRows = db
+            .prepare(
+              "SELECT direction, sender_name, body, sent_at FROM conversation_messages WHERE workspace_id = ? AND conversation_id = ? ORDER BY sent_at DESC LIMIT 12"
+            )
+            .all(wsId, match.id) as Array<{
+            direction: string;
+            sender_name?: string;
+            body: string;
+            sent_at: string;
+          }>;
+          messages = msgRows.reverse().map((m) => ({
+            sender: m.sender_name || m.direction,
+            text: m.body,
+            timestamp: m.sent_at,
+          }));
+        } catch {}
+      }
+
+      return {
+        result: {
+          ok: true,
+          conversation: {
+            id: match.id,
+            leadName: match.lead_name,
+            stage: match.crm_stage_id || meta.stage || "engaged",
+            unread: match.unread,
+            providerId: meta.providerId || meta.attendeeProviderId || undefined,
+            lastMessage: meta.lastMessage || meta.snippet || "",
+            messages,
+          },
+        },
+        emotion: "talking",
+      };
+    }
+
+    case "prepare_inbox_reply": {
+      const recipientName = String(args.recipientName || "").trim();
+      const messageText = String(args.messageText || "").trim();
+      const recipientProviderId =
+        typeof args.recipientProviderId === "string" ? args.recipientProviderId.trim() : undefined;
+
+      if (!recipientName || !messageText) {
+        return { result: { ok: false, error: "Falta el destinatario o el texto del mensaje." } };
+      }
+
+      const approval: ApprovalActionPayload = {
+        type: "message",
+        preview: messageText,
+        targetName: recipientName,
+        targetProviderId: recipientProviderId,
+      };
+
+      return {
+        result: {
+          ok: true,
+          status: "awaiting_human_approval",
+          recipientName,
+          note: "Tarjeta de aprobación de mensaje directo mostrada. El usuario puede editarla o pulsar Enviar mensaje (o confirmar por voz).",
+        },
+        cards: [{ type: "approval", data: { approval } }],
+        emotion: "excited",
+      };
+    }
+
+    case "list_pending_sdr_drafts": {
+      let drafts: Array<Record<string, any>> = [];
+      try {
+        const row = db
+          .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
+          .get() as { payload_json?: string } | undefined;
+        if (row?.payload_json) {
+          const parsed = JSON.parse(row.payload_json);
+          if (Array.isArray(parsed)) {
+            drafts = parsed.filter((d) => d && d.status === "pending");
+          }
+        }
+      } catch {}
+
+      return {
+        result: {
+          count: drafts.length,
+          drafts: drafts.slice(0, 10).map((d) => ({
+            id: d.id,
+            leadName: d.leadName || d.prospectName || "Prospecto",
+            inboundMessage: String(d.inboundMessage || d.lastMessage || "").slice(0, 220),
+            suggestedReply: String(d.suggestedReply || d.draftReply || d.reply || "").slice(0, 400),
+            confidence: d.confidence,
+            createdAt: d.createdAt,
+          })),
+        },
+        emotion: "talking",
+      };
+    }
+
+    case "decide_sdr_draft": {
+      const q = String(args.draftIdOrLeadName || "").trim().toLowerCase();
+      const decision = args.decision === "reject" ? "rejected" : "approved";
+      const editedReply = typeof args.editedReply === "string" ? args.editedReply.trim() : "";
+
+      const row = db
+        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
+        .get() as { payload_json?: string } | undefined;
+      let list: Array<Record<string, any>> = [];
+      if (row?.payload_json) {
+        try {
+          const parsed = JSON.parse(row.payload_json);
+          if (Array.isArray(parsed)) list = parsed;
+        } catch {}
+      }
+
+      const idx = list.findIndex(
+        (d) =>
+          d &&
+          d.status === "pending" &&
+          (String(d.id || "").toLowerCase() === q ||
+            String(d.leadName || d.prospectName || "").toLowerCase().includes(q))
+      );
+
+      if (idx === -1) {
+        return {
+          result: {
+            ok: false,
+            error: `No encontré ningún borrador SDR pendiente que coincida con "${args.draftIdOrLeadName}".`,
+          },
+        };
+      }
+
+      const target = list[idx];
+      const finalReply = editedReply || String(target.suggestedReply || target.draftReply || target.reply || "");
+      list[idx] = {
+        ...target,
+        status: decision,
+        suggestedReply: finalReply,
+        decidedAt: new Date().toISOString(),
+        decidedBy: "inhub_agent",
+      };
+
+      db.prepare(
+        "INSERT OR REPLACE INTO sdr_state_v2 (key, updated_at, payload_json) VALUES ('pending', ?, ?)"
+      ).run(new Date().toISOString(), JSON.stringify(list));
+
+      return {
+        result: {
+          ok: true,
+          decision,
+          draftId: target.id,
+          leadName: target.leadName || target.prospectName,
+          finalReply,
+        },
+        emotion: decision === "approved" ? "happy" : "idle",
+      };
+    }
+
+    case "set_sdr_mode": {
+      const mode = args.mode === "autopilot" ? "autopilot" : "copilot";
+      const row = db
+        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'config'")
+        .get() as { payload_json?: string } | undefined;
+      let config: Record<string, unknown> = {};
+      if (row?.payload_json) {
+        try {
+          config = JSON.parse(row.payload_json);
+        } catch {}
+      }
+      config.mode = mode;
+      config.operatingMode = mode;
+      config.autopilotEnabled = mode === "autopilot";
+      db.prepare(
+        "INSERT OR REPLACE INTO sdr_state_v2 (key, updated_at, payload_json) VALUES ('config', ?, ?)"
+      ).run(new Date().toISOString(), JSON.stringify(config));
+
+      return {
+        result: {
+          ok: true,
+          mode,
+          note:
+            mode === "autopilot"
+              ? "Asistente SDR IA cambiado a Piloto Automático (respuestas 24/7)."
+              : "Asistente SDR IA cambiado a Modo Copiloto (borradores para aprobación en 1 clic).",
+        },
+        emotion: "happy",
+      };
+    }
+
+    case "update_viral_post": {
+      const q = String(args.postIdOrTitle || "").trim().toLowerCase();
+      const rows = db
+        .prepare("SELECT * FROM viral_posts WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 30")
+        .all(wsId) as Array<Record<string, any>>;
+
+      const match = rows.find(
+        (r) => String(r.id).toLowerCase() === q || String(r.title || "").toLowerCase().includes(q)
+      );
+      if (!match) {
+        return { result: { ok: false, error: `No encontré ninguna publicación que coincida con "${args.postIdOrTitle}".` } };
+      }
+
+      const nextTitle = typeof args.title === "string" && args.title.trim() ? args.title.trim() : match.title;
+      const nextContent = typeof args.content === "string" && args.content.trim() ? args.content.trim() : match.content;
+      const nextScheduled =
+        typeof args.scheduledAt === "string" && args.scheduledAt.trim()
+          ? args.scheduledAt.trim()
+          : match.scheduled_at;
+      const nextStatus =
+        typeof args.scheduledAt === "string" && args.scheduledAt.trim() && match.status === "draft"
+          ? "scheduled"
+          : match.status;
+      const nextKeyword =
+        typeof args.leadMagnetKeyword === "string" && args.leadMagnetKeyword.trim()
+          ? args.leadMagnetKeyword.trim().toUpperCase()
+          : match.lead_magnet_keyword;
+      const nextAutoDm =
+        typeof args.autoDmEnabled === "boolean" ? (args.autoDmEnabled ? 1 : 0) : match.auto_dm_enabled;
+      const nextAutoDmMsg =
+        typeof args.autoDmMessage === "string" ? args.autoDmMessage.trim() : match.auto_dm_message;
+      const nextAutoLike =
+        typeof args.autoLikeComment === "boolean"
+          ? args.autoLikeComment
+            ? 1
+            : 0
+          : match.auto_like_comment;
+
+      db.prepare(
+        `UPDATE viral_posts
+         SET title = ?, content = ?, scheduled_at = ?, status = ?,
+             lead_magnet_keyword = ?, auto_dm_enabled = ?, auto_dm_message = ?, auto_like_comment = ?
+         WHERE id = ? AND workspace_id = ?`
+      ).run(
+        nextTitle,
+        nextContent,
+        nextScheduled,
+        nextStatus,
+        nextKeyword,
+        nextAutoDm,
+        nextAutoDmMsg,
+        nextAutoLike,
+        match.id,
+        wsId
+      );
+
+      return {
+        result: {
+          ok: true,
+          updated: {
+            id: match.id,
+            title: nextTitle,
+            status: nextStatus,
+            scheduledAt: nextScheduled,
+            leadMagnetKeyword: nextKeyword,
+            autoDmEnabled: Boolean(nextAutoDm),
+            autoLikeComment: Boolean(nextAutoLike),
+          },
+        },
+        emotion: "happy",
+      };
+    }
+
+    case "delete_viral_post": {
+      const q = String(args.postIdOrTitle || "").trim().toLowerCase();
+      const rows = db
+        .prepare("SELECT id, title, status FROM viral_posts WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 30")
+        .all(wsId) as Array<{ id: string; title: string; status: string }>;
+
+      const match = rows.find(
+        (r) => r.id.toLowerCase() === q || r.title.toLowerCase().includes(q)
+      );
+      if (!match) {
+        return { result: { ok: false, error: `No encontré ninguna publicación que coincida con "${args.postIdOrTitle}".` } };
+      }
+
+      db.prepare("DELETE FROM viral_posts WHERE id = ? AND workspace_id = ?").run(match.id, wsId);
+      return {
+        result: { ok: true, deleted: match },
+        emotion: "talking",
+      };
+    }
+
+    case "prepare_carousel_draft": {
+      const title = String(args.title || "Carrusel LinkedIn").trim().slice(0, 70);
+      const caption = String(args.caption || "").trim();
+      const slides = Array.isArray(args.slides) ? args.slides : [];
+      const keyword =
+        typeof args.leadMagnetKeyword === "string" && args.leadMagnetKeyword.trim()
+          ? args.leadMagnetKeyword.trim().toUpperCase()
+          : "SISTEMA";
+      const id = `carousel-${Date.now()}`;
+      const now = new Date().toISOString();
+
+      db.prepare(
+        `INSERT INTO viral_posts (
+          id, workspace_id, title, format, content, status, target_language, created_at,
+          lead_magnet_keyword, auto_dm_enabled, auto_dm_message, auto_like_comment, metadata_json
+        ) VALUES (?, ?, ?, 'carousel', ?, 'draft', ?, ?, ?, 0, '', 1, ?)`
+      ).run(
+        id,
+        wsId,
+        title,
+        caption,
+        ctx.locale,
+        now,
+        keyword,
+        JSON.stringify({ source: "inhub_agent", slides })
+      );
+
+      return {
+        result: {
+          ok: true,
+          carouselId: id,
+          title,
+          slidesCount: slides.length,
+          status: "draft",
+          note: "Borrador de carrusel guardado en Viral Posts. El usuario puede verlo o diseñarlo en el Editor Visual desde el computador.",
+        },
+        cards: [
+          {
+            type: "post",
+            data: { id, title, content: caption, format: "carousel", status: "draft", createdAt: now },
+          },
+        ],
+        emotion: "excited",
+      };
+    }
+
+    case "scan_signal_radar_live": {
+      const keywords = String(args.keywords || "").trim();
+      const saveAsMonitor = Boolean(args.saveAsMonitor);
+      if (!keywords) return { result: { ok: false, error: "Indica las palabras clave o competidor a escanear." } };
+
+      const { accountId } = await resolveActiveLinkedInAccount();
+      let foundPosts: Array<{ author: string; text: string; likes: number; comments: number }> = [];
+
+      if (accountId && unipile.isConfigured() && !unipile.isSandboxMode()) {
+        try {
+          const res = await unipile.searchLinkedIn({
+            account_id: accountId,
+            category: "posts",
+            keywords: keywords.slice(0, 70),
+            limit: 8,
+          });
+          foundPosts = ((res.items || []) as Array<Record<string, any>>).map((p) => ({
+            author: String(p.author?.name || p.author_name || "Profesional LinkedIn"),
+            text: String(p.text || "").slice(0, 220),
+            likes: Number(p.reaction_counter || 0),
+            comments: Number(p.comment_counter || 0),
+          }));
+        } catch (err) {
+          return {
+            result: {
+              ok: false,
+              error: err instanceof Error ? err.message : "Error escaneando LinkedIn en vivo.",
+            },
+          };
+        }
+      }
+
+      let createdMonitor: Record<string, unknown> | undefined;
+      if (saveAsMonitor) {
+        const id = `sig-live-${Date.now()}`;
+        const now = new Date().toISOString();
+        db.prepare(
+          `INSERT INTO signal_monitors (id, workspace_id, level, title, status, leads_count, last_scan_at_iso, created_at, updated_at, metadata_json)
+           VALUES (?, ?, 'level_3', ?, 'active', ?, ?, ?, ?, ?)`
+        ).run(
+          id,
+          wsId,
+          keywords,
+          foundPosts.length,
+          now,
+          now,
+          now,
+          JSON.stringify({ source: "inhub_agent_live_scan", keywords })
+        );
+        createdMonitor = { id, title: keywords, level: "level_3", status: "active" };
+      }
+
+      return {
+        result: {
+          ok: true,
+          keywords,
+          liveAccountConnected: Boolean(accountId),
+          postsFound: foundPosts.length,
+          highlights: foundPosts.slice(0, 5),
+          createdMonitor,
+        },
+        emotion: foundPosts.length > 0 ? "excited" : "talking",
+      };
+    }
+
+    case "delete_signal_monitor": {
+      const q = String(args.signalIdOrTitle || "").trim().toLowerCase();
+      const rows = db
+        .prepare("SELECT id, title FROM signal_monitors WHERE workspace_id = ? LIMIT 40")
+        .all(wsId) as Array<{ id: string; title: string }>;
+      const match = rows.find(
+        (r) => r.id.toLowerCase() === q || r.title.toLowerCase().includes(q)
+      );
+      if (!match) {
+        return { result: { ok: false, error: `No encontré monitor "${args.signalIdOrTitle}".` } };
+      }
+      db.prepare("DELETE FROM signal_monitors WHERE id = ? AND workspace_id = ?").run(match.id, wsId);
+      return { result: { ok: true, deleted: match }, emotion: "talking" };
+    }
+
+    case "list_lead_lists": {
+      const rows = db
+        .prepare(
+          "SELECT id, name, signal_level, leads_count, assigned_campaign, created_at FROM crm_lead_lists WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 20"
+        )
+        .all(wsId) as Array<Record<string, any>>;
+
+      return {
+        result: {
+          count: rows.length,
+          lists: rows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            signalLevel: r.signal_level,
+            leadsCount: Number(r.leads_count || 0),
+            assignedCampaign: r.assigned_campaign || null,
+          })),
+        },
+        emotion: "talking",
+      };
+    }
+
+    case "create_lead_list": {
+      const name = String(args.name || "").trim();
+      if (!name) return { result: { ok: false, error: "Indica el nombre de la nueva lista." } };
+      const signalLevel = ["level_1", "level_2", "level_3", "level_4"].includes(String(args.signalLevel))
+        ? String(args.signalLevel)
+        : "level_3";
+      const minScore = Number(args.minScore || 0);
+      const id = `list-bot-${Date.now()}`;
+      const now = new Date().toISOString();
+
+      let addedLeads = 0;
+      if (minScore > 0) {
+        const res = db
+          .prepare("UPDATE crm_leads_360 SET list_id = ? WHERE workspace_id = ? AND intent_score >= ?")
+          .run(id, wsId, minScore);
+        addedLeads = Number(res.changes || 0);
+      }
+
+      db.prepare(
+        `INSERT INTO crm_lead_lists (id, workspace_id, name, signal_level, leads_count, created_at, updated_at, metadata_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, wsId, name, signalLevel, addedLeads, now, now, JSON.stringify({ source: "inhub_agent" }));
+
+      return {
+        result: { ok: true, list: { id, name, signalLevel, leadsCount: addedLeads } },
+        emotion: "happy",
+      };
+    }
+
+    case "assign_list_to_campaign": {
+      const listQ = String(args.listIdOrName || "").trim().toLowerCase();
+      const campQ = String(args.campaignIdOrName || "").trim().toLowerCase();
+
+      const lists = db
+        .prepare("SELECT id, name FROM crm_lead_lists WHERE workspace_id = ? LIMIT 40")
+        .all(wsId) as Array<{ id: string; name: string }>;
+      const listMatch = lists.find(
+        (l) => l.id.toLowerCase() === listQ || l.name.toLowerCase().includes(listQ)
+      );
+      if (!listMatch) {
+        return { result: { ok: false, error: `No encontré la lista "${args.listIdOrName}".` } };
+      }
+
+      const camps = db
+        .prepare("SELECT id, name, code, metadata_json FROM linear_campaigns WHERE workspace_id = ? LIMIT 40")
+        .all(wsId) as Array<{ id: string; name: string; code: string; metadata_json?: string }>;
+      const campMatch = camps.find(
+        (c) =>
+          c.id.toLowerCase() === campQ ||
+          c.code.toLowerCase() === campQ ||
+          c.name.toLowerCase().includes(campQ)
+      );
+      if (!campMatch) {
+        return { result: { ok: false, error: `No encontré la campaña "${args.campaignIdOrName}".` } };
+      }
+
+      const now = new Date().toISOString();
+      db.prepare("UPDATE crm_lead_lists SET assigned_campaign = ?, updated_at = ? WHERE id = ?").run(
+        campMatch.id,
+        now,
+        listMatch.id
+      );
+
+      let meta: Record<string, unknown> = {};
+      try {
+        if (campMatch.metadata_json) meta = JSON.parse(campMatch.metadata_json);
+      } catch {}
+      meta.linkedListId = listMatch.id;
+      meta.linkedListName = listMatch.name;
+      db.prepare("UPDATE linear_campaigns SET metadata_json = ?, updated_at = ? WHERE id = ?").run(
+        JSON.stringify(meta),
+        now,
+        campMatch.id
+      );
+
+      return {
+        result: {
+          ok: true,
+          assigned: { listId: listMatch.id, listName: listMatch.name, campaignId: campMatch.id, campaignName: campMatch.name },
+        },
+        emotion: "happy",
+      };
+    }
+
+    case "delete_campaign": {
+      const q = String(args.campaignIdOrName || "").trim().toLowerCase();
+      const rows = db
+        .prepare("SELECT id, name, code FROM linear_campaigns WHERE workspace_id = ? LIMIT 40")
+        .all(wsId) as Array<{ id: string; name: string; code: string }>;
+      const match = rows.find(
+        (c) =>
+          c.id.toLowerCase() === q ||
+          c.code.toLowerCase() === q ||
+          c.name.toLowerCase().includes(q)
+      );
+      if (!match) {
+        return { result: { ok: false, error: `No encontré la campaña "${args.campaignIdOrName}".` } };
+      }
+      db.prepare("DELETE FROM linear_campaigns WHERE id = ? AND workspace_id = ?").run(match.id, wsId);
+      return { result: { ok: true, deleted: match }, emotion: "talking" };
+    }
+
+    case "get_account_limits_and_plan": {
+      const user = getSaasSubscriberById(ctx.userId);
+      const planCfg = getPlanConfig(user?.planTier || "starter");
+      let teamCount = 0;
+      let accountsCount = 0;
+      let savedLimits: Record<string, unknown> = {
+        dailyInvitations: 20,
+        dailyMessages: 20,
+        dailyVisits: 20,
+        workStartHour: 9,
+        workEndHour: 18,
+      };
+
+      try {
+        teamCount = Number(
+          (
+            db
+              .prepare("SELECT COUNT(*) as c FROM team_members_v2 WHERE workspace_id = ?")
+              .get(wsId) as { c: number }
+          )?.c || 0
+        );
+      } catch {}
+      try {
+        accountsCount = Number(
+          (
+            db
+              .prepare("SELECT COUNT(*) as c FROM linkedin_accounts_v2 WHERE workspace_id = ?")
+              .get(wsId) as { c: number }
+          )?.c || 0
+        );
+      } catch {}
+      try {
+        const row = db
+          .prepare("SELECT payload_json FROM workspace_settings_v2 WHERE key = ?")
+          .get(`safety_limits:${wsId}`) as { payload_json?: string } | undefined;
+        if (row?.payload_json) {
+          savedLimits = { ...savedLimits, ...JSON.parse(row.payload_json) };
+        }
+      } catch {}
+
+      return {
+        result: {
+          plan: {
+            tier: user?.planTier || "starter",
+            name: planCfg.name,
+            status: user?.subscriptionStatus || "active",
+            slotsLimit: user?.slotsLimit ?? planCfg.slots,
+            accountsConnected: accountsCount,
+            teamMembers: teamCount,
+          },
+          safetyLimits: savedLimits,
+        },
+        emotion: "talking",
+      };
+    }
+
+    case "update_account_safety_limits": {
+      const clamp = (val: unknown, fallback: number, min: number, max: number) => {
+        const n = Number(val);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+      };
+
+      let current = {
+        dailyInvitations: 20,
+        dailyMessages: 20,
+        dailyVisits: 20,
+        workStartHour: 9,
+        workEndHour: 18,
+      };
+      try {
+        const row = db
+          .prepare("SELECT payload_json FROM workspace_settings_v2 WHERE key = ?")
+          .get(`safety_limits:${wsId}`) as { payload_json?: string } | undefined;
+        if (row?.payload_json) current = { ...current, ...JSON.parse(row.payload_json) };
+      } catch {}
+
+      const next = {
+        dailyInvitations: clamp(args.dailyInvitations, current.dailyInvitations, 1, 20),
+        dailyMessages: clamp(args.dailyMessages, current.dailyMessages, 1, 20),
+        dailyVisits: clamp(args.dailyVisits, current.dailyVisits, 1, 20),
+        workStartHour: clamp(args.workStartHour, current.workStartHour, 0, 22),
+        workEndHour: clamp(args.workEndHour, current.workEndHour, 1, 23),
+      };
+      if (next.workEndHour <= next.workStartHour) {
+        next.workEndHour = Math.min(23, next.workStartHour + 1);
+      }
+
+      const now = new Date().toISOString();
+      db.prepare(
+        "INSERT OR REPLACE INTO workspace_settings_v2 (key, updated_at, payload_json) VALUES (?, ?, ?)"
+      ).run(`safety_limits:${wsId}`, now, JSON.stringify(next));
+
+      return {
+        result: {
+          ok: true,
+          safetyLimits: next,
+          note: "Límites diarios seguros actualizados (siempre dentro del tope anti-baneo de máx. 20 acciones/día).",
+        },
+        emotion: "happy",
+      };
+    }
+
+    case "create_support_ticket": {
+      const subject = String(args.subject || "").trim();
+      const description = String(args.description || "").trim();
+      if (!subject || !description) {
+        return { result: { ok: false, error: "Indica el asunto y la descripción del problema." } };
+      }
+      const category = ["technical", "billing", "linkedin_account", "general"].includes(
+        String(args.category)
+      )
+        ? String(args.category)
+        : "technical";
+      const priority = ["low", "medium", "high"].includes(String(args.priority))
+        ? String(args.priority)
+        : "medium";
+      const user = getSaasSubscriberById(ctx.userId);
+      const id = `tkt-${Date.now()}`;
+      const now = new Date().toISOString();
+
+      db.prepare(
+        `INSERT INTO support_tickets_v2 (
+          id, workspace_id, user_id, user_email, user_name, subject, category, priority,
+          status, description, last_reply, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, '', ?, ?)`
+      ).run(
+        id,
+        wsId,
+        ctx.userId,
+        user?.email || "",
+        user?.name || "Usuario",
+        subject,
+        category,
+        priority,
+        description,
+        now,
+        now
+      );
+
+      return {
+        result: {
+          ok: true,
+          ticket: { id, subject, category, priority, status: "open" },
+        },
+        emotion: "happy",
+      };
+    }
+
+    default:
+      return null;
+  }
+}
+
+export function getExtendedToolLabel(toolName: string, locale: BotLocale): string | null {
+  const entry = EXTENDED_TOOL_LABELS[toolName];
+  if (!entry) return null;
+  if (locale === "en") return entry.en;
+  if (locale === "pt-BR") return entry.pt;
+  return entry.es;
+}
