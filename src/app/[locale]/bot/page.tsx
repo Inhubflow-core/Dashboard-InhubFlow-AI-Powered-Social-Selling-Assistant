@@ -764,6 +764,9 @@ export default function InhubBotAppPage() {
     planTier?: string;
   } | null>(null);
   const [userAvatarFailed, setUserAvatarFailed] = useState(false);
+  const [briefingChips, setBriefingChips] = useState<
+    Array<{ id: string; label: string; prompt: string; tone: "info" | "warn" | "success" }>
+  >([]);
   const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>("");
   const [emotion, setEmotion] = useState<InHubEmotion>("idle");
   const [recognitionSupported, setRecognitionSupported] = useState(true);
@@ -997,6 +1000,20 @@ export default function InhubBotAppPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/agent/briefing?locale=${encodeURIComponent(locale)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.ok || !Array.isArray(data.chips)) return;
+        setBriefingChips(data.chips);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [locale]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -2892,6 +2909,35 @@ export default function InhubBotAppPage() {
               <InHubLiveAvatar emotion={emotion} size="2xl" hideStatusDot />
             </div>
           </div>
+
+          {/* Briefing Proactivo basado en el estado real del workspace */}
+          {briefingChips.length > 0 && (
+            <div className="w-full max-w-md flex flex-wrap items-center justify-center gap-2 mb-3.5 px-1">
+              {briefingChips.map((chip) => {
+                const dotColor =
+                  chip.tone === "warn"
+                    ? "bg-amber-400"
+                    : chip.tone === "success"
+                      ? "bg-emerald-400"
+                      : "bg-[#0099ff]";
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => handleSend(chip.prompt)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-medium border transition cursor-pointer active:scale-95 ${
+                      isLight
+                        ? "bg-[#f0f9ff] hover:bg-[#e0f2fe] border-[#0099ff]/30 text-slate-800"
+                        : "bg-[#0099ff]/12 hover:bg-[#0099ff]/22 border-[#0099ff]/30 text-slate-100"
+                    }`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                    <span className="truncate max-w-[230px]">{chip.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* 1-Line Infinite Carousel of Quick Actions (Auto-scrolling + Swipe/Drag in both directions) */}
           <div
