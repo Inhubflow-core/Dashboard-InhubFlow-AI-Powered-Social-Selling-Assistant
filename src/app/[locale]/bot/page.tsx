@@ -75,7 +75,9 @@ interface ActionCard {
     | "signals"
     | "inbox"
     | "pipeline"
-    | "campaign_draft";
+    | "campaign_draft"
+    | "sdr_drafts"
+    | "carousel_draft";
   data: Record<string, any>;
 }
 
@@ -3473,6 +3475,141 @@ export default function InhubBotAppPage() {
                                 handleSend(ui.discardCmdLabel, "discard_action", {}, null)
                               }
                             />
+                          );
+                        }
+
+                        if (card.type === "sdr_drafts") {
+                          const drafts = (card.data.drafts || []) as Array<{
+                            id: string;
+                            leadName: string;
+                            inboundMessage?: string;
+                            suggestedReply?: string;
+                            confidence?: number;
+                          }>;
+                          return (
+                            <div
+                              key={cidx}
+                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.22)" }}
+                            >
+                              <div className="flex items-center justify-between font-semibold text-slate-200">
+                                <span className="flex items-center gap-1.5">
+                                  <Sparkles className="w-3.5 h-3.5 text-[#0099ff]" />
+                                  {locale === "en"
+                                    ? "Pending SDR IA Drafts"
+                                    : locale === "pt-BR"
+                                      ? "Rascunhos Pendentes do SDR IA"
+                                      : "Borradores pendientes del SDR IA"}
+                                </span>
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                                  {drafts.length}
+                                </span>
+                              </div>
+                              <div className="space-y-2">
+                                {drafts.slice(0, 5).map((d) => (
+                                  <div key={d.id} className="p-2.5 rounded-xl bg-black/40 border border-white/10 space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-white truncate">{d.leadName}</span>
+                                      {typeof d.confidence === "number" && (
+                                        <span className="text-[10px] text-[#70c4ff] shrink-0">
+                                          {Math.round(d.confidence <= 1 ? d.confidence * 100 : d.confidence)}%
+                                        </span>
+                                      )}
+                                    </div>
+                                    {d.inboundMessage && (
+                                      <p className="text-[11px] text-slate-400 italic line-clamp-2">
+                                        “{d.inboundMessage}”
+                                      </p>
+                                    )}
+                                    {d.suggestedReply && (
+                                      <p className="text-[11px] text-slate-100 bg-white/5 rounded-lg p-2 leading-relaxed">
+                                        {d.suggestedReply}
+                                      </p>
+                                    )}
+                                    <div className="flex items-center gap-1.5 pt-1">
+                                      <button
+                                        type="button"
+                                        disabled={isSending}
+                                        onClick={() =>
+                                          handleSend(
+                                            locale === "en"
+                                              ? `Approve the pending SDR draft for ${d.leadName} (ID ${d.id})`
+                                              : locale === "pt-BR"
+                                                ? `Aprove o rascunho SDR pendente para ${d.leadName} (ID ${d.id})`
+                                                : `Aprueba el borrador SDR pendiente para ${d.leadName} (ID ${d.id})`
+                                          )
+                                        }
+                                        className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50"
+                                        style={{ background: "linear-gradient(135deg, #0099ff, #0070cc)" }}
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        {locale === "en" ? "Approve" : locale === "pt-BR" ? "Aprovar" : "Aprobar"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isSending}
+                                        onClick={() =>
+                                          handleSend(
+                                            locale === "en"
+                                              ? `Reject the pending SDR draft for ${d.leadName} (ID ${d.id})`
+                                              : locale === "pt-BR"
+                                                ? `Rejeite o rascunho SDR pendente para ${d.leadName} (ID ${d.id})`
+                                                : `Rechaza el borrador SDR pendiente para ${d.leadName} (ID ${d.id})`
+                                          )
+                                        }
+                                        className="flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg text-[11px] font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <X className="w-3 h-3" />
+                                        {locale === "en" ? "Reject" : locale === "pt-BR" ? "Rejeitar" : "Rechazar"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        if (card.type === "carousel_draft") {
+                          const slides = (card.data.slides || []) as Array<{
+                            slideNumber?: number;
+                            headline?: string;
+                            body?: string;
+                          }>;
+                          return (
+                            <div
+                              key={cidx}
+                              className="p-3 rounded-xl space-y-2.5 text-xs"
+                              style={{ background: "rgba(0,153,255,0.06)", border: "1px solid rgba(0,153,255,0.22)" }}
+                            >
+                              <div className="flex items-center justify-between font-semibold text-slate-200">
+                                <span className="flex items-center gap-1.5 truncate">
+                                  <FileText className="w-3.5 h-3.5 text-[#0099ff] shrink-0" />
+                                  <span className="truncate">{String(card.data.title || "Carrusel PDF")}</span>
+                                </span>
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff] shrink-0">
+                                  {slides.length} slides
+                                </span>
+                              </div>
+                              <div className="flex gap-2 overflow-x-auto pb-1">
+                                {slides.map((s, sidx) => (
+                                  <div
+                                    key={sidx}
+                                    className="min-w-[175px] max-w-[190px] p-2.5 rounded-xl bg-black/45 border border-white/10 shrink-0 space-y-1"
+                                  >
+                                    <span className="text-[10px] font-semibold text-[#5abaff]">
+                                      Slide {s.slideNumber || sidx + 1}
+                                    </span>
+                                    {s.headline && (
+                                      <p className="text-xs font-semibold text-white leading-snug">{s.headline}</p>
+                                    )}
+                                    {s.body && (
+                                      <p className="text-[11px] text-slate-300 leading-snug line-clamp-4">{s.body}</p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
                           );
                         }
 

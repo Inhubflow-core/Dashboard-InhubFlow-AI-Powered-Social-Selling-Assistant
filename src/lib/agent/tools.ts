@@ -31,7 +31,9 @@ export interface AgentCard {
     | "signals"
     | "inbox"
     | "pipeline"
-    | "campaign_draft";
+    | "campaign_draft"
+    | "sdr_drafts"
+    | "carousel_draft";
   data: Record<string, unknown>;
 }
 

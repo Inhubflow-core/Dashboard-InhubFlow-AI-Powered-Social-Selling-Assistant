@@ -1,5 +1,9 @@
 import "server-only";
-import { resolveActiveLinkedInAccount, type ApprovalActionPayload } from "@/lib/bot/agent-helpers";
+import {
+  resolveActiveLinkedInAccount,
+  toSdrScopedKey,
+  type ApprovalActionPayload,
+} from "@/lib/bot/agent-helpers";
 import type { BotLocale } from "@/lib/bot/i18n";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { getPlanConfig } from "@/lib/saas/plans";
@@ -93,7 +97,47 @@ export const EXTENDED_TOOL_LABELS: Record<string, { es: string; en: string; pt: 
     en: "Creating your support ticket...",
     pt: "Registrando seu ticket de suporte técnico...",
   },
+  save_user_memory: {
+    es: "Guardando tu preferencia en memoria...",
+    en: "Saving your preference to memory...",
+    pt: "Salvando sua preferência na memória...",
+  },
+  delete_user_memory: {
+    es: "Actualizando tus preferencias guardadas...",
+    en: "Updating your saved preferences...",
+    pt: "Atualizando suas preferências salvas...",
+  },
 };
+
+export interface UserMemoryItem {
+  id: string;
+  fact: string;
+  updatedAt: string;
+}
+
+function memoryDbKey(workspaceId: string, userId: string): string {
+  return `agent_memory:${workspaceId}:${userId}`;
+}
+
+export function getUserMemoryItems(workspaceId: string, userId: string): UserMemoryItem[] {
+  try {
+    const db = getSocialSellingDb();
+    const row = db
+      .prepare("SELECT payload_json FROM workspace_settings_v2 WHERE key = ?")
+      .get(memoryDbKey(workspaceId, userId)) as { payload_json?: string } | undefined;
+    if (!row?.payload_json) return [];
+    const parsed = JSON.parse(row.payload_json);
+    return Array.isArray(parsed) ? (parsed as UserMemoryItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getUserMemorySummary(workspaceId: string, userId: string): string {
+  const items = getUserMemoryItems(workspaceId, userId);
+  if (items.length === 0) return "Sin preferencias personales guardadas todavía.";
+  return items.map((i) => `- ${i.fact}`).join("\n");
+}
 
 export const EXTENDED_GEMINI_DECLARATIONS = [
   {
@@ -369,6 +413,35 @@ export const EXTENDED_GEMINI_DECLARATIONS = [
       required: ["subject", "description"],
     },
   },
+  {
+    name: "save_user_memory",
+    description:
+      "Guarda una preferencia, estilo personal o meta comercial del usuario para recordarla automáticamente en todas las futuras conversaciones (ej. estilo de redacción, meta de reuniones, formato preferido).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        fact: {
+          type: "STRING",
+          description: "Preferencia u objetivo conciso del usuario a recordar entre sesiones.",
+        },
+      },
+      required: ["fact"],
+    },
+  },
+  {
+    name: "delete_user_memory",
+    description: "Elimina una preferencia guardada de la memoria entre sesiones cuando el usuario pida olvidarla.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        query: {
+          type: "STRING",
+          description: "Texto o palabra clave de la preferencia a olvidar.",
+        },
+      },
+      required: ["query"],
+    },
+  },
 ];
 
 export async function executeExtendedAgentTool(
@@ -493,9 +566,10 @@ export async function executeExtendedAgentTool(
     case "list_pending_sdr_drafts": {
       let drafts: Array<Record<string, any>> = [];
       try {
+        const pendingKey = toSdrScopedKey(wsId, "pending");
         const row = db
-          .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
-          .get() as { payload_json?: string } | undefined;
+          .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+          .get(pendingKey, wsId) as { payload_json?: string } | undefined;
         if (row?.payload_json) {
           const parsed = JSON.parse(row.payload_json);
           if (Array.isArray(parsed)) {
@@ -504,18 +578,21 @@ export async function executeExtendedAgentTool(
         }
       } catch {}
 
+      const formattedDrafts = drafts.slice(0, 10).map((d) => ({
+        id: String(d.id || ""),
+        leadName: String(d.leadName || d.prospectName || "Prospecto"),
+        inboundMessage: String(d.inboundMessage || d.lastInboundMessage || d.lastMessage || "").slice(0, 220),
+        suggestedReply: String(d.suggestedReply || d.draftReply || d.reply || "").slice(0, 400),
+        confidence: d.confidence,
+        createdAt: d.createdAt,
+      }));
+
       return {
         result: {
           count: drafts.length,
-          drafts: drafts.slice(0, 10).map((d) => ({
-            id: d.id,
-            leadName: d.leadName || d.prospectName || "Prospecto",
-            inboundMessage: String(d.inboundMessage || d.lastMessage || "").slice(0, 220),
-            suggestedReply: String(d.suggestedReply || d.draftReply || d.reply || "").slice(0, 400),
-            confidence: d.confidence,
-            createdAt: d.createdAt,
-          })),
+          drafts: formattedDrafts,
         },
+        cards: formattedDrafts.length > 0 ? [{ type: "sdr_drafts", data: { drafts: formattedDrafts } }] : undefined,
         emotion: "talking",
       };
     }
@@ -525,9 +602,10 @@ export async function executeExtendedAgentTool(
       const decision = args.decision === "reject" ? "rejected" : "approved";
       const editedReply = typeof args.editedReply === "string" ? args.editedReply.trim() : "";
 
+      const pendingKey = toSdrScopedKey(wsId, "pending");
       const row = db
-        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
-        .get() as { payload_json?: string } | undefined;
+        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+        .get(pendingKey, wsId) as { payload_json?: string } | undefined;
       let list: Array<Record<string, any>> = [];
       if (row?.payload_json) {
         try {
@@ -564,8 +642,11 @@ export async function executeExtendedAgentTool(
       };
 
       db.prepare(
-        "INSERT OR REPLACE INTO sdr_state_v2 (key, updated_at, payload_json) VALUES ('pending', ?, ?)"
-      ).run(new Date().toISOString(), JSON.stringify(list));
+        `INSERT INTO sdr_state_v2 (key, workspace_id, updated_at, payload_json)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at, payload_json = excluded.payload_json
+         WHERE sdr_state_v2.workspace_id = excluded.workspace_id`
+      ).run(pendingKey, wsId, new Date().toISOString(), JSON.stringify(list));
 
       return {
         result: {
@@ -581,21 +662,25 @@ export async function executeExtendedAgentTool(
 
     case "set_sdr_mode": {
       const mode = args.mode === "autopilot" ? "autopilot" : "copilot";
+      const cfgKey = toSdrScopedKey(wsId, "config");
       const row = db
-        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'config'")
-        .get() as { payload_json?: string } | undefined;
+        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+        .get(cfgKey, wsId) as { payload_json?: string } | undefined;
       let config: Record<string, unknown> = {};
       if (row?.payload_json) {
         try {
           config = JSON.parse(row.payload_json);
         } catch {}
       }
-      config.mode = mode;
+      config.mode = mode === "autopilot" ? "auto" : "copilot";
       config.operatingMode = mode;
       config.autopilotEnabled = mode === "autopilot";
       db.prepare(
-        "INSERT OR REPLACE INTO sdr_state_v2 (key, updated_at, payload_json) VALUES ('config', ?, ?)"
-      ).run(new Date().toISOString(), JSON.stringify(config));
+        `INSERT INTO sdr_state_v2 (key, workspace_id, updated_at, payload_json)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at, payload_json = excluded.payload_json
+         WHERE sdr_state_v2.workspace_id = excluded.workspace_id`
+      ).run(cfgKey, wsId, new Date().toISOString(), JSON.stringify(config));
 
       return {
         result: {
@@ -741,8 +826,8 @@ export async function executeExtendedAgentTool(
         },
         cards: [
           {
-            type: "post",
-            data: { id, title, content: caption, format: "carousel", status: "draft", createdAt: now },
+            type: "carousel_draft",
+            data: { id, title, caption, slides, leadMagnetKeyword: keyword, createdAt: now },
           },
         ],
         emotion: "excited",
@@ -754,7 +839,7 @@ export async function executeExtendedAgentTool(
       const saveAsMonitor = Boolean(args.saveAsMonitor);
       if (!keywords) return { result: { ok: false, error: "Indica las palabras clave o competidor a escanear." } };
 
-      const { accountId } = await resolveActiveLinkedInAccount();
+      const { accountId } = await resolveActiveLinkedInAccount(wsId);
       let foundPosts: Array<{ author: string; text: string; likes: number; comments: number }> = [];
 
       if (accountId && unipile.isConfigured() && !unipile.isSandboxMode()) {
@@ -1098,6 +1183,40 @@ export async function executeExtendedAgentTool(
           ticket: { id, subject, category, priority, status: "open" },
         },
         emotion: "happy",
+      };
+    }
+
+    case "save_user_memory": {
+      const fact = String(args.fact || "").trim().slice(0, 280);
+      if (!fact) return { result: { ok: false, error: "Indica la preferencia a recordar." } };
+      const existing = getUserMemoryItems(wsId, ctx.userId);
+      const now = new Date().toISOString();
+      const filtered = existing.filter((i) => i.fact.toLowerCase() !== fact.toLowerCase());
+      const next: UserMemoryItem[] = [
+        { id: `mem-${Date.now()}`, fact, updatedAt: now },
+        ...filtered,
+      ].slice(0, 15);
+      db.prepare(
+        "INSERT OR REPLACE INTO workspace_settings_v2 (key, updated_at, payload_json) VALUES (?, ?, ?)"
+      ).run(memoryDbKey(wsId, ctx.userId), now, JSON.stringify(next));
+      return {
+        result: { ok: true, saved: fact, totalMemories: next.length },
+        emotion: "happy",
+      };
+    }
+
+    case "delete_user_memory": {
+      const q = String(args.query || "").trim().toLowerCase();
+      if (!q) return { result: { ok: false, error: "Indica qué preferencia olvidar." } };
+      const existing = getUserMemoryItems(wsId, ctx.userId);
+      const next = existing.filter((i) => !i.fact.toLowerCase().includes(q));
+      const removed = existing.length - next.length;
+      db.prepare(
+        "INSERT OR REPLACE INTO workspace_settings_v2 (key, updated_at, payload_json) VALUES (?, ?, ?)"
+      ).run(memoryDbKey(wsId, ctx.userId), new Date().toISOString(), JSON.stringify(next));
+      return {
+        result: { ok: true, removedCount: removed, remaining: next.length },
+        emotion: "idle",
       };
     }
 

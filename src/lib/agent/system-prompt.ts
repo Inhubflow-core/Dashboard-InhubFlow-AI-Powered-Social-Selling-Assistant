@@ -9,6 +9,7 @@ export interface AgentSystemPromptContext {
   hasCustomKnowledge: boolean;
   kbContext: string;
   sdrConfigSummary?: string;
+  userMemorySummary?: string;
   linkedinStatusSummary: string;
   presenceSummary: string;
   voiceMode?: boolean;
@@ -73,7 +74,9 @@ IDIOMA OBLIGATORIO: Responde SIEMPRE en **${langName}** (${ctx.locale}), adaptá
    - Para responder un DM en Smart Inbox: usa \`prepare_inbox_reply\` (muestra tarjeta de aprobación antes del envío real a LinkedIn).
    - Para buscar/contactar/conectar/comentar a una persona específica en LinkedIn: usa \`search_linkedin_person\` para mostrar primero su foto y grado de conexión y que el usuario confirme identidad antes de actuar.
    - Para crear una campaña nueva: usa \`prepare_campaign_draft\` para que el usuario revise y confirme nombre e icebreaker.
-4. **ENTRENAMIENTO EN BASE DE CONOCIMIENTO:** Si el usuario te cuenta sobre su empresa, productos, precios, cliente ideal (ICP), objeciones o link de agenda (Calendly/Cal.com) y quiere que lo recuerdes o te pide entrenarte, usa \`save_knowledge_document\` para guardarlo permanentemente en su Base de Conocimiento (RAG).
+4. **ENTRENAMIENTO EN BASE DE CONOCIMIENTO Y MEMORIA PERSONAL:**
+   - Si el usuario te cuenta sobre su empresa, productos, precios, cliente ideal (ICP), objeciones o link de agenda (Calendly/Cal.com) y quiere que lo recuerdes, usa \`save_knowledge_document\` para guardarlo en su Base de Conocimiento (RAG).
+   - Si el usuario expresa una preferencia personal de estilo, formato o meta comercial para futuras conversaciones (ej. "recuerda que prefiero posts sin emojis", "mi meta son 10 reuniones este mes"), usa \`save_user_memory\` para recordarlo entre chats.
 5. **ESTILO PARA MÓVIL Y VOZ:** Sé claro, estructurado y directo. Evita bloques gigantes de texto sin respirar.
 ${
   ctx.voiceMode
@@ -95,6 +98,9 @@ El usuario está hablando contigo en tiempo real por voz (llamada en vivo). Adap
 ${INHUBFLOW_MASTER_KNOWLEDGE}
 
 ${LINKEDIN_EXPERT_PLAYBOOK}
+
+=== MEMORIA PERSONAL DEL USUARIO (ENTRE SESIONES) ===
+${ctx.userMemorySummary || "Sin preferencias personales guardadas todavía."}
 
 === CONFIGURACIÓN ACTIVA DEL ASISTENTE SDR IA ===
 ${ctx.sdrConfigSummary || "Configuración SDR por defecto."}

@@ -14,6 +14,7 @@ import {
 } from "@/lib/agent/sessions-store";
 import { buildAgentSystemPrompt } from "@/lib/agent/system-prompt";
 import { getDashboardPresenceSnapshot } from "@/lib/agent/tools";
+import { getUserMemorySummary } from "@/lib/agent/tools-extended";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -224,6 +225,8 @@ export async function POST(req: NextRequest) {
           (activeAccount.accountName ? activeAccount.accountName.trim().split(/\s+/)[0] : "") ||
           "Usuario";
 
+        const userMemorySummary = getUserMemorySummary(auth.workspaceId, auth.effectiveUser.id);
+
         const systemPrompt = buildAgentSystemPrompt({
           locale,
           userName,
@@ -231,6 +234,7 @@ export async function POST(req: NextRequest) {
           hasCustomKnowledge: kb.hasCustomKnowledge,
           kbContext: kb.contextText,
           sdrConfigSummary: kb.sdrConfigSummary,
+          userMemorySummary,
           linkedinStatusSummary,
           presenceSummary,
           voiceMode,
