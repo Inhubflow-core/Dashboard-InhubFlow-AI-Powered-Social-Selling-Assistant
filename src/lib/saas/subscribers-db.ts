@@ -31,6 +31,13 @@ interface SubscriberRow {
   updated_at: string;
 }
 
+function sanitizeAvatarUrl(raw?: string | null): string | undefined {
+  if (!raw || typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("/images/user/owner.")) return undefined;
+  return trimmed;
+}
+
 function mapRowToUser(row: SubscriberRow): SaaSUser {
   return {
     id: row.id,
@@ -42,7 +49,7 @@ function mapRowToUser(row: SubscriberRow): SaaSUser {
     slotsLimit: row.slots_limit,
     planTier: row.plan_tier,
     subscriptionStatus: row.subscription_status,
-    avatarUrl: row.avatar_url || "/images/user/owner.png",
+    avatarUrl: sanitizeAvatarUrl(row.avatar_url),
     assignedAccountId: row.assigned_account_id,
     lemonSubscriptionId: row.lemon_subscription_id,
     lemonCustomerId: row.lemon_customer_id,
@@ -188,7 +195,7 @@ export function createSaasSubscriber(input: {
     input.lemonSubscriptionId || null,
     input.lemonCustomerId || null,
     input.billingPeriod || "monthly",
-    "/images/user/owner.png",
+    null,
     now,
     now
   );
