@@ -8,6 +8,7 @@ export interface AgentSystemPromptContext {
   companyName: string | null;
   hasCustomKnowledge: boolean;
   kbContext: string;
+  sdrConfigSummary?: string;
   linkedinStatusSummary: string;
   presenceSummary: string;
 }
@@ -76,6 +77,9 @@ ${INHUBFLOW_MASTER_KNOWLEDGE}
 
 ${LINKEDIN_EXPERT_PLAYBOOK}
 
-=== BASE DE CONOCIMIENTO DEL NEGOCIO (RAG) ===
-${ctx.kbContext.slice(0, 4000)}`;
+=== CONFIGURACIÓN ACTIVA DEL ASISTENTE SDR IA ===
+${ctx.sdrConfigSummary || "Configuración SDR por defecto."}
+
+=== BASE DE CONOCIMIENTO DEL NEGOCIO (RAG DEL ASISTENTE SDR IA) ===
+${ctx.kbContext.slice(0, 12000)}`;
 }

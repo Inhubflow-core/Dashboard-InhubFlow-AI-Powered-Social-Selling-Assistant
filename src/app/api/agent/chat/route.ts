@@ -126,7 +126,8 @@ export async function POST(req: NextRequest) {
           const execRes = await executeApprovedAction(
             pendingApp,
             wantSchedule ? scheduleIso : undefined,
-            locale
+            locale,
+            auth.workspaceId
           );
           const isPostAction = pendingApp.type === "post" && execRes.ok;
           const details = (execRes.details || {}) as Record<string, unknown>;
@@ -206,8 +207,8 @@ export async function POST(req: NextRequest) {
         }
 
         // 2. Contexto en vivo liviano para el System Prompt (datos profundos se consultan vía tools)
-        const kb = getApprovedKnowledgeContext();
-        const activeAccount = await resolveActiveLinkedInAccount();
+        const kb = getApprovedKnowledgeContext(auth.workspaceId);
+        const activeAccount = await resolveActiveLinkedInAccount(auth.workspaceId);
         const { presence, ageSeconds, ageLabel } = getDashboardPresenceSnapshot(dashboardUserId);
 
         const linkedinStatusSummary = activeAccount.accountId
@@ -228,6 +229,7 @@ export async function POST(req: NextRequest) {
           companyName: kb.companyName || auth.effectiveUser.companyName || null,
           hasCustomKnowledge: kb.hasCustomKnowledge,
           kbContext: kb.contextText,
+          sdrConfigSummary: kb.sdrConfigSummary,
           linkedinStatusSummary,
           presenceSummary,
         });

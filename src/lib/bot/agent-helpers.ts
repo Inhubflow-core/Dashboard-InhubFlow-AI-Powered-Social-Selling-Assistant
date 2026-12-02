@@ -1,7 +1,7 @@
 import type { BotLocale } from "@/lib/bot/i18n";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { INITIAL_KNOWLEDGE_SOURCES } from "@/lib/sdr/knowledge-data";
-import type { KnowledgeSource } from "@/lib/sdr/types";
+import type { KnowledgeSource, SdrAgentConfig } from "@/lib/sdr/types";
 import { unipile } from "@/lib/unipile/client";
 import { getStoredAccounts } from "@/lib/unipile/store";
 import type { UnipilePostItem, UnipileProfile, UnipileSearchPerson } from "@/lib/unipile/types";
@@ -34,26 +34,49 @@ export interface ApprovalActionPayload {
   scheduledAt?: string;
 }
 
+export function toSdrScopedKey(workspaceId: string, logicalKey: string): string {
+  const ws = (workspaceId || "default").trim() || "default";
+  return ws === "default" ? logicalKey : `${ws}:${logicalKey}`;
+}
+
 /**
- * Lee los documentos aprobados de la Base de Conocimiento (SQLite sdr_state_v2)
- * con fallback a los documentos base del sistema.
+ * Lee los documentos aprobados de la Base de Conocimiento y la configuración completa
+ * del Asistente SDR IA (SQLite sdr_state_v2) aislados por workspace_id.
  */
-export function getApprovedKnowledgeContext(): {
+export function getApprovedKnowledgeContext(workspaceId = "default"): {
   hasCustomKnowledge: boolean;
   companyName: string | null;
   contextText: string;
+  sdrConfig: Partial<SdrAgentConfig> | null;
+  sdrConfigSummary: string;
 } {
+  const ws = (workspaceId || "default").trim() || "default";
   let docs: KnowledgeSource[] = [];
+  let sdrConfig: Partial<SdrAgentConfig> | null = null;
+
   try {
     const db = getSocialSellingDb();
-    const row = db
-      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'knowledge'")
-      .get() as { payload_json: string } | undefined;
+    const kbKey = toSdrScopedKey(ws, "knowledge");
+    const kbRow = db
+      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+      .get(kbKey, ws) as { payload_json: string } | undefined;
 
-    if (row?.payload_json) {
-      const parsed = JSON.parse(row.payload_json);
+    if (kbRow?.payload_json) {
+      const parsed = JSON.parse(kbRow.payload_json);
       if (Array.isArray(parsed)) {
         docs = parsed;
+      }
+    }
+
+    const cfgKey = toSdrScopedKey(ws, "config");
+    const cfgRow = db
+      .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+      .get(cfgKey, ws) as { payload_json: string } | undefined;
+
+    if (cfgRow?.payload_json) {
+      const parsedCfg = JSON.parse(cfgRow.payload_json);
+      if (parsedCfg && typeof parsedCfg === "object") {
+        sdrConfig = parsedCfg as Partial<SdrAgentConfig>;
       }
     }
   } catch {}
@@ -80,12 +103,43 @@ export function getApprovedKnowledgeContext(): {
         `### [${(d.category || "COMPANY").toUpperCase()}] ${d.title}\n${String(d.content || "").trim()}`
     )
     .join("\n\n")
-    .slice(0, 8000);
+    .slice(0, 14000);
+
+  const cfgLines: string[] = [];
+  if (sdrConfig) {
+    if (sdrConfig.mode) cfgLines.push(`- Modo SDR activo: ${sdrConfig.mode}`);
+    if (typeof sdrConfig.confidenceThreshold === "number") {
+      cfgLines.push(`- Umbral de confianza mínimo: ${Math.round(sdrConfig.confidenceThreshold * 100)}%`);
+    }
+    if (sdrConfig.conversionGoalType) {
+      cfgLines.push(`- Objetivo de conversión: ${sdrConfig.conversionGoalType}`);
+    }
+    const effectiveLink = (sdrConfig.bookingLink || sdrConfig.targetUrl || "").trim();
+    if (effectiveLink) {
+      cfgLines.push(
+        `- Enlace oficial de agenda/conversión (${sdrConfig.targetUrlTitle || "CTA"}): ${effectiveLink}`
+      );
+    }
+    if (sdrConfig.ctaPitchText && sdrConfig.ctaPitchText.trim()) {
+      cfgLines.push(`- Pitch / CTA configurado: ${sdrConfig.ctaPitchText.trim()}`);
+    }
+    if (sdrConfig.handoffEmail && sdrConfig.handoffEmail.trim()) {
+      cfgLines.push(`- Email de escalamiento humano (Handoff): ${sdrConfig.handoffEmail.trim()}`);
+    }
+    if (sdrConfig.companyContext && sdrConfig.companyContext.trim()) {
+      cfgLines.push(`- Contexto de empresa SDR: ${sdrConfig.companyContext.trim().slice(0, 1200)}`);
+    }
+    if (sdrConfig.customInstructions && sdrConfig.customInstructions.trim()) {
+      cfgLines.push(`- Instrucciones personalizadas del SDR: ${sdrConfig.customInstructions.trim().slice(0, 1200)}`);
+    }
+  }
 
   return {
-    hasCustomKnowledge: customDocs.length > 0,
+    hasCustomKnowledge: customDocs.length > 0 || Boolean(sdrConfig?.companyContext || sdrConfig?.customInstructions),
     companyName,
     contextText,
+    sdrConfig,
+    sdrConfigSummary: cfgLines.length > 0 ? cfgLines.join("\n") : "Configuración SDR por defecto (aún sin personalizar).",
   };
 }
 
@@ -110,13 +164,56 @@ function cleanUnipileId(id?: string): string {
 }
 
 /**
- * Resuelve la cuenta de LinkedIn activa en Unipile o en almacenamiento local.
+ * Resuelve la cuenta de LinkedIn activa aislada estrictamente por workspace_id.
  */
-export async function resolveActiveLinkedInAccount(): Promise<{
+export async function resolveActiveLinkedInAccount(workspaceId?: string): Promise<{
   accountId: string | null;
   accountName: string;
   isSandbox: boolean;
 }> {
+  const scopedWs = (workspaceId || "").trim();
+
+  // 1. Priorizar siempre las cuentas pertenecientes al workspace_id del usuario
+  try {
+    const db = getSocialSellingDb();
+    const rows = scopedWs
+      ? (db
+          .prepare(
+            "SELECT id, name, status, payload_json FROM linkedin_accounts_v2 WHERE workspace_id = ? ORDER BY updated_at DESC"
+          )
+          .all(scopedWs) as Array<{ id: string; name: string; status: string; payload_json: string }>)
+      : (db
+          .prepare("SELECT id, name, status, payload_json FROM linkedin_accounts_v2 ORDER BY updated_at DESC")
+          .all() as Array<{ id: string; name: string; status: string; payload_json: string }>);
+
+    for (const r of rows) {
+      let unipileId = r.id;
+      let status = r.status;
+      try {
+        const p = JSON.parse(r.payload_json);
+        if (p?.unipileAccountId) unipileId = String(p.unipileAccountId);
+        if (p?.status) status = String(p.status);
+      } catch {}
+      if (isAccountHealthy({ status })) {
+        return {
+          accountId: cleanUnipileId(unipileId),
+          accountName: r.name || "LinkedIn",
+          isSandbox: unipile.isSandboxMode(),
+        };
+      }
+    }
+
+    // Si es un workspace de cliente específico (no default) y no tiene cuenta activa en BD, NO filtrar cuentas ajenas de Unipile
+    if (scopedWs && scopedWs !== "default") {
+      return {
+        accountId: null,
+        accountName: "LinkedIn",
+        isSandbox: unipile.isSandboxMode(),
+      };
+    }
+  } catch {}
+
+  // 2. Fallback a Unipile directo solo para workspace default o contexto sin scope
   if (unipile.isConfigured()) {
     try {
       const res = await unipile.listAccounts();
@@ -135,30 +232,6 @@ export async function resolveActiveLinkedInAccount(): Promise<{
       console.warn("[Bot Agent] Error listando cuentas Unipile:", err);
     }
   }
-
-  try {
-    const db = getSocialSellingDb();
-    const rows = db
-      .prepare("SELECT id, name, status, payload_json FROM linkedin_accounts_v2 ORDER BY updated_at DESC")
-      .all() as Array<{ id: string; name: string; status: string; payload_json: string }>;
-
-    for (const r of rows) {
-      let unipileId = r.id;
-      let status = r.status;
-      try {
-        const p = JSON.parse(r.payload_json);
-        if (p?.unipileAccountId) unipileId = String(p.unipileAccountId);
-        if (p?.status) status = String(p.status);
-      } catch {}
-      if (isAccountHealthy({ status })) {
-        return {
-          accountId: cleanUnipileId(unipileId),
-          accountName: r.name || "LinkedIn",
-          isSandbox: unipile.isSandboxMode(),
-        };
-      }
-    }
-  } catch {}
 
   const stored = getStoredAccounts();
   const healthyStored = stored.find((a) => a.status === "OK") || stored[0];
@@ -533,13 +606,15 @@ export async function getLatestPostOfPerson(
 export async function executeApprovedAction(
   approval: ApprovalActionPayload,
   scheduledAtOverride?: string,
-  locale: BotLocale = "es"
+  locale: BotLocale = "es",
+  workspaceId = "default"
 ): Promise<{
   ok: boolean;
   message: string;
   details?: Record<string, unknown>;
 }> {
-  const { accountId, accountName } = await resolveActiveLinkedInAccount();
+  const ws = (workspaceId || "default").trim() || "default";
+  const { accountId, accountName } = await resolveActiveLinkedInAccount(ws);
   const db = getSocialSellingDb();
   const effectiveSchedule = scheduledAtOverride || approval.scheduledAt;
 
@@ -573,9 +648,10 @@ export async function executeApprovedAction(
         `INSERT INTO viral_posts (
           id, workspace_id, title, format, content, status, scheduled_at, target_account_id,
           target_language, created_at, lead_magnet_keyword, auto_dm_enabled, auto_dm_message, auto_like_comment, metadata_json
-        ) VALUES (?, 'default', ?, 'text', ?, 'scheduled', ?, ?, ?, ?, 'SISTEMA', 0, '', 0, ?)`
+        ) VALUES (?, ?, ?, 'text', ?, 'scheduled', ?, ?, ?, ?, 'SISTEMA', 0, '', 0, ?)`
       ).run(
         id,
+        ws,
         title,
         text,
         effectiveSchedule,
@@ -662,9 +738,10 @@ export async function executeApprovedAction(
       `INSERT INTO viral_posts (
         id, workspace_id, title, format, content, status, published_at, linkedin_post_id, post_url, target_account_id,
         target_language, created_at, lead_magnet_keyword, auto_dm_enabled, auto_dm_message, auto_like_comment, metadata_json
-      ) VALUES (?, 'default', ?, 'text', ?, 'published', ?, ?, ?, ?, ?, ?, 'SISTEMA', 0, '', 0, ?)`
+      ) VALUES (?, ?, ?, 'text', ?, 'published', ?, ?, ?, ?, ?, ?, 'SISTEMA', 0, '', 0, ?)`
     ).run(
       id,
+      ws,
       title,
       text,
       now,

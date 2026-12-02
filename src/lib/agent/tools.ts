@@ -3,6 +3,7 @@ import {
   getApprovedKnowledgeContext,
   resolveActiveLinkedInAccount,
   searchLinkedInPeopleForVerification,
+  toSdrScopedKey,
   type ApprovalActionPayload,
 } from "@/lib/bot/agent-helpers";
 import type { DashboardPresencePayload } from "@/lib/bot/dashboard-presence";
@@ -1070,7 +1071,7 @@ export async function executeAgentTool(
 
     case "get_linkedin_accounts": {
       const snap = getPlatformSummaryScoped(ctx.workspaceId);
-      const active = await resolveActiveLinkedInAccount();
+      const active = await resolveActiveLinkedInAccount(ctx.workspaceId);
       return {
         result: {
           activeAccount: active.accountId ? { id: active.accountId, name: active.accountName } : null,
@@ -1082,12 +1083,13 @@ export async function executeAgentTool(
     }
 
     case "get_knowledge_base": {
-      const kb = getApprovedKnowledgeContext();
+      const kb = getApprovedKnowledgeContext(ctx.workspaceId);
       return {
         result: {
           hasCustomKnowledge: kb.hasCustomKnowledge,
           companyName: kb.companyName,
-          content: kb.contextText.slice(0, 4000),
+          sdrConfigSummary: kb.sdrConfigSummary,
+          content: kb.contextText.slice(0, 10000),
         },
         emotion: "talking",
       };
@@ -1096,16 +1098,17 @@ export async function executeAgentTool(
     case "save_knowledge_document": {
       const title = String(args.title || "Perfil Oficial de la Empresa").trim();
       const rawCat = String(args.category || "company").trim();
-      const allowedCats = ["company", "product", "pricing", "objections", "case_study", "booking"];
+      const allowedCats = ["company", "value_prop", "pricing", "objections", "faqs"];
       const category = (allowedCats.includes(rawCat) ? rawCat : "company") as KnowledgeSource["category"];
       const content = String(args.content || "").trim();
       if (!content) {
         return { result: { ok: false, error: "El contenido no puede estar vacío." } };
       }
 
+      const scopedKbKey = toSdrScopedKey(ctx.workspaceId, "knowledge");
       const row = db
-        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'knowledge'")
-        .get() as { payload_json: string } | undefined;
+        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+        .get(scopedKbKey, ctx.workspaceId) as { payload_json: string } | undefined;
       let docs: KnowledgeSource[] = [];
       if (row?.payload_json) {
         try {
@@ -1131,14 +1134,19 @@ export async function executeAgentTool(
         ...docs.filter((d) => d && d.id !== docId && d.title.toLowerCase() !== title.toLowerCase()),
       ];
       db.prepare(
-        `INSERT OR REPLACE INTO sdr_state_v2 (key, updated_at, payload_json) VALUES ('knowledge', ?, ?)`
-      ).run(now, JSON.stringify(updated));
+        `INSERT INTO sdr_state_v2 (key, workspace_id, updated_at, payload_json)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           updated_at = excluded.updated_at,
+           payload_json = excluded.payload_json
+         WHERE sdr_state_v2.workspace_id = excluded.workspace_id`
+      ).run(scopedKbKey, ctx.workspaceId, now, JSON.stringify(updated));
 
       return {
         result: {
           ok: true,
           savedDocument: { id: docId, title, category },
-          note: "Guardado y aprobado en la Base de Conocimiento (RAG).",
+          note: "Guardado y aprobado en la Base de Conocimiento (RAG) de este workspace.",
         },
         emotion: "happy",
       };

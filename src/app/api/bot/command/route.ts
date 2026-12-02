@@ -1251,7 +1251,7 @@ export async function POST(req: NextRequest) {
           ? String(payload.scheduledAt)
           : undefined;
 
-      const execRes = await executeApprovedAction(approval, scheduledAt, locale);
+      const execRes = await executeApprovedAction(approval, scheduledAt, locale, auth.workspaceId);
       const isPostAction = approval.type === "post" && execRes.ok;
       const details = (execRes.details || {}) as Record<string, unknown>;
       const postCardData = isPostAction
