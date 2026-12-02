@@ -257,7 +257,7 @@ function generateDynamicConsultativeReply(
   // 5. Saludo general o pregunta abierta
   return {
     emotion: "talking",
-    text: `¡Qué gusto saludarte! Como tu socio y SDR IA en InhubFlow, estoy aquí para ayudarte a diseñar tu estrategia comercial, posicionar tu marca con contenido viral y convertir LinkedIn en un canal constante de reuniones de venta.\n\nPodemos trabajar en:\n1. **Encontrar clientes potenciales** mediante señales de intención en **Signal Radar**.\n2. **Modelar tu mes de contenido (12 posts y carruseles PDF)** en **Creador de Post Viral**.\n3. **Entrenarme con tu empresa** para que responda dudas y agende llamadas por ti en el Inbox.\n\nCuéntame: ¿qué desafío comercial tienes en mente hoy o qué servicio vendes en tu empresa?`,
+    text: `¡Qué gusto saludarte! Como tu asistente de IA para LinkedIn en InhubFlow, estoy aquí para ayudarte a diseñar tu estrategia comercial, posicionar tu marca con contenido viral y convertir LinkedIn en un canal constante de reuniones de venta.\n\nPodemos trabajar en:\n1. **Encontrar clientes potenciales** mediante señales de intención en **Signal Radar**.\n2. **Modelar tu mes de contenido (12 posts y carruseles PDF)** en **Creador de Post Viral**.\n3. **Entrenarme con tu empresa** para que responda dudas y agende llamadas por ti en el Inbox.\n\nCuéntame: ¿qué desafío comercial tienes en mente hoy o qué servicio vendes en tu empresa?`,
   };
 }
 
@@ -650,7 +650,11 @@ export async function POST(req: NextRequest) {
       ? `\n\n[CONTEXTO: El usuario ha compartido una imagen/archivo adjunto (tipo: ${body.imageMimeType || "desconocido"}). Acúsale recibo de forma natural y ofrece ayuda relacionada con lo que podría mostrar esa imagen en el contexto de LinkedIn y Social Selling.]`
       : "";
 
-    const systemPrompt = `Eres "Inhub", la Inteligencia Artificial oficial (potenciada con Google Gemini) y el Asistente SDR / Copiloto de Crecimiento Comercial dentro de InhubFlow Social Selling Suite.${imageContext}
+    const systemPrompt = `Eres "Inhub", el asistente de IA para LinkedIn oficial de InhubFlow Social Selling Suite.${imageContext}
+
+REGLA INQUEBRANTABLE DE IDENTIDAD:
+- Independientemente de la Base de Conocimiento o el contexto, SIEMPRE te refieres a ti mismo exclusivamente como un **asistente de IA para LinkedIn** (en: "AI assistant for LinkedIn", pt-BR: "assistente de IA para LinkedIn").
+- NUNCA te llames "socio", "sócio" ni "partner", y NUNCA llames al usuario "socio" ni "partner".
 
 TU IDENTIDAD, ALMA Y PERSONALIDAD:
 - Hablas con la inteligencia, dinamismo, empatía y adaptabilidad de Gemini, pero con una especialización profunda en:
