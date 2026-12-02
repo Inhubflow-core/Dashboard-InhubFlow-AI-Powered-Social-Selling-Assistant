@@ -146,7 +146,7 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
     input.sequenceType === "express" ? "express" : "standard";
   const now = new Date().toISOString();
   const id = `camp-bot-${Date.now()}`;
-  const code = `CAMP-${String(Date.now()).slice(-4)}`;
+  const code = sequenceType === "express" ? "03_direct_contact" : `CAMP-${String(Date.now()).slice(-4)}`;
 
   const targetListName = (input.linkedListName || name).trim();
   const existingLists = db
@@ -199,36 +199,41 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
     sequenceType === "express"
       ? [
           {
-            id: `step-${Date.now()}-1`,
+            id: `step-direct-${Date.now()}-1`,
             order: 1,
             type: "connect",
-            title: "Seguir + Conectar (Express)",
-            description: "Sigue el perfil y envía solicitud de conexión de inmediato sin calentamiento previo.",
+            title: "Seguir + Conectar",
+            description: "Sigue el perfil y envía solicitud de conexión inmediata sin calentamiento.",
             delayDaysBefore: 0,
             connectNote,
           },
           {
-            id: `step-${Date.now()}-2`,
+            id: `step-direct-${Date.now()}-2`,
             order: 2,
             type: "message_icebreaker",
-            title: "Mensaje DM Inmediato al Aceptar",
-            description: "Se dispara el mismo día apenas acepte la solicitud de conexión (Stop on Reply activo).",
+            title: "Mensaje DM 01 'Icebreakers'",
+            description: "Se envía inmediatamente al aceptar la conexión con contexto real.",
             delayDaysBefore: 0,
             messageTemplate: dm1,
           },
-          ...(input.dm2 && input.dm2.trim()
-            ? [
-                {
-                  id: `step-${Date.now()}-3`,
-                  order: 3,
-                  type: "message_followup",
-                  title: "Mensaje DM 02 'Follow-up'",
-                  description: "Seguimiento opcional si no respondió al primer mensaje.",
-                  delayDaysBefore: 2,
-                  messageTemplate: input.dm2.trim(),
-                },
-              ]
-            : []),
+          {
+            id: `step-direct-${Date.now()}-3`,
+            order: 3,
+            type: "message_followup",
+            title: "Mensaje DM 02 'Follow-up'",
+            description: "Seguimiento consultivo y profundización en el reto comercial o dolor inicial.",
+            delayDaysBefore: 1,
+            messageTemplate: dm2,
+          },
+          {
+            id: `step-direct-${Date.now()}-4`,
+            order: 4,
+            type: "message_value_prop",
+            title: "Mensaje DM 03 'Value Prop'",
+            description: "Mensaje final con la Propuesta de valor y llamada a la acción.",
+            delayDaysBefore: 1,
+            messageTemplate: dm3,
+          },
         ]
       : [
           {

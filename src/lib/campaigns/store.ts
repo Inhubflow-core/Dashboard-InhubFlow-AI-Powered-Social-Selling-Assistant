@@ -124,6 +124,45 @@ export const defaultLeadMagnetSequenceSteps: SequenceStepItem[] = [
   },
 ];
 
+export const defaultDirectContactSequenceSteps: SequenceStepItem[] = [
+  {
+    id: "step-direct-01",
+    order: 1,
+    type: "connect",
+    title: "Seguir + Conectar",
+    description: "Sigue el perfil y envía solicitud de conexión inmediata sin calentamiento.",
+    delayDaysBefore: 0,
+    connectNote: "Hola {{first_name}}, fue un gusto conocerte. Me encantaría que estemos conectados por aquí.",
+  },
+  {
+    id: "step-direct-02",
+    order: 2,
+    type: "message_icebreaker",
+    title: "Mensaje DM 01 'Icebreakers'",
+    description: "Se envía inmediatamente al aceptar la conexión con contexto real.",
+    delayDaysBefore: 0,
+    messageTemplate: "Hola {{first_name}}, un gusto conectar por aquí. Retomando nuestra conversación, quedo atento para seguir en contacto.",
+  },
+  {
+    id: "step-direct-03",
+    order: 3,
+    type: "message_followup",
+    title: "Mensaje DM 02 'Follow-up'",
+    description: "Seguimiento consultivo y profundización en el reto comercial o dolor inicial.",
+    delayDaysBefore: 1,
+    messageTemplate: "Hola {{first_name}}, ¿cómo va todo por {{company}}? Quería compartirte brevemente cómo estamos ayudando a equipos similares a escalar reuniones en LinkedIn sin spam.",
+  },
+  {
+    id: "step-direct-04",
+    order: 4,
+    type: "message_value_prop",
+    title: "Mensaje DM 03 'Value Prop'",
+    description: "Mensaje final con la Propuesta de valor y llamada a la acción.",
+    delayDaysBefore: 1,
+    messageTemplate: "Hola {{first_name}}, si te hace sentido verlo aplicado a {{company}}, podemos agendar una charla rápida de 15 minutos esta semana. ¿Cómo ves tu agenda?",
+  },
+];
+
 export const initialLinearCampaigns: LinearSequenceCampaign[] = [
   {
     id: "seq-lead-lists",
@@ -159,6 +198,24 @@ export const initialLinearCampaigns: LinearSequenceCampaign[] = [
     stopOnReply: true,
     workingHoursOnly: true,
     createdAt: "2026-10-19T10:00:00.000Z",
+    updatedAt: "2026-10-21T14:30:00.000Z",
+  },
+  {
+    id: "seq-direct-contact",
+    name: "03. Secuencia: Contacto Directo",
+    code: "03_direct_contact",
+    triggerTitle: "Activador: Contacto Directo / Evento",
+    triggerDescription: "Conecta al instante sin calentamiento previo y envía DM 1 al aceptar.",
+    status: "active",
+    steps: defaultDirectContactSequenceSteps,
+    dailyLimits: {
+      maxVisitsPerDay: 20,
+      maxConnectionsPerDay: 20,
+      maxMessagesPerDay: 20,
+    },
+    stopOnReply: true,
+    workingHoursOnly: true,
+    createdAt: "2026-10-20T10:00:00.000Z",
     updatedAt: "2026-10-21T14:30:00.000Z",
   },
 ];
@@ -276,6 +333,18 @@ export function getStoredLinearCampaigns(): LinearSequenceCampaign[] {
     }
     if (parsed.length === 0) return [];
     const sanitized = parsed.map(sanitizeLinearCampaign);
+    // Si el usuario tiene las plantillas base 01/02 pero aún no tiene el 3er modelo 03_direct_contact, incluirlo
+    const hasBaseTemplates = sanitized.some((c) => c.id === "seq-lead-lists" || c.id === "seq-lead-magnet");
+    const hasDirectContact = sanitized.some((c) => c.id === "seq-direct-contact" || c.code === "03_direct_contact");
+    if (hasBaseTemplates && !hasDirectContact) {
+      const directTemplate = initialLinearCampaigns.find((c) => c.id === "seq-direct-contact");
+      if (directTemplate) {
+        sanitized.push(directTemplate);
+        try {
+          localStorage.setItem(LINEAR_CAMPAIGNS_KEY, JSON.stringify(sanitized));
+        } catch {}
+      }
+    }
     if (
       /unipile/i.test(raw) ||
       /Palabra Clave SISTEMA/i.test(raw) ||

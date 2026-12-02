@@ -7,6 +7,7 @@ import {
   initialLinearCampaigns,
   defaultListsSequenceSteps,
   defaultLeadMagnetSequenceSteps,
+  defaultDirectContactSequenceSteps,
   sanitizeUnipileText,
   sanitizeSequenceStep,
 } from "@/lib/campaigns/store";
@@ -523,7 +524,11 @@ export default function CampaignsPage() {
     if (confirm("¿Restablecer la secuencia actual a su plantilla por defecto?")) {
       updateActiveCampaign((c) => {
         const defaultSteps =
-          c.code === "01_lists" ? defaultListsSequenceSteps : defaultLeadMagnetSequenceSteps;
+          c.code === "01_lists"
+            ? defaultListsSequenceSteps
+            : c.code === "03_direct_contact"
+              ? defaultDirectContactSequenceSteps
+              : defaultLeadMagnetSequenceSteps;
         return {
           ...c,
           steps: defaultSteps,

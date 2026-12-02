@@ -694,7 +694,7 @@ function CampaignDraftCard({
           <span>{ui.campaignDraftTitle}</span>
         </span>
         <span className="text-xs px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff]">
-          {initialSequenceType === "express" ? "2 pasos · Express" : "6 pasos · 2-Step"}
+          {initialSequenceType === "express" ? "4 pasos · Contacto Directo" : "6 pasos · Listas"}
         </span>
       </div>
 

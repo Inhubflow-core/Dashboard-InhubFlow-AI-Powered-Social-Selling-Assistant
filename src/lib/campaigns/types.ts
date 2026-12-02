@@ -88,9 +88,9 @@ export interface SequenceStepItem {
 }
 
 export interface LinearSequenceCampaign {
-  id: "seq-lead-lists" | "seq-lead-magnet" | string;
+  id: "seq-lead-lists" | "seq-lead-magnet" | "seq-direct-contact" | string;
   name: string;
-  code: "01_lists" | "02_lead_magnet";
+  code: "01_lists" | "02_lead_magnet" | "03_direct_contact";
   triggerTitle: string;
   triggerDescription: string;
   status: "active" | "paused";
