@@ -1,3 +1,4 @@
+import { createFullLinearCampaignInDb } from "@/lib/agent/tools-extended";
 import { requireAuth } from "@/lib/auth/session";
 import {
   callGeminiMultimodal,
@@ -939,22 +940,48 @@ export async function POST(req: NextRequest) {
 
     if (action === "create_campaign_confirm" && payload?.name) {
       const name = String(payload.name).trim();
+      const linkedListName = typeof payload.linkedListName === "string" ? payload.linkedListName.trim() : name;
       const icebreaker = String(payload.icebreaker || "").trim();
-      createLinearCampaignInDb(name, icebreaker);
-      const campaigns = getCampaignsList();
+      const dm2 = typeof payload.dm2 === "string" ? payload.dm2.trim() : "";
+      const dm3 = typeof payload.dm3 === "string" ? payload.dm3.trim() : "";
+      const connectNote = typeof payload.connectNote === "string" ? payload.connectNote.trim() : "";
+      const created = createFullLinearCampaignInDb({
+        workspaceId: auth.workspaceId,
+        name,
+        linkedListName,
+        icebreaker,
+        dm2,
+        dm3,
+        connectNote,
+      });
+      const db = getSocialSellingDb();
+      const rows = db
+        .prepare("SELECT id, name, code, status, metadata_json FROM linear_campaigns WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 12")
+        .all(auth.workspaceId) as Array<{ id: string; name: string; code: string; status: string; metadata_json?: string }>;
+      const campaigns = rows.map((r) => {
+        let meta: Record<string, unknown> = {};
+        try { meta = r.metadata_json ? JSON.parse(r.metadata_json) : {}; } catch {}
+        return {
+          id: r.id,
+          name: String(meta.name || r.name),
+          code: String(meta.code || r.code),
+          status: String(meta.status || r.status || "active"),
+          leadsCount: Number(meta.leadsCount || 0),
+        };
+      });
       return NextResponse.json({
         ok: true,
         reply: t(
           locale,
-          `🚀 **Campaña "${name}" creada y activada** con pacing seguro (máx. 20 interacciones/día Lun–Vie y Stop on Reply).`,
-          `🚀 **Campaign "${name}" created and activated** with safe pacing (max 20 interactions/day Mon–Fri and Stop on Reply).`,
-          `🚀 **Campanha "${name}" criada e ativada** com ritmo seguro (máx. 20 interações/dia Seg–Sex e Stop on Reply).`
+          `🚀 **Campaña "${created.name}" creada y activada** (secuencia de 6 pasos con DM 1, DM 2 y DM 3) vinculada a la lista **"${created.linkedListName}"** con pacing seguro y Stop on Reply.\n\nYa puedes pedirme buscar personas por nombre y empresa para agregarlas aquí en segundos.`,
+          `🚀 **Campaign "${created.name}" created and activated** (6-step sequence with DM 1, DM 2 & DM 3) linked to list **"${created.linkedListName}"** with safe pacing and Stop on Reply.\n\nYou can now ask me to search people by name and company to enroll them here in seconds.`,
+          `🚀 **Campanha "${created.name}" criada e ativada** (sequência de 6 passos com DM 1, DM 2 e DM 3) vinculada à lista **"${created.linkedListName}"** com ritmo seguro e Stop on Reply.\n\nAgora você já pode me pedir para buscar pessoas por nome e empresa para adicioná-las aqui em segundos.`
         ),
         spokenText: t(
           locale,
-          `Campaña ${name} creada y activada.`,
-          `Campaign ${name} created and activated.`,
-          `Campanha ${name} criada e ativada.`
+          `Campaña ${created.name} creada y vinculada a la lista ${created.linkedListName}. Ya puedes pedirme agregar prospectos.`,
+          `Campaign ${created.name} created and linked to list ${created.linkedListName}. You can now add prospects.`,
+          `Campanha ${created.name} criada e vinculada à lista ${created.linkedListName}. Já pode pedir para adicionar prospects.`
         ),
         emotion: "happy",
         cards: [{ type: "campaigns", data: { campaigns } }],

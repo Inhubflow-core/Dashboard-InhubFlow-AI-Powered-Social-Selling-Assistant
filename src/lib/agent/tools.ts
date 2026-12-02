@@ -263,18 +263,34 @@ export const AGENT_GEMINI_TOOLS = [
       {
         name: "prepare_campaign_draft",
         description:
-          "Muestra una tarjeta interactiva para que el usuario revise, edite y confirme la creación de una nueva campaña de prospección segura en LinkedIn.",
+          "Muestra una tarjeta interactiva para que el usuario revise, edite y confirme la creación de una campaña lineal completa de 6 pasos (Visitar perfil -> Like+Comentar -> Seguir+Conectar -> DM 1 Icebreaker -> DM 2 Follow-up -> DM 3 Propuesta de Valor) vinculada a una lista de leads.",
         parameters: {
           type: "OBJECT",
           properties: {
             name: {
               type: "STRING",
-              description: "Nombre descriptivo de la campaña.",
+              description: "Nombre descriptivo de la campaña (ej. 'Evento Marketing B2B' o 'VIP · Javier Velázquez').",
+            },
+            linkedListName: {
+              type: "STRING",
+              description: "Nombre de la lista de leads vinculada (si no existe, se crea automáticamente).",
             },
             icebreaker: {
               type: "STRING",
               description:
-                "Plantilla de primer DM humano y no invasivo (puede usar {{first_name}}).",
+                "Plantilla de DM 1 (Icebreaker) humano y contextualizado (puede usar {{first_name}} y {{company}}).",
+            },
+            dm2: {
+              type: "STRING",
+              description: "Plantilla de DM 2 (Follow-up consultivo / propuesta de valor).",
+            },
+            dm3: {
+              type: "STRING",
+              description: "Plantilla de DM 3 (Cierre suave / invitación a reunión con Stop on Reply).",
+            },
+            connectNote: {
+              type: "STRING",
+              description: "Nota corta opcional de solicitud de conexión.",
             },
           },
           required: ["name", "icebreaker"],
@@ -430,7 +446,7 @@ export const AGENT_GEMINI_TOOLS = [
             },
             intendedAction: {
               type: "STRING",
-              description: "Acción prevista: 'message', 'connection', 'comment', 'proposal' o 'auto'.",
+              description: "Acción prevista: 'campaign', 'message', 'connection', 'comment', 'proposal' o 'auto'. Usa 'campaign' cuando el usuario quiera agregar a la persona a una campaña o secuencia.",
             },
             userContext: {
               type: "STRING",
@@ -817,15 +833,22 @@ export async function executeAgentTool(
 
     case "prepare_campaign_draft": {
       const name = String(args.name || "Campaña de Prospección Segura").trim();
+      const linkedListName = String(args.linkedListName || name).trim();
       const icebreaker = String(args.icebreaker || "").trim();
+      const dm2 = String(args.dm2 || "").trim();
+      const dm3 = String(args.dm3 || "").trim();
+      const connectNote = String(args.connectNote || "").trim();
       return {
         result: {
           status: "awaiting_confirmation",
           name,
+          linkedListName,
           icebreaker,
-          note: "Tarjeta de borrador de campaña mostrada al usuario para confirmar y activar.",
+          dm2,
+          dm3,
+          note: "Tarjeta de borrador de campaña completa (6 pasos: Visita -> Like+Comentar -> Seguir+Conectar -> DM1 -> DM2 -> DM3 + lista vinculada) mostrada al usuario para confirmar y activar.",
         },
-        cards: [{ type: "campaign_draft", data: { name, icebreaker } }],
+        cards: [{ type: "campaign_draft", data: { name, linkedListName, icebreaker, dm2, dm3, connectNote } }],
         emotion: "excited",
       };
     }

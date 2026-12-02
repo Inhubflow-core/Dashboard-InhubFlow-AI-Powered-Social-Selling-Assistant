@@ -107,7 +107,179 @@ export const EXTENDED_TOOL_LABELS: Record<string, { es: string; en: string; pt: 
     en: "Updating your saved preferences...",
     pt: "Atualizando suas preferências salvas...",
   },
+  enroll_verified_person_in_campaign: {
+    es: "Guardando prospecto en CRM e inscribiéndolo en la campaña...",
+    en: "Saving prospect to CRM and enrolling in campaign...",
+    pt: "Salvando prospect no CRM e inscrevendo na campanha...",
+  },
 };
+
+export interface CreateFullCampaignInput {
+  workspaceId: string;
+  name: string;
+  icebreaker?: string;
+  dm2?: string;
+  dm3?: string;
+  connectNote?: string;
+  linkedListName?: string;
+}
+
+/**
+ * Crea una campaña lineal completa de 6 pasos (Visita -> Like+Comentar -> Seguir+Conectar -> DM1 -> DM2 -> DM3)
+ * vinculada automáticamente a una lista de leads en crm_lead_lists (aislada por workspace_id).
+ */
+export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+  leadsCount: number;
+  linkedListId: string;
+  linkedListName: string;
+} {
+  const db = getSocialSellingDb();
+  const wsId = (input.workspaceId || "default").trim() || "default";
+  const name = input.name.trim() || "Campaña de Prospección Segura";
+  const now = new Date().toISOString();
+  const id = `camp-bot-${Date.now()}`;
+  const code = `CAMP-${String(Date.now()).slice(-4)}`;
+
+  const targetListName = (input.linkedListName || name).trim();
+  const existingLists = db
+    .prepare("SELECT id, name, leads_count FROM crm_lead_lists WHERE workspace_id = ? LIMIT 60")
+    .all(wsId) as Array<{ id: string; name: string; leads_count: number }>;
+
+  let listMatch = existingLists.find(
+    (l) => l.name.trim().toLowerCase() === targetListName.toLowerCase()
+  );
+  let linkedListId = listMatch?.id || "";
+  let linkedListName = listMatch?.name || targetListName;
+  let initialLeadsCount = Number(listMatch?.leads_count || 0);
+
+  if (!linkedListId) {
+    linkedListId = `list-bot-${Date.now()}`;
+    linkedListName = targetListName;
+    initialLeadsCount = 0;
+    db.prepare(
+      `INSERT INTO crm_lead_lists (id, workspace_id, name, signal_level, leads_count, assigned_campaign, created_at, updated_at, metadata_json)
+       VALUES (?, ?, ?, 'level_3', 0, ?, ?, ?, ?)`
+    ).run(
+      linkedListId,
+      wsId,
+      linkedListName,
+      name,
+      now,
+      now,
+      JSON.stringify({ source: "inhub_agent", campaignId: id })
+    );
+  } else {
+    db.prepare(
+      "UPDATE crm_lead_lists SET assigned_campaign = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+    ).run(name, now, linkedListId, wsId);
+  }
+
+  const dm1 =
+    (input.icebreaker || "").trim() ||
+    "Hola {{first_name}}, fue un gusto conectar contigo. Me encantaría seguir en contacto por aquí.";
+  const dm2 =
+    (input.dm2 || "").trim() ||
+    "Hola {{first_name}}, retomando nuestra charla, te comparto brevemente cómo ayudamos a equipos como el de {{company}} a generar reuniones calificadas en LinkedIn sin spam. ¿Te hace sentido revisarlo?";
+  const dm3 =
+    (input.dm3 || "").trim() ||
+    "Hola {{first_name}}, ¿cómo ves tu agenda esta semana para una conversación rápida de 15 minutos y ver si esto aporta valor a {{company}}?";
+  const connectNote =
+    (input.connectNote || "").trim() ||
+    "Hola {{first_name}}, me encantaría conectar por aquí y mantenernos en contacto.";
+
+  const steps = [
+    {
+      id: `step-${Date.now()}-1`,
+      order: 1,
+      type: "visit",
+      title: "Visitar Perfil",
+      description: "Visita el perfil en LinkedIn para figurar en notificaciones del prospecto.",
+      delayDaysBefore: 0,
+    },
+    {
+      id: `step-${Date.now()}-2`,
+      order: 2,
+      type: "like_comment",
+      title: "Like + Comentario",
+      description: "Interactúa con la publicación más reciente con un Like y Comentario de valor.",
+      delayDaysBefore: 1,
+      commentTemplate: "Gran perspectiva {{first_name}}, totalmente alineado con este enfoque.",
+      useAiComment: true,
+    },
+    {
+      id: `step-${Date.now()}-3`,
+      order: 3,
+      type: "connect",
+      title: "Seguir + Conectar",
+      description: "Sigue el perfil y envía solicitud de conexión personalizada.",
+      delayDaysBefore: 1,
+      connectNote,
+    },
+    {
+      id: `step-${Date.now()}-4`,
+      order: 4,
+      type: "message_icebreaker",
+      title: "Mensaje DM 01 'Icebreakers'",
+      description: "Primer mensaje contextualizado de apertura.",
+      delayDaysBefore: 1,
+      messageTemplate: dm1,
+    },
+    {
+      id: `step-${Date.now()}-5`,
+      order: 5,
+      type: "message_followup",
+      title: "Mensaje DM 02 'Follow-up'",
+      description: "Seguimiento consultivo con propuesta de valor.",
+      delayDaysBefore: 2,
+      messageTemplate: dm2,
+    },
+    {
+      id: `step-${Date.now()}-6`,
+      order: 6,
+      type: "message_value_prop",
+      title: "Mensaje DM 03 'Value Prop'",
+      description: "Cierre suave con invitación a reunión (Stop on Reply activo).",
+      delayDaysBefore: 2,
+      messageTemplate: dm3,
+    },
+  ];
+
+  const metadata = {
+    name,
+    code,
+    status: "active",
+    source: "inhub_agent",
+    linkedListId,
+    linkedListName,
+    icebreaker: dm1,
+    dm2,
+    dm3,
+    connectNote,
+    stopOnReply: true,
+    dailyLimit: 20,
+    leadsCount: initialLeadsCount,
+    steps,
+  };
+
+  db.prepare(
+    `INSERT INTO linear_campaigns (id, workspace_id, name, code, status, created_at, updated_at, metadata_json)
+     VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`
+  ).run(id, wsId, name, code, now, now, JSON.stringify(metadata));
+
+  return {
+    id,
+    name,
+    code,
+    status: "active",
+    leadsCount: initialLeadsCount,
+    linkedListId,
+    linkedListName,
+  };
+}
 
 export interface UserMemoryItem {
   id: string;
@@ -440,6 +612,38 @@ export const EXTENDED_GEMINI_DECLARATIONS = [
         },
       },
       required: ["query"],
+    },
+  },
+  {
+    name: "enroll_verified_person_in_campaign",
+    description:
+      "Guarda a una persona YA VERIFICADA en LinkedIn dentro del CRM Leads 360°, la agrega a la lista vinculada y la inscribe en una campaña/secuencia activa (o crea la campaña de 6 pasos con DM1, DM2 y DM3 si aún no existe). Usar DESPUÉS de que el usuario confirmó la identidad del perfil.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        personName: { type: "STRING", description: "Nombre completo del prospecto verificado." },
+        headline: { type: "STRING", description: "Cargo / titular de LinkedIn del prospecto." },
+        company: { type: "STRING", description: "Empresa del prospecto." },
+        providerId: { type: "STRING", description: "providerId de LinkedIn/Unipile si está disponible." },
+        profileUrl: { type: "STRING", description: "URL del perfil de LinkedIn." },
+        pictureUrl: { type: "STRING", description: "URL de la foto de perfil." },
+        campaignNameOrId: {
+          type: "STRING",
+          description: "Nombre o ID de la campaña destino (ej. 'Evento Marketing B2B' o 'VIP · Javier Velázquez'). Si no existe, se crea automáticamente.",
+        },
+        listName: {
+          type: "STRING",
+          description: "Nombre opcional de la lista de leads donde agrupar al prospecto.",
+        },
+        icebreaker: { type: "STRING", description: "DM 1 (Icebreaker) si se crea una campaña nueva." },
+        dm2: { type: "STRING", description: "DM 2 (Seguimiento / propuesta de valor) si se crea una campaña nueva." },
+        dm3: { type: "STRING", description: "DM 3 (Cierre / invitación a llamada) si se crea una campaña nueva." },
+        networkingNote: {
+          type: "STRING",
+          description: "Contexto de dónde se conocieron o motivo del contacto (ej. 'Evento Marketing B2B en el break').",
+        },
+      },
+      required: ["personName", "campaignNameOrId"],
     },
   },
 ];
@@ -1217,6 +1421,204 @@ export async function executeExtendedAgentTool(
       return {
         result: { ok: true, removedCount: removed, remaining: next.length },
         emotion: "idle",
+      };
+    }
+
+    case "enroll_verified_person_in_campaign": {
+      const personName = String(args.personName || "").trim();
+      const campaignQuery = String(args.campaignNameOrId || "").trim();
+      if (!personName || !campaignQuery) {
+        return {
+          result: { ok: false, error: "Se requiere el nombre del prospecto y la campaña destino." },
+        };
+      }
+
+      const now = new Date().toISOString();
+      const headline = String(args.headline || "").trim();
+      const company = String(args.company || "").trim();
+      const providerId = String(args.providerId || "").trim();
+      const profileUrl = String(args.profileUrl || "").trim();
+      const pictureUrl = String(args.pictureUrl || "").trim();
+      const networkingNote = String(args.networkingNote || "").trim();
+      const requestedListName = String(args.listName || "").trim();
+
+      // 1. Buscar si la campaña ya existe en este workspace
+      const camps = db
+        .prepare("SELECT id, name, code, status, metadata_json FROM linear_campaigns WHERE workspace_id = ? LIMIT 60")
+        .all(wsId) as Array<{ id: string; name: string; code: string; status: string; metadata_json?: string }>;
+
+      const qLower = campaignQuery.toLowerCase();
+      let campMatch = camps.find(
+        (c) =>
+          c.id.toLowerCase() === qLower ||
+          c.code.toLowerCase() === qLower ||
+          c.name.toLowerCase() === qLower ||
+          c.name.toLowerCase().includes(qLower)
+      );
+
+      let campaignId = "";
+      let campaignName = "";
+      let linkedListId = "";
+      let linkedListName = "";
+      let createdNewCampaign = false;
+
+      if (!campMatch) {
+        const created = createFullLinearCampaignInDb({
+          workspaceId: wsId,
+          name: campaignQuery,
+          linkedListName: requestedListName || campaignQuery,
+          icebreaker: typeof args.icebreaker === "string" ? args.icebreaker : undefined,
+          dm2: typeof args.dm2 === "string" ? args.dm2 : undefined,
+          dm3: typeof args.dm3 === "string" ? args.dm3 : undefined,
+        });
+        campaignId = created.id;
+        campaignName = created.name;
+        linkedListId = created.linkedListId;
+        linkedListName = created.linkedListName;
+        createdNewCampaign = true;
+      } else {
+        campaignId = campMatch.id;
+        campaignName = campMatch.name;
+        let meta: Record<string, any> = {};
+        try {
+          meta = campMatch.metadata_json ? JSON.parse(campMatch.metadata_json) : {};
+        } catch {}
+        linkedListId = String(meta.linkedListId || "").trim();
+        linkedListName = String(meta.linkedListName || requestedListName || campaignName).trim();
+
+        if (!linkedListId) {
+          const lists = db
+            .prepare("SELECT id, name FROM crm_lead_lists WHERE workspace_id = ? LIMIT 60")
+            .all(wsId) as Array<{ id: string; name: string }>;
+          const foundList = lists.find(
+            (l) => l.name.toLowerCase() === linkedListName.toLowerCase()
+          );
+          if (foundList) {
+            linkedListId = foundList.id;
+            linkedListName = foundList.name;
+          } else {
+            linkedListId = `list-bot-${Date.now()}`;
+            db.prepare(
+              `INSERT INTO crm_lead_lists (id, workspace_id, name, signal_level, leads_count, assigned_campaign, created_at, updated_at, metadata_json)
+               VALUES (?, ?, ?, 'level_3', 0, ?, ?, ?, ?)`
+            ).run(
+              linkedListId,
+              wsId,
+              linkedListName,
+              campaignName,
+              now,
+              now,
+              JSON.stringify({ source: "inhub_agent", campaignId })
+            );
+          }
+          meta.linkedListId = linkedListId;
+          meta.linkedListName = linkedListName;
+          db.prepare(
+            "UPDATE linear_campaigns SET metadata_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+          ).run(JSON.stringify(meta), now, campaignId, wsId);
+        }
+      }
+
+      // 2. Insertar o actualizar el lead en crm_leads_360 vinculado a la lista y campaña
+      const existingLeads = db
+        .prepare("SELECT id, full_name, linkedin_url, metadata_json FROM crm_leads_360 WHERE workspace_id = ? LIMIT 200")
+        .all(wsId) as Array<{ id: string; full_name: string; linkedin_url?: string; metadata_json?: string }>;
+
+      const existingLead = existingLeads.find(
+        (l) =>
+          (profileUrl && l.linkedin_url && l.linkedin_url.toLowerCase() === profileUrl.toLowerCase()) ||
+          l.full_name.trim().toLowerCase() === personName.toLowerCase()
+      );
+
+      const leadId = existingLead?.id || `lead-bot-${Date.now()}`;
+      let leadMeta: Record<string, any> = {};
+      if (existingLead?.metadata_json) {
+        try {
+          leadMeta = JSON.parse(existingLead.metadata_json);
+        } catch {}
+      }
+
+      const mergedLeadMeta = {
+        ...leadMeta,
+        headline: headline || leadMeta.headline || "",
+        title: headline || leadMeta.title || "",
+        company: company || leadMeta.company || "",
+        providerId: providerId || leadMeta.providerId || undefined,
+        pictureUrl: pictureUrl || leadMeta.pictureUrl || undefined,
+        source: "networking_bot",
+        networkingNote: networkingNote || leadMeta.networkingNote || undefined,
+        assignedCampaignId: campaignId,
+        assignedCampaignName: campaignName,
+        enrolledAt: now,
+      };
+
+      if (existingLead) {
+        db.prepare(
+          `UPDATE crm_leads_360
+           SET list_id = ?, linkedin_url = COALESCE(NULLIF(?, ''), linkedin_url),
+               stage = 'lead_captured', sequence_status = 'in_progress', intent_score = 92,
+               updated_at = ?, metadata_json = ?
+           WHERE id = ? AND workspace_id = ?`
+        ).run(linkedListId, profileUrl, now, JSON.stringify(mergedLeadMeta), leadId, wsId);
+      } else {
+        db.prepare(
+          `INSERT INTO crm_leads_360 (
+            id, workspace_id, list_id, full_name, linkedin_url, stage, sequence_status, intent_score, language, created_at, updated_at, metadata_json
+          ) VALUES (?, ?, ?, ?, ?, 'lead_captured', 'in_progress', 92, ?, ?, ?, ?)`
+        ).run(
+          leadId,
+          wsId,
+          linkedListId,
+          personName,
+          profileUrl || null,
+          ctx.locale,
+          now,
+          now,
+          JSON.stringify(mergedLeadMeta)
+        );
+      }
+
+      // 3. Recalcular leads_count en la lista y en la campaña
+      const listCountRow = db
+        .prepare("SELECT COUNT(*) as c FROM crm_leads_360 WHERE workspace_id = ? AND list_id = ?")
+        .get(wsId, linkedListId) as { c: number } | undefined;
+      const newCount = Number(listCountRow?.c || 1);
+
+      db.prepare(
+        "UPDATE crm_lead_lists SET leads_count = ?, assigned_campaign = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+      ).run(newCount, campaignName, now, linkedListId, wsId);
+
+      const campRow = db
+        .prepare("SELECT metadata_json FROM linear_campaigns WHERE id = ? AND workspace_id = ?")
+        .get(campaignId, wsId) as { metadata_json?: string } | undefined;
+      let campMeta: Record<string, any> = {};
+      if (campRow?.metadata_json) {
+        try {
+          campMeta = JSON.parse(campRow.metadata_json);
+        } catch {}
+      }
+      campMeta.leadsCount = newCount;
+      campMeta.linkedListId = linkedListId;
+      campMeta.linkedListName = linkedListName;
+      db.prepare(
+        "UPDATE linear_campaigns SET metadata_json = ?, status = 'active', updated_at = ? WHERE id = ? AND workspace_id = ?"
+      ).run(JSON.stringify(campMeta), now, campaignId, wsId);
+
+      return {
+        result: {
+          ok: true,
+          lead: { id: leadId, name: personName, headline, company },
+          campaign: {
+            id: campaignId,
+            name: campaignName,
+            createdNew: createdNewCampaign,
+            status: "active",
+            leadsCount: newCount,
+          },
+          list: { id: linkedListId, name: linkedListName, leadsCount: newCount },
+          note: "Prospecto guardado en CRM Leads 360°, agregado a la lista e inscrito en la campaña activa (secuencia de 6 pasos con Stop on Reply).",
+        },
+        emotion: "excited",
       };
     }
 

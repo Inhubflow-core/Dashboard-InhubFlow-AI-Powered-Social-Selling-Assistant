@@ -642,21 +642,39 @@ function ApprovalActionCard({
 
 function CampaignDraftCard({
   initialName,
+  initialLinkedListName,
   initialIcebreaker,
+  initialDm2,
+  initialDm3,
+  initialConnectNote,
   disabled,
   ui,
   onCreate,
   onDiscard,
 }: {
   initialName: string;
+  initialLinkedListName?: string;
   initialIcebreaker: string;
+  initialDm2?: string;
+  initialDm3?: string;
+  initialConnectNote?: string;
   disabled: boolean;
   ui: BotUiLabels;
-  onCreate: (name: string, icebreaker: string) => void;
+  onCreate: (payload: {
+    name: string;
+    linkedListName: string;
+    icebreaker: string;
+    dm2: string;
+    dm3: string;
+    connectNote: string;
+  }) => void;
   onDiscard: () => void;
 }) {
   const [name, setName] = useState(initialName);
+  const [linkedListName, setLinkedListName] = useState(initialLinkedListName || initialName);
   const [icebreaker, setIcebreaker] = useState(initialIcebreaker);
+  const [dm2, setDm2] = useState(initialDm2 || "");
+  const [dm3, setDm3] = useState(initialDm3 || "");
   const [status, setStatus] = useState<"pending" | "created" | "discarded">("pending");
 
   return (
@@ -667,9 +685,14 @@ function CampaignDraftCard({
         border: "1px solid rgba(0,153,255,0.32)",
       }}
     >
-      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#70c4ff]">
-        <Rocket className="w-3.5 h-3.5 text-[#0099ff]" />
-        <span>{ui.campaignDraftTitle}</span>
+      <div className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[#70c4ff]">
+        <span className="flex items-center gap-1.5">
+          <Rocket className="w-3.5 h-3.5 text-[#0099ff]" />
+          <span>{ui.campaignDraftTitle}</span>
+        </span>
+        <span className="text-xs px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff]">
+          6 pasos · 2-Step
+        </span>
       </div>
 
       <div className="space-y-2">
@@ -684,15 +707,49 @@ function CampaignDraftCard({
           />
         </div>
         <div>
-          <label className="block text-xs text-[#5abaff] mb-1">{ui.campaignIcebreakerLabel}</label>
+          <label className="block text-xs text-[#5abaff] mb-1">Lista de Leads vinculada</label>
+          <input
+            type="text"
+            value={linkedListName}
+            disabled={status !== "pending"}
+            onChange={(e) => setLinkedListName(e.target.value)}
+            className="w-full rounded-xl px-2.5 py-2 text-[13px] text-white bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] disabled:opacity-70"
+          />
+        </div>
+        <div>
+          <label className="block text-xs text-[#5abaff] mb-1">DM 1 — {ui.campaignIcebreakerLabel}</label>
           <textarea
-            rows={3}
+            rows={2}
             value={icebreaker}
             disabled={status !== "pending"}
             onChange={(e) => setIcebreaker(e.target.value)}
             className="w-full rounded-xl px-2.5 py-2 text-[13px] text-slate-100 bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] leading-relaxed disabled:opacity-70"
           />
         </div>
+        {dm2 && (
+          <div>
+            <label className="block text-xs text-[#5abaff] mb-1">DM 2 — Propuesta de valor / Follow-up</label>
+            <textarea
+              rows={2}
+              value={dm2}
+              disabled={status !== "pending"}
+              onChange={(e) => setDm2(e.target.value)}
+              className="w-full rounded-xl px-2.5 py-2 text-[13px] text-slate-100 bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] leading-relaxed disabled:opacity-70"
+            />
+          </div>
+        )}
+        {dm3 && (
+          <div>
+            <label className="block text-xs text-[#5abaff] mb-1">DM 3 — Seguimiento / Reunión</label>
+            <textarea
+              rows={2}
+              value={dm3}
+              disabled={status !== "pending"}
+              onChange={(e) => setDm3(e.target.value)}
+              className="w-full rounded-xl px-2.5 py-2 text-[13px] text-slate-100 bg-black/50 border border-white/10 focus:outline-none focus:border-[#0099ff] leading-relaxed disabled:opacity-70"
+            />
+          </div>
+        )}
       </div>
 
       {status !== "pending" ? (
@@ -706,7 +763,14 @@ function CampaignDraftCard({
             disabled={disabled || !name.trim()}
             onClick={() => {
               setStatus("created");
-              onCreate(name.trim(), icebreaker.trim());
+              onCreate({
+                name: name.trim(),
+                linkedListName: (linkedListName || name).trim(),
+                icebreaker: icebreaker.trim(),
+                dm2: dm2.trim(),
+                dm3: dm3.trim(),
+                connectNote: (initialConnectNote || "").trim(),
+              });
             }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[13px] font-semibold text-white cursor-pointer disabled:opacity-50"
             style={{ background: "linear-gradient(135deg, #0099ff, #0070cc)" }}
@@ -3125,14 +3189,26 @@ export default function InhubBotAppPage() {
                               userContext={userContext}
                               disabled={isSending}
                               ui={ui}
-                              onConfirm={(person) =>
-                                handleSend(
-                                  ui.confirmPersonLabel(person.name),
-                                  "confirm_profile",
-                                  { person, intendedAction, userContext },
-                                  null
-                                )
-                              }
+                              onConfirm={(person) => {
+                                if (
+                                  intendedAction === "campaign" ||
+                                  /\b(campa[ñn]a|secuencia|sequence|campaign|evento|lista|list)\b/i.test(userContext)
+                                ) {
+                                  handleSend(
+                                    `${ui.confirmPersonLabel(person.name)} (${person.headline}${person.company ? ` · ${person.company}` : ""}). Inscríbelo en la campaña.`,
+                                    undefined,
+                                    { verifiedPerson: person, intendedAction: "campaign", userContext },
+                                    null
+                                  );
+                                } else {
+                                  handleSend(
+                                    ui.confirmPersonLabel(person.name),
+                                    "confirm_profile",
+                                    { person, intendedAction, userContext },
+                                    null
+                                  );
+                                }
+                              }}
                               onReject={(remaining) =>
                                 handleSend(
                                   ui.rejectPersonLabel,
@@ -3460,14 +3536,18 @@ export default function InhubBotAppPage() {
                             <CampaignDraftCard
                               key={cidx}
                               initialName={String(card.data.name || "")}
+                              initialLinkedListName={String(card.data.linkedListName || card.data.name || "")}
                               initialIcebreaker={String(card.data.icebreaker || "")}
+                              initialDm2={String(card.data.dm2 || "")}
+                              initialDm3={String(card.data.dm3 || "")}
+                              initialConnectNote={String(card.data.connectNote || "")}
                               disabled={isSending}
                               ui={ui}
-                              onCreate={(name, icebreaker) =>
+                              onCreate={(draftPayload) =>
                                 handleSend(
-                                  `${ui.createCampaignCmdLabel}: ${name}`,
+                                  `${ui.createCampaignCmdLabel}: ${draftPayload.name}`,
                                   "create_campaign_confirm",
-                                  { name, icebreaker },
+                                  draftPayload,
                                   null
                                 )
                               }
