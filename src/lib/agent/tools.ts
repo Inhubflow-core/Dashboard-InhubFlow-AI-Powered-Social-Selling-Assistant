@@ -269,7 +269,12 @@ export const AGENT_GEMINI_TOOLS = [
           properties: {
             name: {
               type: "STRING",
-              description: "Nombre descriptivo de la campaña (ej. 'Evento Marketing B2B' o 'VIP · Javier Velázquez').",
+              description: "Nombre descriptivo de la campaña (ej. 'Evento Marketing B2B' o 'Express · Javier Velázquez').",
+            },
+            sequenceType: {
+              type: "STRING",
+              description:
+                "'standard' (6 pasos: visita -> like+comentar -> conectar -> DM1 -> DM2 -> DM3) o 'express' (2 pasos inmediatos: Seguir+Conectar día 0 -> DM inmediato apenas acepte, ideal para contactos calientes o networking cara a cara).",
             },
             linkedListName: {
               type: "STRING",
@@ -833,6 +838,7 @@ export async function executeAgentTool(
 
     case "prepare_campaign_draft": {
       const name = String(args.name || "Campaña de Prospección Segura").trim();
+      const sequenceType = args.sequenceType === "express" ? "express" : "standard";
       const linkedListName = String(args.linkedListName || name).trim();
       const icebreaker = String(args.icebreaker || "").trim();
       const dm2 = String(args.dm2 || "").trim();
@@ -842,13 +848,22 @@ export async function executeAgentTool(
         result: {
           status: "awaiting_confirmation",
           name,
+          sequenceType,
           linkedListName,
           icebreaker,
           dm2,
           dm3,
-          note: "Tarjeta de borrador de campaña completa (6 pasos: Visita -> Like+Comentar -> Seguir+Conectar -> DM1 -> DM2 -> DM3 + lista vinculada) mostrada al usuario para confirmar y activar.",
+          note:
+            sequenceType === "express"
+              ? "Tarjeta de campaña Express (2 pasos inmediatos: Seguir+Conectar día 0 -> DM inmediato al aceptar + lista vinculada) mostrada al usuario."
+              : "Tarjeta de borrador de campaña completa (6 pasos: Visita -> Like+Comentar -> Seguir+Conectar -> DM1 -> DM2 -> DM3 + lista vinculada) mostrada al usuario para confirmar y activar.",
         },
-        cards: [{ type: "campaign_draft", data: { name, linkedListName, icebreaker, dm2, dm3, connectNote } }],
+        cards: [
+          {
+            type: "campaign_draft",
+            data: { name, sequenceType, linkedListName, icebreaker, dm2, dm3, connectNote },
+          },
+        ],
         emotion: "excited",
       };
     }

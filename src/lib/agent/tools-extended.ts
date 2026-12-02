@@ -117,6 +117,7 @@ export const EXTENDED_TOOL_LABELS: Record<string, { es: string; en: string; pt: 
 export interface CreateFullCampaignInput {
   workspaceId: string;
   name: string;
+  sequenceType?: "standard" | "express";
   icebreaker?: string;
   dm2?: string;
   dm3?: string;
@@ -125,7 +126,7 @@ export interface CreateFullCampaignInput {
 }
 
 /**
- * Crea una campaña lineal completa de 6 pasos (Visita -> Like+Comentar -> Seguir+Conectar -> DM1 -> DM2 -> DM3)
+ * Crea una campaña lineal (6 pasos estándar o 2 pasos Express de contacto directo)
  * vinculada automáticamente a una lista de leads en crm_lead_lists (aislada por workspace_id).
  */
 export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
@@ -133,6 +134,7 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
   name: string;
   code: string;
   status: string;
+  sequenceType: "standard" | "express";
   leadsCount: number;
   linkedListId: string;
   linkedListName: string;
@@ -140,6 +142,8 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
   const db = getSocialSellingDb();
   const wsId = (input.workspaceId || "default").trim() || "default";
   const name = input.name.trim() || "Campaña de Prospección Segura";
+  const sequenceType: "standard" | "express" =
+    input.sequenceType === "express" ? "express" : "standard";
   const now = new Date().toISOString();
   const id = `camp-bot-${Date.now()}`;
   const code = `CAMP-${String(Date.now()).slice(-4)}`;
@@ -191,67 +195,103 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
     (input.connectNote || "").trim() ||
     "Hola {{first_name}}, me encantaría conectar por aquí y mantenernos en contacto.";
 
-  const steps = [
-    {
-      id: `step-${Date.now()}-1`,
-      order: 1,
-      type: "visit",
-      title: "Visitar Perfil",
-      description: "Visita el perfil en LinkedIn para figurar en notificaciones del prospecto.",
-      delayDaysBefore: 0,
-    },
-    {
-      id: `step-${Date.now()}-2`,
-      order: 2,
-      type: "like_comment",
-      title: "Like + Comentario",
-      description: "Interactúa con la publicación más reciente con un Like y Comentario de valor.",
-      delayDaysBefore: 1,
-      commentTemplate: "Gran perspectiva {{first_name}}, totalmente alineado con este enfoque.",
-      useAiComment: true,
-    },
-    {
-      id: `step-${Date.now()}-3`,
-      order: 3,
-      type: "connect",
-      title: "Seguir + Conectar",
-      description: "Sigue el perfil y envía solicitud de conexión personalizada.",
-      delayDaysBefore: 1,
-      connectNote,
-    },
-    {
-      id: `step-${Date.now()}-4`,
-      order: 4,
-      type: "message_icebreaker",
-      title: "Mensaje DM 01 'Icebreakers'",
-      description: "Primer mensaje contextualizado de apertura.",
-      delayDaysBefore: 1,
-      messageTemplate: dm1,
-    },
-    {
-      id: `step-${Date.now()}-5`,
-      order: 5,
-      type: "message_followup",
-      title: "Mensaje DM 02 'Follow-up'",
-      description: "Seguimiento consultivo con propuesta de valor.",
-      delayDaysBefore: 2,
-      messageTemplate: dm2,
-    },
-    {
-      id: `step-${Date.now()}-6`,
-      order: 6,
-      type: "message_value_prop",
-      title: "Mensaje DM 03 'Value Prop'",
-      description: "Cierre suave con invitación a reunión (Stop on Reply activo).",
-      delayDaysBefore: 2,
-      messageTemplate: dm3,
-    },
-  ];
+  const steps =
+    sequenceType === "express"
+      ? [
+          {
+            id: `step-${Date.now()}-1`,
+            order: 1,
+            type: "connect",
+            title: "Seguir + Conectar (Express)",
+            description: "Sigue el perfil y envía solicitud de conexión de inmediato sin calentamiento previo.",
+            delayDaysBefore: 0,
+            connectNote,
+          },
+          {
+            id: `step-${Date.now()}-2`,
+            order: 2,
+            type: "message_icebreaker",
+            title: "Mensaje DM Inmediato al Aceptar",
+            description: "Se dispara el mismo día apenas acepte la solicitud de conexión (Stop on Reply activo).",
+            delayDaysBefore: 0,
+            messageTemplate: dm1,
+          },
+          ...(input.dm2 && input.dm2.trim()
+            ? [
+                {
+                  id: `step-${Date.now()}-3`,
+                  order: 3,
+                  type: "message_followup",
+                  title: "Mensaje DM 02 'Follow-up'",
+                  description: "Seguimiento opcional si no respondió al primer mensaje.",
+                  delayDaysBefore: 2,
+                  messageTemplate: input.dm2.trim(),
+                },
+              ]
+            : []),
+        ]
+      : [
+          {
+            id: `step-${Date.now()}-1`,
+            order: 1,
+            type: "visit",
+            title: "Visitar Perfil",
+            description: "Visita el perfil en LinkedIn para figurar en notificaciones del prospecto.",
+            delayDaysBefore: 0,
+          },
+          {
+            id: `step-${Date.now()}-2`,
+            order: 2,
+            type: "like_comment",
+            title: "Like + Comentario",
+            description: "Interactúa con la publicación más reciente con un Like y Comentario de valor.",
+            delayDaysBefore: 1,
+            commentTemplate: "Gran perspectiva {{first_name}}, totalmente alineado con este enfoque.",
+            useAiComment: true,
+          },
+          {
+            id: `step-${Date.now()}-3`,
+            order: 3,
+            type: "connect",
+            title: "Seguir + Conectar",
+            description: "Sigue el perfil y envía solicitud de conexión personalizada.",
+            delayDaysBefore: 1,
+            connectNote,
+          },
+          {
+            id: `step-${Date.now()}-4`,
+            order: 4,
+            type: "message_icebreaker",
+            title: "Mensaje DM 01 'Icebreakers'",
+            description: "Primer mensaje contextualizado de apertura.",
+            delayDaysBefore: 1,
+            messageTemplate: dm1,
+          },
+          {
+            id: `step-${Date.now()}-5`,
+            order: 5,
+            type: "message_followup",
+            title: "Mensaje DM 02 'Follow-up'",
+            description: "Seguimiento consultivo con propuesta de valor.",
+            delayDaysBefore: 2,
+            messageTemplate: dm2,
+          },
+          {
+            id: `step-${Date.now()}-6`,
+            order: 6,
+            type: "message_value_prop",
+            title: "Mensaje DM 03 'Value Prop'",
+            description: "Cierre suave con invitación a reunión (Stop on Reply activo).",
+            delayDaysBefore: 2,
+            messageTemplate: dm3,
+          },
+        ];
 
   const metadata = {
     name,
     code,
     status: "active",
+    sequenceType,
     source: "inhub_agent",
     linkedListId,
     linkedListName,
@@ -275,6 +315,7 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
     name,
     code,
     status: "active",
+    sequenceType,
     leadsCount: initialLeadsCount,
     linkedListId,
     linkedListName,
@@ -629,7 +670,16 @@ export const EXTENDED_GEMINI_DECLARATIONS = [
         pictureUrl: { type: "STRING", description: "URL de la foto de perfil." },
         campaignNameOrId: {
           type: "STRING",
-          description: "Nombre o ID de la campaña destino (ej. 'Evento Marketing B2B' o 'VIP · Javier Velázquez'). Si no existe, se crea automáticamente.",
+          description: "Nombre o ID de la campaña destino (ej. 'Evento Marketing B2B' o 'Express · Javier Velázquez'). Si no existe, se crea automáticamente.",
+        },
+        sequenceType: {
+          type: "STRING",
+          description:
+            "'standard' (6 pasos: visita -> like+comentar -> conectar -> DM1 -> DM2 -> DM3) o 'express' (contacto directo inmediato: si es 1er grado prepara DM inmediato; si es 2°/3° grado inicia Seguir+Conectar día 0 -> DM inmediato apenas acepte).",
+        },
+        networkDistance: {
+          type: "STRING",
+          description: "Grado de conexión devuelto por search_linkedin_person: 'FIRST_DEGREE', 'SECOND_DEGREE', 'THIRD_DEGREE' o 'UNKNOWN'.",
         },
         listName: {
           type: "STRING",
@@ -1441,6 +1491,11 @@ export async function executeExtendedAgentTool(
       const pictureUrl = String(args.pictureUrl || "").trim();
       const networkingNote = String(args.networkingNote || "").trim();
       const requestedListName = String(args.listName || "").trim();
+      const sequenceType: "standard" | "express" =
+        args.sequenceType === "express" ? "express" : "standard";
+      const networkDistance = String(args.networkDistance || "").toUpperCase();
+      const isFirstDegree = networkDistance === "FIRST_DEGREE";
+      const dm1Text = typeof args.icebreaker === "string" ? args.icebreaker.trim() : "";
 
       // 1. Buscar si la campaña ya existe en este workspace
       const camps = db
@@ -1466,8 +1521,9 @@ export async function executeExtendedAgentTool(
         const created = createFullLinearCampaignInDb({
           workspaceId: wsId,
           name: campaignQuery,
+          sequenceType,
           linkedListName: requestedListName || campaignQuery,
-          icebreaker: typeof args.icebreaker === "string" ? args.icebreaker : undefined,
+          icebreaker: dm1Text || undefined,
           dm2: typeof args.dm2 === "string" ? args.dm2 : undefined,
           dm3: typeof args.dm3 === "string" ? args.dm3 : undefined,
         });
@@ -1604,9 +1660,25 @@ export async function executeExtendedAgentTool(
         "UPDATE linear_campaigns SET metadata_json = ?, status = 'active', updated_at = ? WHERE id = ? AND workspace_id = ?"
       ).run(JSON.stringify(campMeta), now, campaignId, wsId);
 
+      // Si es Modo Express y YA son 1er grado, preparar también tarjeta de DM inmediato para envío en 1 toque
+      const immediateApproval: ApprovalActionPayload | undefined =
+        sequenceType === "express" && isFirstDegree && dm1Text
+          ? {
+              type: "message",
+              preview: dm1Text,
+              targetName: personName,
+              targetHeadline: headline || undefined,
+              targetProviderId: providerId || undefined,
+              targetProfileUrl: profileUrl || undefined,
+              networkDistance: "FIRST_DEGREE",
+            }
+          : undefined;
+
       return {
         result: {
           ok: true,
+          sequenceType,
+          isFirstDegree,
           lead: { id: leadId, name: personName, headline, company },
           campaign: {
             id: campaignId,
@@ -1616,8 +1688,13 @@ export async function executeExtendedAgentTool(
             leadsCount: newCount,
           },
           list: { id: linkedListId, name: linkedListName, leadsCount: newCount },
-          note: "Prospecto guardado en CRM Leads 360°, agregado a la lista e inscrito en la campaña activa (secuencia de 6 pasos con Stop on Reply).",
+          note: immediateApproval
+            ? "Prospecto guardado en CRM y lista. Como ya es 1er grado, se mostró tarjeta de DM inmediato lista para enviar en 1 toque."
+            : sequenceType === "express"
+              ? "Prospecto guardado en CRM y lista e inscrito en Secuencia Express (Seguir+Conectar inmediato -> DM automático apenas acepte, sin días de calentamiento)."
+              : "Prospecto guardado en CRM Leads 360°, agregado a la lista e inscrito en la campaña activa (secuencia de 6 pasos con Stop on Reply).",
         },
+        cards: immediateApproval ? [{ type: "approval", data: { approval: immediateApproval } }] : undefined,
         emotion: "excited",
       };
     }

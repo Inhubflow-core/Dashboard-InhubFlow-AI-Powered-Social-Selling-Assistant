@@ -940,6 +940,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "create_campaign_confirm" && payload?.name) {
       const name = String(payload.name).trim();
+      const sequenceType = payload.sequenceType === "express" ? "express" : "standard";
       const linkedListName = typeof payload.linkedListName === "string" ? payload.linkedListName.trim() : name;
       const icebreaker = String(payload.icebreaker || "").trim();
       const dm2 = typeof payload.dm2 === "string" ? payload.dm2.trim() : "";
@@ -948,6 +949,7 @@ export async function POST(req: NextRequest) {
       const created = createFullLinearCampaignInDb({
         workspaceId: auth.workspaceId,
         name,
+        sequenceType,
         linkedListName,
         icebreaker,
         dm2,

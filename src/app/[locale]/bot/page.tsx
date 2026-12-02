@@ -642,6 +642,7 @@ function ApprovalActionCard({
 
 function CampaignDraftCard({
   initialName,
+  initialSequenceType = "standard",
   initialLinkedListName,
   initialIcebreaker,
   initialDm2,
@@ -653,6 +654,7 @@ function CampaignDraftCard({
   onDiscard,
 }: {
   initialName: string;
+  initialSequenceType?: "standard" | "express";
   initialLinkedListName?: string;
   initialIcebreaker: string;
   initialDm2?: string;
@@ -662,6 +664,7 @@ function CampaignDraftCard({
   ui: BotUiLabels;
   onCreate: (payload: {
     name: string;
+    sequenceType: "standard" | "express";
     linkedListName: string;
     icebreaker: string;
     dm2: string;
@@ -691,7 +694,7 @@ function CampaignDraftCard({
           <span>{ui.campaignDraftTitle}</span>
         </span>
         <span className="text-xs px-2 py-0.5 rounded-full bg-[#0099ff]/20 text-[#70c4ff]">
-          6 pasos · 2-Step
+          {initialSequenceType === "express" ? "2 pasos · Express" : "6 pasos · 2-Step"}
         </span>
       </div>
 
@@ -765,6 +768,7 @@ function CampaignDraftCard({
               setStatus("created");
               onCreate({
                 name: name.trim(),
+                sequenceType: initialSequenceType,
                 linkedListName: (linkedListName || name).trim(),
                 icebreaker: icebreaker.trim(),
                 dm2: dm2.trim(),
@@ -3536,6 +3540,7 @@ export default function InhubBotAppPage() {
                             <CampaignDraftCard
                               key={cidx}
                               initialName={String(card.data.name || "")}
+                              initialSequenceType={card.data.sequenceType === "express" ? "express" : "standard"}
                               initialLinkedListName={String(card.data.linkedListName || card.data.name || "")}
                               initialIcebreaker={String(card.data.icebreaker || "")}
                               initialDm2={String(card.data.dm2 || "")}
