@@ -629,6 +629,8 @@ export interface XRaySearchOptions {
   showSimilarJobs?: boolean;
   excludeExisting?: boolean;
   existingUrls?: Set<string>;
+  protectedUrls?: Set<string>;
+  skipStats?: { protectedSkipped: number };
 }
 
 /**

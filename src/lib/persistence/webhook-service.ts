@@ -4,6 +4,11 @@ import { getSocialSellingDb } from "./db";
 import { createDemoLead, DEMO_WORKSPACE_ID, recordDemoMessage } from "./demo-seed";
 import { invalidateAccountsCache } from "@/lib/unipile/accounts-cache";
 import type { UnipileWebhookPayload } from "@/lib/unipile/types";
+import {
+  canonicalPersonKey,
+  markProspectStatus,
+  resolveRegistryWorkspaceId,
+} from "@/lib/prospects/registry";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -78,7 +83,7 @@ function syncProductionAccountStatus(
 function findLeadRowInWorkspace(
   workspaceId: string,
   params: { providerId?: string; profileUrl?: string; name?: string }
-): { id: string; full_name: string; stage: string; sequence_status: string; metadata_json: string } | null {
+): { id: string; full_name: string; stage: string; sequence_status: string; metadata_json: string; linkedin_url: string | null } | null {
   const db = getSocialSellingDb();
   const rows = db
     .prepare(
@@ -184,6 +189,22 @@ function handleProductionInboundMessage(
            metadata_json = ?
        WHERE id = ? AND workspace_id = ?`
     ).run(nowIso, JSON.stringify(meta), matchedLead.id, workspaceId);
+  }
+
+  const replyPersonKey = canonicalPersonKey(
+    profileUrl || matchedLead?.linkedin_url,
+    senderId,
+    matchedLead?.id
+  );
+  if (replyPersonKey) {
+    const registryWs = resolveRegistryWorkspaceId(db, workspaceId);
+    markProspectStatus(db, registryWs, {
+      personKey: replyPersonKey,
+      fullName: matchedLead?.full_name || senderName,
+      linkedinUrl: profileUrl || matchedLead?.linkedin_url,
+      providerId: senderId || undefined,
+      status: "in_pipeline",
+    });
   }
 
   // 2. Actualizar o crear conversación en inbox_conversations_v2 del workspace

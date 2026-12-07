@@ -717,14 +717,20 @@ export default function GlobalSignalsView({
         lastScannedPosts: updatedPosts,
       });
 
+      const skippedCount = Number(data.skippedProtectedCount || 0);
+      const skippedSuffix =
+        skippedCount > 0
+          ? ` · ${skippedCount} omitidos automáticamente por estar ya en campaña o en el Kanban de tu equipo.`
+          : "";
       setScanFeedback({
         type: "success",
-        text: t("feedbackAuditSuccess", {
-        topic: rule.searchQuery,
-        total: data.totalPostsAnalyzed || updatedPosts.length,
-        country: rule.targetCountryName || t("defaultRegion"),
-        count: added.length
-      }),
+        text:
+          t("feedbackAuditSuccess", {
+            topic: rule.searchQuery,
+            total: data.totalPostsAnalyzed || updatedPosts.length,
+            country: rule.targetCountryName || t("defaultRegion"),
+            count: added.length
+          }) + skippedSuffix,
         listId: targetList.id,
       });
     } catch (err: any) {

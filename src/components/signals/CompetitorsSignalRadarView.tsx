@@ -469,15 +469,21 @@ export default function CompetitorsSignalRadarView({
         batchLeadLimit: effectiveBatchLimit as 25 | 50 | 100,
       });
       if (!isSilent) {
+        const skippedCount = Number(data.skippedProtectedCount || 0);
+        const skippedSuffix =
+          skippedCount > 0
+            ? ` · ${skippedCount} omitidos automáticamente por estar ya en campaña o en el Kanban de tu equipo.`
+            : "";
         setScanFeedback({
           type: "success",
-          text: t("feedbackAuditSuccess", {
-            name: comp.competitorName,
-            count: data.leadsExtractedCount || added.length,
-            limit: effectiveBatchLimit,
-            list: targetList.name,
-            newCount: importRes.addedCount
-          }),
+          text:
+            t("feedbackAuditSuccess", {
+              name: comp.competitorName,
+              count: data.leadsExtractedCount || added.length,
+              limit: effectiveBatchLimit,
+              list: targetList.name,
+              newCount: importRes.addedCount
+            }) + skippedSuffix,
           listId: targetList.id,
         });
       }

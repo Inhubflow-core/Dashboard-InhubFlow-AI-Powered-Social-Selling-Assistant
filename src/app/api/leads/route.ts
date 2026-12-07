@@ -5,6 +5,11 @@ import {
   stampMemberOwnership,
 } from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  filterProtectedProspects,
+  resolveRegistryWorkspaceId,
+  syncRegistryFromLead,
+} from "@/lib/prospects/registry";
 import type { Lead360Item, LeadListGroup } from "@/lib/leads/types";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -150,6 +155,13 @@ export async function POST(req: NextRequest) {
 
     let syncedLists = 0;
     let syncedLeads = 0;
+    let skippedProtected = 0;
+    const skippedLeadIds: string[] = [];
+    const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
+    const existingLeadIdRows = db
+      .prepare("SELECT id FROM crm_leads_360 WHERE workspace_id = ?")
+      .all(auth.workspaceId) as Array<{ id: string }>;
+    const existingLeadIds = new Set(existingLeadIdRows.map((r) => r.id));
 
     const tx = db.transaction(() => {
       for (const rawLg of incomingLists) {
@@ -174,12 +186,27 @@ export async function POST(req: NextRequest) {
 
       for (const rawLead of incomingLeads) {
         if (!rawLead || typeof rawLead.id !== "string" || !rawLead.id.trim()) continue;
+        const trimmedId = rawLead.id.trim();
+        const isNewLead = !existingLeadIds.has(trimmedId);
+        if (isNewLead) {
+          const check = filterProtectedProspects(db, registryWs, [
+            {
+              linkedinUrl: rawLead.linkedinUrl,
+              providerId: (rawLead as unknown as { providerId?: string }).providerId,
+            },
+          ]);
+          if (check.skipped > 0) {
+            skippedProtected += 1;
+            skippedLeadIds.push(trimmedId);
+            continue;
+          }
+        }
         const lead = stampMemberOwnership(
           rawLead as unknown as Record<string, unknown>,
           scope
         ) as unknown as Lead360Item;
         upsertLead.run(
-          lead.id.trim(),
+          trimmedId,
           auth.workspaceId,
           lead.listId || "",
           lead.fullName || "Contacto",
@@ -192,6 +219,17 @@ export async function POST(req: NextRequest) {
           nowIso,
           JSON.stringify(lead)
         );
+        existingLeadIds.add(trimmedId);
+        syncRegistryFromLead(db, registryWs, {
+          id: trimmedId,
+          fullName: lead.fullName,
+          linkedinUrl: lead.linkedinUrl,
+          stage: lead.stage,
+          sequenceStatus: lead.sequenceStatus,
+          hasReplied: (lead as unknown as { hasReplied?: boolean }).hasReplied,
+          doNotContact: (lead as unknown as { doNotContact?: boolean }).doNotContact,
+          providerId: (lead as unknown as { providerId?: string }).providerId,
+        });
         syncedLeads += 1;
       }
     });
@@ -202,6 +240,8 @@ export async function POST(req: NextRequest) {
       ok: true,
       syncedLists,
       syncedLeads,
+      skippedProtected,
+      skippedLeadIds,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al guardar leads";

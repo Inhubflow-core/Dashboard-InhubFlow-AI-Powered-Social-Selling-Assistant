@@ -1,6 +1,11 @@
 import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import { unipile } from "@/lib/unipile/client";
+import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  filterProtectedProspects,
+  resolveRegistryWorkspaceId,
+} from "@/lib/prospects/registry";
 import { detectLeadLanguage } from "@/lib/signals/language-detector";
 import { isAuthorEmployeeOrAffiliate, normalizeText } from "@/lib/signals/employee-filter";
 
@@ -1520,14 +1525,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const items = Array.from(leadMap.values());
-    console.log(`[GlobalScan] Escaneo finalizado. Total prospectos calificados verificados de ${countryDef?.name || "la región"}: ${items.length}`);
+    const db = getSocialSellingDb();
+    const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
+    const rawItems = Array.from(leadMap.values());
+    const filtered = filterProtectedProspects(db, registryWs, rawItems);
+    const items = filtered.kept;
+    console.log(`[GlobalScan] Escaneo finalizado. Total prospectos calificados verificados de ${countryDef?.name || "la región"}: ${items.length} (omitidos protegidos: ${filtered.skipped})`);
 
     return NextResponse.json({
       success: true,
       items,
       totalPostsAnalyzed: postsToProcess.length,
       totalLeadsFound: items.length,
+      skippedProtectedCount: filtered.skipped,
       selectedPosts,
       mode: unipile.isSandboxMode() ? "sandbox" : "live",
     });

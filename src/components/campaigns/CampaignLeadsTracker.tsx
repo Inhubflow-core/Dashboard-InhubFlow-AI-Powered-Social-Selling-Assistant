@@ -589,6 +589,12 @@ export function CampaignLeadsTracker({
         if (data.result?.log && onLogGenerated) {
           onLogGenerated(data.result.log);
         }
+      } else if (data.blocked) {
+        setRowNotice({
+          leadId: lead.id,
+          message: `🛡️ Bloqueado por Escudo Anti-Colisión: ${data.label || data.reason || "Prospecto protegido"}`,
+          ok: false,
+        });
       } else {
         const errMessage = data.result?.log?.message || data.error || "Error al ejecutar el paso";
         setRowNotice({
@@ -704,6 +710,17 @@ export function CampaignLeadsTracker({
           if (data.result?.log && onLogGenerated) {
             onLogGenerated(data.result.log);
           }
+        } else if (data.blocked) {
+          currentList = currentList.map((item) =>
+            item.id === lead.id
+              ? {
+                  ...item,
+                  status: "failed" as const,
+                  lastActionTitle: `🛡️ Bloqueado: ${data.label || data.reason || "Protegido"}`,
+                  lastActionAt: "Ahora mismo",
+                }
+              : item
+          );
         }
       } catch {
         // Continuar con el resto del lote

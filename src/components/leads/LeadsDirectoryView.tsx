@@ -7,6 +7,7 @@ import LeadScoreBadge from "@/components/leads/LeadScoreBadge";
 import LeadLanguageBadge from "@/components/leads/LeadLanguageBadge";
 import { exportLeadsToCsv, useLeadsStore } from "@/lib/leads/store";
 import type { CrmStage, Lead360Item, SequenceStatus } from "@/lib/leads/types";
+import { canonicalPersonKey } from "@/lib/prospects/keys";
 import { Link } from "@/i18n/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -58,6 +59,140 @@ export default function LeadsDirectoryView({
   const [manualLanguage, setManualLanguage] = useState<"es" | "pt" | "en">("es");
   const [manualListId, setManualListId] = useState("");
   const [selectedLeadFor360, setSelectedLeadFor360] = useState<Lead360Item | null>(null);
+  const [registryMap, setRegistryMap] = useState<
+    Record<
+      string,
+      {
+        personKey: string;
+        linkedinUrl: string | null;
+        status: string;
+        ownerAccountId: string | null;
+        activeProductKey: string | null;
+        cooldownUntil: string | null;
+      }
+    >
+  >({});
+  const [registryActionBusy, setRegistryActionBusy] = useState(false);
+  const [registryNotice, setRegistryNotice] = useState<string | null>(null);
+
+  const loadProspectRegistry = async () => {
+    try {
+      const res = await fetch("/api/prospects/registry");
+      const data = await res.json();
+      if (!data?.ok || !Array.isArray(data.items)) return;
+      const next: typeof registryMap = {};
+      for (const item of data.items) {
+        if (item?.personKey) next[item.personKey] = item;
+      }
+      setRegistryMap(next);
+    } catch {
+      // ignore network error
+    }
+  };
+
+  useEffect(() => {
+    loadProspectRegistry();
+  }, []);
+
+  const getRegistryEntry = (lead: Lead360Item) => {
+    const key = canonicalPersonKey(
+      lead.linkedinUrl,
+      (lead as unknown as { providerId?: string }).providerId,
+      lead.id
+    );
+    return key ? registryMap[key] : undefined;
+  };
+
+  const getProtectionBadge = (lead: Lead360Item): { label: string; color: string } => {
+    const entry = getRegistryEntry(lead);
+    if (!entry || entry.status === "available") {
+      return {
+        label: "Disponible",
+        color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+      };
+    }
+    if (entry.status === "in_campaign") {
+      const prod = entry.activeProductKey
+        ? entry.activeProductKey.replace(/-/g, " ")
+        : "Oferta Principal";
+      return {
+        label: `En Campaña · ${prod}`,
+        color: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
+      };
+    }
+    if (entry.status === "in_pipeline") {
+      return {
+        label: "Protegido · En Kanban",
+        color: "bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300",
+      };
+    }
+    if (entry.status === "customer") {
+      return {
+        label: "Protegido · Cliente",
+        color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
+      };
+    }
+    if (entry.status === "cooldown") {
+      const until = entry.cooldownUntil ? new Date(entry.cooldownUntil).getTime() : 0;
+      const diffMs = until - Date.now();
+      if (diffMs > 0) {
+        const days = Math.max(1, Math.ceil(diffMs / 86_400_000));
+        return {
+          label: `Enfriamiento (${days}d)`,
+          color: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+        };
+      }
+      return {
+        label: "Disponible",
+        color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+      };
+    }
+    if (entry.status === "do_not_contact") {
+      return {
+        label: "No Contactar",
+        color: "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300",
+      };
+    }
+    return {
+      label: "Disponible",
+      color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+    };
+  };
+
+  const handleToggleDoNotContact = async (lead: Lead360Item) => {
+    const entry = getRegistryEntry(lead);
+    const isBlocked = entry?.status === "do_not_contact";
+    setRegistryActionBusy(true);
+    setRegistryNotice(null);
+    try {
+      const res = await fetch("/api/prospects/registry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: isBlocked ? "clear_do_not_contact" : "do_not_contact",
+          linkedinUrl: lead.linkedinUrl,
+          providerId: (lead as unknown as { providerId?: string }).providerId,
+          fullName: lead.fullName,
+          leadId: lead.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        setRegistryNotice(data?.error || "No se pudo actualizar el estado de protección.");
+      } else {
+        await loadProspectRegistry();
+        setRegistryNotice(
+          isBlocked
+            ? "Estado No Contactar eliminado. El prospecto vuelve a estar Disponible."
+            : "Marcado como No Contactar. Ningún slot podrá prospectarlo."
+        );
+      }
+    } catch {
+      setRegistryNotice("Error de red al actualizar la protección.");
+    } finally {
+      setRegistryActionBusy(false);
+    }
+  };
 
   // Blindaje Anti-Restricciones LinkedIn:
   // Desactivado el scraping automático de resolveProfile en segundo plano al abrir Leads,
@@ -488,10 +623,23 @@ export default function LeadsDirectoryView({
                       </td>
 
                       {/* Columna: Estado Secuencia */}
-                      <td className="py-3.5 pr-6 w-[125px] min-w-[115px] whitespace-nowrap text-left">
-                        <span className={`rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center justify-center ${sequenceBadge.color}`}>
-                          {sequenceBadge.label}
-                        </span>
+                      <td className="py-3.5 pr-6 w-[145px] min-w-[130px] whitespace-nowrap text-left">
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`rounded-full px-3 py-1 text-xs font-semibold inline-flex items-center justify-center ${sequenceBadge.color}`}>
+                            {sequenceBadge.label}
+                          </span>
+                          {(() => {
+                            const prot = getProtectionBadge(lead);
+                            return (
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium inline-flex items-center justify-center max-w-[160px] truncate ${prot.color}`}
+                                title={prot.label}
+                              >
+                                {prot.label}
+                              </span>
+                            );
+                          })()}
+                        </div>
                       </td>
 
                       {/* Columna: Acciones (Ficha y Chat) */}
@@ -677,17 +825,38 @@ export default function LeadsDirectoryView({
             </div>
 
             {/* Botones de Acción */}
-            <div className="flex items-center justify-between pt-4 border-t border-gray-300 dark:border-gray-800">
-              <button
-                type="button"
-                onClick={() => {
-                  deleteLead(selectedLeadFor360.id);
-                  setSelectedLeadFor360(null);
-                }}
-                className="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-900/50 dark:text-red-400"
-              >
-                {t("deleteProspect")}
-              </button>
+            {registryNotice && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+                {registryNotice}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-gray-300 dark:border-gray-800">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteLead(selectedLeadFor360.id);
+                    setSelectedLeadFor360(null);
+                  }}
+                  className="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-900/50 dark:text-red-400"
+                >
+                  {t("deleteProspect")}
+                </button>
+                <button
+                  type="button"
+                  disabled={registryActionBusy}
+                  onClick={() => handleToggleDoNotContact(selectedLeadFor360)}
+                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                    getRegistryEntry(selectedLeadFor360)?.status === "do_not_contact"
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      : "border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+                  }`}
+                >
+                  {getRegistryEntry(selectedLeadFor360)?.status === "do_not_contact"
+                    ? "Quitar No Contactar"
+                    : "No Contactar"}
+                </button>
+              </div>
 
               <div className="flex gap-2">
                 <button

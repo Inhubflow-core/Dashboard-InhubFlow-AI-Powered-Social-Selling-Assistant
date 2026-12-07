@@ -3,6 +3,19 @@ import { getSocialSellingDb } from "@/lib/persistence/db";
 import { unipile } from "@/lib/unipile/client";
 import type { LinearSequenceCampaign } from "./types";
 import {
+  acquireStepLock,
+  canonicalPersonKey,
+  claimProspectForCampaign,
+  evaluateProspectEligibility,
+  getProspectRecord,
+  markProspectStatus,
+  markSequenceFinished,
+  normalizeProductKey,
+  releaseStepLock,
+  resolveRegistryWorkspaceId,
+  touchProspect,
+} from "@/lib/prospects/registry";
+import {
   executeLinearSequenceStepForLead,
   getAccountDailyPacing,
   hydrateAccountDailyPacing,
@@ -98,10 +111,10 @@ function isWithinAccountWorkingSchedule(accMeta: Record<string, any>): boolean {
   }
 }
 
-function resolveWorkspaceAccountForCampaign(
+function getHealthyWorkspaceAccounts(
   workspaceId: string,
   liveByRemoteId: Map<string, any>
-): { remoteId: string; meta: Record<string, any> } | null {
+): Array<{ remoteId: string; meta: Record<string, any> }> {
   const db = getSocialSellingDb();
   const rows = db
     .prepare(
@@ -114,9 +127,11 @@ function resolveWorkspaceAccountForCampaign(
     payload_json: string;
   }>;
 
+  const healthy: Array<{ remoteId: string; meta: Record<string, any> }> = [];
+  const seen = new Set<string>();
   for (const row of rows) {
     const remoteId = cleanRemoteAccountId(row.unipile_account_id || row.id);
-    if (!remoteId) continue;
+    if (!remoteId || seen.has(remoteId)) continue;
     const liveAcc = liveByRemoteId.get(remoteId);
     if (!liveAcc || !isUnipileAccHealthy(liveAcc)) continue;
 
@@ -126,10 +141,18 @@ function resolveWorkspaceAccountForCampaign(
     } catch {
       meta = {};
     }
-    return { remoteId, meta };
+    seen.add(remoteId);
+    healthy.push({ remoteId, meta });
   }
 
-  return null;
+  return healthy;
+}
+
+function resolveWorkspaceAccountForCampaign(
+  workspaceId: string,
+  liveByRemoteId: Map<string, any>
+): { remoteId: string; meta: Record<string, any> } | null {
+  return getHealthyWorkspaceAccounts(workspaceId, liveByRemoteId)[0] || null;
 }
 
 function persistLogAndPacing(
@@ -309,24 +332,12 @@ export async function executeLinearCampaignsCronTick(
         if (subRow?.subscription_status === "canceled") continue;
       }
 
-      const accInfo = resolveWorkspaceAccountForCampaign(ws, liveByRemoteId);
-      if (!accInfo) continue;
-
-      // Hidratar pacing de hoy para esta cuenta desde SQLite
-      const pacingRow = db
-        .prepare(
-          "SELECT invitations_sent, dms_sent, profiles_visited FROM campaign_daily_pacing_v2 WHERE account_id = ? AND action_date = ?"
-        )
-        .get(accInfo.remoteId, today) as
-        | { invitations_sent: number; dms_sent: number; profiles_visited: number }
-        | undefined;
-      if (pacingRow) {
-        hydrateAccountDailyPacing(accInfo.remoteId, {
-          invitationsSent: pacingRow.invitations_sent,
-          dmsSent: pacingRow.dms_sent,
-          profilesVisited: pacingRow.profiles_visited,
-        });
-      }
+      const registryWs = resolveRegistryWorkspaceId(db, ws);
+      const healthyAccounts = getHealthyWorkspaceAccounts(ws, liveByRemoteId);
+      if (healthyAccounts.length === 0) continue;
+      const healthyById = new Map(healthyAccounts.map((a) => [a.remoteId, a]));
+      const defaultAccInfo = resolveWorkspaceAccountForCampaign(ws, liveByRemoteId) || healthyAccounts[0];
+      const hydratedAccounts = new Set<string>();
 
       const listRows = db
         .prepare("SELECT id, assigned_campaign, signal_level FROM crm_lead_lists WHERE workspace_id = ?")
@@ -349,8 +360,6 @@ export async function executeLinearCampaignsCronTick(
 
       for (const leadRow of leadRows) {
         if (totalExecuted >= MAX_TOTAL_STEPS_PER_TICK) break;
-        const usedForAcc = accountStepsUsed.get(accInfo.remoteId) || 0;
-        if (usedForAcc >= MAX_STEPS_PER_ACCOUNT_PER_TICK) break;
 
         let leadMeta: Record<string, any> = {};
         try {
@@ -359,8 +368,59 @@ export async function executeLinearCampaignsCronTick(
           leadMeta = {};
         }
 
+        const personKey = canonicalPersonKey(leadRow.linkedin_url, leadMeta.providerId, leadRow.id);
+
         if (leadMeta.hasReplied || leadRow.stage === "active_conversation") {
+          if (personKey) {
+            markProspectStatus(db, registryWs, {
+              personKey,
+              fullName: leadRow.full_name,
+              linkedinUrl: leadRow.linkedin_url,
+              providerId: leadMeta.providerId,
+              status: "in_pipeline",
+            });
+          }
           continue;
+        }
+
+        // Selección multi-slot respetando el dueño del registro (1 persona = 1 solo slot)
+        const existingRecord = personKey ? getProspectRecord(db, registryWs, personKey) : undefined;
+        let accInfo = defaultAccInfo;
+        if (existingRecord?.owner_account_id) {
+          const ownerClean = cleanRemoteAccountId(existingRecord.owner_account_id);
+          const ownerHealthy = healthyById.get(ownerClean);
+          if (!ownerHealthy) {
+            // El slot dueño no está sano: nunca derivar a otro slot
+            continue;
+          }
+          accInfo = ownerHealthy;
+        } else {
+          const preferredRaw = leadMeta.accountId || leadMeta.assignedAccountId;
+          const preferredClean = cleanRemoteAccountId(preferredRaw);
+          if (preferredClean && healthyById.has(preferredClean)) {
+            accInfo = healthyById.get(preferredClean)!;
+          }
+        }
+
+        const usedForAcc = accountStepsUsed.get(accInfo.remoteId) || 0;
+        if (usedForAcc >= MAX_STEPS_PER_ACCOUNT_PER_TICK) continue;
+
+        if (!hydratedAccounts.has(accInfo.remoteId)) {
+          hydratedAccounts.add(accInfo.remoteId);
+          const pacingRow = db
+            .prepare(
+              "SELECT invitations_sent, dms_sent, profiles_visited FROM campaign_daily_pacing_v2 WHERE account_id = ? AND action_date = ?"
+            )
+            .get(accInfo.remoteId, today) as
+            | { invitations_sent: number; dms_sent: number; profiles_visited: number }
+            | undefined;
+          if (pacingRow) {
+            hydrateAccountDailyPacing(accInfo.remoteId, {
+              invitationsSent: pacingRow.invitations_sent,
+              dmsSent: pacingRow.dms_sent,
+              profilesVisited: pacingRow.profiles_visited,
+            });
+          }
         }
 
         // Emparejar campaña activa de este workspace
@@ -401,6 +461,65 @@ export async function executeLinearCampaignsCronTick(
         }
 
         const currentStep = matchedCampaign.steps[currentStepIndex];
+        const productKey = normalizeProductKey(matchedCampaign.productName);
+        const stepLockId = currentStep?.id || `step-${currentStepIndex}`;
+
+        if (personKey) {
+          const eligibility =
+            currentStepIndex === 0
+              ? claimProspectForCampaign(db, {
+                  workspaceId: registryWs,
+                  personKey,
+                  fullName: leadRow.full_name,
+                  linkedinUrl: leadRow.linkedin_url,
+                  providerId: leadMeta.providerId,
+                  accountId: accInfo.remoteId,
+                  userId: leadMeta.ownerUserId || null,
+                  campaignId: matchedCampaign.id,
+                  productKey,
+                })
+              : evaluateProspectEligibility(db, {
+                  workspaceId: registryWs,
+                  personKey,
+                  accountId: accInfo.remoteId,
+                  campaignId: matchedCampaign.id,
+                  productKey,
+                });
+
+          if (!eligibility.allowed) {
+            const timeline = Array.isArray(leadMeta.timeline) ? leadMeta.timeline : [];
+            timeline.unshift({
+              id: `tl-shield-${Date.now()}`,
+              timestamp: nowIso,
+              title: "Bloqueado por Escudo Anti-Colisión",
+              detail: `Bloqueado por Escudo Anti-Colisión: ${eligibility.label}`,
+              type: "crm",
+            });
+            leadMeta.sequenceStatus = "paused";
+            leadMeta.collisionBlocked = {
+              reason: eligibility.reason,
+              label: eligibility.label,
+              at: nowIso,
+            };
+            leadMeta.timeline = timeline;
+            db.prepare(
+              "UPDATE crm_leads_360 SET sequence_status = 'paused', updated_at = ?, metadata_json = ? WHERE id = ? AND workspace_id = ?"
+            ).run(nowIso, JSON.stringify(leadMeta), leadRow.id, ws);
+            continue;
+          }
+
+          const locked = acquireStepLock(db, {
+            workspaceId: registryWs,
+            personKey,
+            campaignId: matchedCampaign.id,
+            stepId: stepLockId,
+            accountId: accInfo.remoteId,
+          });
+          if (!locked) {
+            continue;
+          }
+        }
+
         const leadState: LeadCampaignState = {
           leadId: leadRow.id,
           leadName: leadRow.full_name,
@@ -432,6 +551,14 @@ export async function executeLinearCampaignsCronTick(
           persistLogAndPacing(ws, accInfo.remoteId, stepRes.log);
 
           if (!stepRes.success) {
+            if (personKey) {
+              releaseStepLock(db, {
+                workspaceId: registryWs,
+                personKey,
+                campaignId: matchedCampaign.id,
+                stepId: stepLockId,
+              });
+            }
             if (stepRes.log.status === "rate_limited") {
               accountStepsUsed.set(accInfo.remoteId, MAX_STEPS_PER_ACCOUNT_PER_TICK);
             }
@@ -442,6 +569,12 @@ export async function executeLinearCampaignsCronTick(
           accountStepsUsed.set(accInfo.remoteId, usedForAcc + 1);
 
           const isDone = stepRes.isSequenceCompleted;
+          if (personKey) {
+            touchProspect(db, registryWs, personKey);
+            if (isDone) {
+              markSequenceFinished(db, registryWs, personKey);
+            }
+          }
           const nextStep = !isDone ? matchedCampaign.steps[stepRes.nextStepIndex] : undefined;
           const delayDays = Math.max(0, Number(nextStep?.delayDaysBefore || 0));
           // Mínimo 15 minutos entre pasos consecutivos del mismo lead para ritmo humano natural
@@ -486,6 +619,14 @@ export async function executeLinearCampaignsCronTick(
 
           if (isDone) totalCompleted++;
         } catch (err) {
+          if (personKey) {
+            releaseStepLock(db, {
+              workspaceId: registryWs,
+              personKey,
+              campaignId: matchedCampaign.id,
+              stepId: stepLockId,
+            });
+          }
           errors.push({
             workspaceId: ws,
             leadId: leadRow.id,

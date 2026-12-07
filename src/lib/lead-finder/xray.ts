@@ -400,9 +400,13 @@ export async function searchLinkedInWithXRay(
         seenUrls.add(cleanUrl);
         newRawUrlsOnPage += 1;
 
+        const normUrl = cleanUrl.toLowerCase().replace(/\/+$/, "");
         if (options.excludeExisting && options.existingUrls) {
-          const normUrl = cleanUrl.toLowerCase().replace(/\/+$/, "");
           if (options.existingUrls.has(normUrl)) continue;
+        }
+        if (options.protectedUrls && options.protectedUrls.has(normUrl)) {
+          if (options.skipStats) options.skipStats.protectedSkipped += 1;
+          continue;
         }
 
         const parsed = parseXRaySnippet(

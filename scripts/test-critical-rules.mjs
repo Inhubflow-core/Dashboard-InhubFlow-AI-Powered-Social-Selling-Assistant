@@ -3850,6 +3850,142 @@ assert(
   'Lead Finder X-Ray evita envoltorios google.com/goto con gl="us", procesa subtitle y divide lotes para alto volumen (250 leads)'
 );
 
+// --- Escudo Anti-Colisión Multi-Slot, Candado por Paso, Producto y Protección Kanban ---
+const shieldDbCode = fs.readFileSync('src/lib/persistence/db.ts', 'utf8');
+const shieldRegistryCode = fs.readFileSync('src/lib/prospects/registry.ts', 'utf8');
+const shieldCronCode = fs.readFileSync('src/lib/campaigns/cron-worker.ts', 'utf8');
+const shieldRunCode = fs.readFileSync('src/app/api/campaigns/run/route.ts', 'utf8');
+const shieldPipelineCode = fs.readFileSync('src/app/api/pipeline/route.ts', 'utf8');
+
+assert(
+  shieldDbCode.includes('workspace_prospect_registry') &&
+    shieldDbCode.includes('prospect_step_locks') &&
+    shieldDbCode.includes('workspace_prospect_product_history') &&
+    shieldRegistryCode.includes('claimProspectForCampaign') &&
+    shieldRegistryCode.includes('acquireStepLock') &&
+    shieldRegistryCode.includes('PROSPECT_COOLDOWN_DAYS = 30') &&
+    shieldRegistryCode.includes('resolveRegistryWorkspaceId') &&
+    shieldRegistryCode.includes('filterProtectedProspects'),
+  'Esquema SQLite y módulo registry.ts definen registro multi-slot, candados por paso, historial de producto y enfriamiento 30d'
+);
+assert(
+  shieldCronCode.includes('claimProspectForCampaign') &&
+    shieldCronCode.includes('acquireStepLock') &&
+    shieldCronCode.includes('markSequenceFinished'),
+  'cron-worker.ts aplica claim multi-slot, candado atómico por paso y enfriamiento al terminar'
+);
+assert(
+  shieldRunCode.includes('blocked: true') &&
+    shieldRunCode.includes('acquireStepLock'),
+  'campaigns/run/route.ts bloquea con 409 (blocked: true) y candado por paso en ejecución manual'
+);
+assert(
+  leadFinderApiCode.includes('skippedProtectedCount') &&
+    shieldPipelineCode.includes('syncRegistryFromPipelineStage'),
+  'Lead Finder reporta skippedProtectedCount y Pipeline Kanban sincroniza estados protegidos en registro'
+);
+
+// Simulación en SQLite del Escudo Anti-Colisión Multi-Slot
+db.exec(`
+  CREATE TABLE IF NOT EXISTS workspace_prospect_registry (
+    workspace_id TEXT NOT NULL,
+    person_key TEXT NOT NULL,
+    full_name TEXT,
+    linkedin_url TEXT,
+    provider_id TEXT,
+    owner_account_id TEXT,
+    owner_user_id TEXT,
+    status TEXT NOT NULL DEFAULT 'available',
+    active_campaign_id TEXT,
+    active_product_key TEXT,
+    last_touch_at TEXT,
+    cooldown_until TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, person_key)
+  );
+  CREATE TABLE IF NOT EXISTS workspace_prospect_product_history (
+    workspace_id TEXT NOT NULL,
+    person_key TEXT NOT NULL,
+    product_key TEXT NOT NULL,
+    campaign_id TEXT,
+    owner_account_id TEXT,
+    first_contact_at TEXT NOT NULL,
+    last_contact_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, person_key, product_key)
+  );
+  CREATE TABLE IF NOT EXISTS prospect_step_locks (
+    workspace_id TEXT NOT NULL,
+    person_key TEXT NOT NULL,
+    campaign_id TEXT NOT NULL,
+    step_id TEXT NOT NULL,
+    account_id TEXT,
+    locked_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, person_key, campaign_id, step_id)
+  );
+`);
+
+const simNowIso = new Date().toISOString();
+db.prepare(`
+  INSERT INTO workspace_prospect_registry (
+    workspace_id, person_key, full_name, owner_account_id, status, active_campaign_id, active_product_key, last_touch_at, updated_at
+  ) VALUES ('ws-shield', 'li:juan', 'Juan Perez', 'slotA', 'in_campaign', 'camp-1', 'oferta-principal', ?, ?)
+`).run(simNowIso, simNowIso);
+db.prepare(`
+  INSERT INTO workspace_prospect_product_history (
+    workspace_id, person_key, product_key, campaign_id, owner_account_id, first_contact_at, last_contact_at
+  ) VALUES ('ws-shield', 'li:juan', 'oferta-principal', 'camp-1', 'slotA', ?, ?)
+`).run(simNowIso, simNowIso);
+
+function simEvaluate(ws, personKey, accountId, campaignId, productKey, nowMs) {
+  const rec = db.prepare('SELECT * FROM workspace_prospect_registry WHERE workspace_id = ? AND person_key = ?').get(ws, personKey);
+  const hist = db.prepare('SELECT campaign_id FROM workspace_prospect_product_history WHERE workspace_id = ? AND person_key = ? AND product_key = ?').get(ws, personKey, productKey);
+  if (!rec || rec.status === 'available') {
+    if (hist && hist.campaign_id !== campaignId) return { allowed: false, reason: 'same_product' };
+    return { allowed: true };
+  }
+  if (rec.status === 'in_campaign') {
+    if (rec.owner_account_id === accountId && rec.active_campaign_id === campaignId) return { allowed: true };
+    return { allowed: false, reason: rec.owner_account_id !== accountId ? 'other_slot' : 'other_campaign' };
+  }
+  if (rec.status === 'cooldown') {
+    if (hist) return { allowed: false, reason: 'same_product' };
+    const until = rec.cooldown_until ? new Date(rec.cooldown_until).getTime() : 0;
+    if (until > nowMs) return { allowed: false, reason: 'cooldown' };
+    return { allowed: true };
+  }
+  return { allowed: false, reason: rec.status };
+}
+
+assert(
+  simEvaluate('ws-shield', 'li:juan', 'slotB', 'camp-1', 'oferta-principal', Date.now()).allowed === false,
+  'Escudo Anti-Colisión bloquea a slotB cuando li:juan pertenece a slotA'
+);
+
+const lock1 = db.prepare(`
+  INSERT OR IGNORE INTO prospect_step_locks (workspace_id, person_key, campaign_id, step_id, account_id, locked_at)
+  VALUES ('ws-shield', 'li:juan', 'camp-1', 'step-1', 'slotA', ?)
+`).run(simNowIso);
+const lock2 = db.prepare(`
+  INSERT OR IGNORE INTO prospect_step_locks (workspace_id, person_key, campaign_id, step_id, account_id, locked_at)
+  VALUES ('ws-shield', 'li:juan', 'camp-1', 'step-1', 'slotA', ?)
+`).run(simNowIso);
+assert(
+  lock1.changes === 1 && lock2.changes === 0,
+  'Candado atómico por paso (INSERT OR IGNORE) permite primer envío (changes=1) y bloquea duplicado (changes=0)'
+);
+
+const pastCooldownIso = new Date(Date.now() - 86_400_000).toISOString();
+db.prepare(`
+  UPDATE workspace_prospect_registry
+  SET status = 'cooldown', active_campaign_id = NULL, cooldown_until = ?
+  WHERE workspace_id = 'ws-shield' AND person_key = 'li:juan'
+`).run(pastCooldownIso);
+assert(
+  simEvaluate('ws-shield', 'li:juan', 'slotA', 'camp-2', 'oferta-principal', Date.now()).allowed === false &&
+    simEvaluate('ws-shield', 'li:juan', 'slotA', 'camp-2', 'otro-producto', Date.now()).allowed === true,
+  'En cooldown expirado, el mismo producto sigue bloqueado permanentemente y otro producto distinto queda permitido'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

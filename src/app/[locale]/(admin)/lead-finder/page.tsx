@@ -74,6 +74,7 @@ export default function LeadFinderPage() {
     totalFound: number;
     importedCount: number;
     updatedCount: number;
+    skippedProtectedCount?: number;
   } | null>(null);
 
   const [showSynonymsModal, setShowSynonymsModal] = useState(false);
@@ -275,6 +276,7 @@ export default function LeadFinderPage() {
                 totalFound: payload.totalFound || 0,
                 importedCount: payload.importedCount || 0,
                 updatedCount: payload.updatedCount || 0,
+                skippedProtectedCount: Number(payload.skippedProtectedCount || 0),
               });
 
               // Sincronizar caché local de Leads y Listas para reflejo inmediato
@@ -376,6 +378,9 @@ export default function LeadFinderPage() {
               </p>
               <p className="text-emerald-700 dark:text-emerald-400">
                 {completedResult.importedCount} nuevos · {completedResult.updatedCount} actualizados · Fuente: Lead Finder
+                {completedResult.skippedProtectedCount && completedResult.skippedProtectedCount > 0
+                  ? ` · ${completedResult.skippedProtectedCount} omitidos automáticamente por estar ya en campaña o en el Kanban de tu equipo`
+                  : ""}
               </p>
             </div>
           </div>

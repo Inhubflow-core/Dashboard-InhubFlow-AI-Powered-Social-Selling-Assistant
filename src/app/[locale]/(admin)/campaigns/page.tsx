@@ -620,6 +620,9 @@ export default function CampaignsPage() {
         }
         setTimeout(() => setRunnerNotice(null), 6000);
         setRunnerLogs(data.logs || []);
+      } else if (data.blocked) {
+        setRunnerNotice(`🛡️ Bloqueado por Escudo Anti-Colisión: ${data.label || data.reason || "Prospecto protegido"}`);
+        setTimeout(() => setRunnerNotice(null), 6000);
       } else {
         setRunnerNotice(`[Error] ${data.error || "No se pudo ejecutar el paso"}`);
         setTimeout(() => setRunnerNotice(null), 6000);
@@ -666,6 +669,9 @@ export default function CampaignsPage() {
         setTimeout(() => setRunnerNotice(null), 6000);
         setRunnerLogs(data.logs || []);
         setSimulatedStepIndex(0);
+      } else if (data.blocked) {
+        setRunnerNotice(`🛡️ Bloqueado por Escudo Anti-Colisión: ${data.label || data.reason || "Prospecto protegido"}`);
+        setTimeout(() => setRunnerNotice(null), 6000);
       } else {
         setRunnerNotice(`[Error] ${data.error || "No se pudo ejecutar la secuencia"}`);
         setTimeout(() => setRunnerNotice(null), 6000);
@@ -881,7 +887,31 @@ export default function CampaignsPage() {
 
         {/* Barra inferior separada por border-t: Información contextual de la lista vinculada o resumen y botón Añadir Paso */}
         <div className="border-t border-gray-300 px-6 py-3.5 dark:border-gray-800 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <div
+              className="flex items-center gap-1.5 shrink-0"
+              title="Evita ofrecer el mismo producto dos veces a la misma persona"
+            >
+              <Shield className="size-3.5 text-brand-500 shrink-0" />
+              <label className="text-xs font-semibold text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                Producto / Oferta:
+              </label>
+              <input
+                type="text"
+                value={activeCampaign.productName ?? "Oferta Principal"}
+                onChange={(e) =>
+                  updateActiveCampaign((c) => ({
+                    ...c,
+                    productName: e.target.value,
+                    updatedAt: new Date().toISOString(),
+                  }))
+                }
+                placeholder="Oferta Principal"
+                title="Evita ofrecer el mismo producto dos veces a la misma persona"
+                className="w-40 rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs font-medium text-gray-800 focus:border-brand-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+              />
+            </div>
+
             {linkedList ? (
               <div className="flex items-center gap-2 min-w-0">
                 <span className="inline-flex size-6 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-400">

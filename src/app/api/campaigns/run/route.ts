@@ -15,6 +15,18 @@ import { getStoredWorkflow } from "@/lib/campaigns/store";
 import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { unipile } from "@/lib/unipile/client";
+import {
+  acquireStepLock,
+  canonicalPersonKey,
+  claimProspectForCampaign,
+  evaluateProspectEligibility,
+  hasAnyStepLock,
+  markSequenceFinished,
+  normalizeProductKey,
+  releaseStepLock,
+  resolveRegistryWorkspaceId,
+  touchProspect,
+} from "@/lib/prospects/registry";
 
 function persistExecutionLogs(logs: CampaignExecutionLog[], workspaceId = "default") {
   if (!logs || logs.length === 0) return;
@@ -193,14 +205,74 @@ export async function POST(req: NextRequest) {
       const campaign = body.campaign as LinearSequenceCampaign;
       const stepIndex = typeof body.stepIndex === "number" ? body.stepIndex : 0;
       const isDryRun = body.dryRun ?? false;
+      const personKey = !isDryRun
+        ? canonicalPersonKey(body.linkedinUrl, body.providerId, null)
+        : null;
+      const db = personKey ? getSocialSellingDb() : null;
+      const registryWs = db ? resolveRegistryWorkspaceId(db, activeWs) : activeWs;
+      const productKey = normalizeProductKey(campaign.productName);
 
       if (body.runAll === true) {
+        if (personKey && db) {
+          const eligibility = claimProspectForCampaign(db, {
+            workspaceId: registryWs,
+            personKey,
+            fullName: sampleLead.leadName,
+            linkedinUrl: sampleLead.linkedinUrl,
+            providerId: sampleLead.providerId,
+            accountId: resolvedAccountId,
+            userId: auth.isCron ? null : auth.effectiveUser.id,
+            campaignId: campaign.id,
+            productKey,
+          });
+          if (!eligibility.allowed) {
+            return NextResponse.json(
+              { ok: false, blocked: true, reason: eligibility.reason, label: eligibility.label },
+              { status: 409 }
+            );
+          }
+          if (
+            hasAnyStepLock(db, registryWs, personKey, campaign.id) ||
+            !acquireStepLock(db, {
+              workspaceId: registryWs,
+              personKey,
+              campaignId: campaign.id,
+              stepId: "__run_all__",
+              accountId: resolvedAccountId,
+            })
+          ) {
+            return NextResponse.json(
+              {
+                ok: false,
+                blocked: true,
+                reason: "step_locked",
+                label: "Paso ya ejecutado o en curso",
+              },
+              { status: 409 }
+            );
+          }
+        }
+
         const result = await executeAllLinearSequenceStepsForLead({
           campaign,
           leadState: sampleLead,
           accountId: resolvedAccountId,
           dryRun: isDryRun,
         });
+
+        if (personKey && db) {
+          if (!result.success) {
+            releaseStepLock(db, {
+              workspaceId: registryWs,
+              personKey,
+              campaignId: campaign.id,
+              stepId: "__run_all__",
+            });
+          } else {
+            touchProspect(db, registryWs, personKey);
+            markSequenceFinished(db, registryWs, personKey);
+          }
+        }
 
         persistPacingToDb(resolvedAccountId);
         persistExecutionLogs(result.logs, activeWs);
@@ -215,6 +287,56 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      const stepId = campaign.steps?.[stepIndex]?.id || `step-${stepIndex}`;
+      if (personKey && db) {
+        const eligibility =
+          stepIndex === 0
+            ? claimProspectForCampaign(db, {
+                workspaceId: registryWs,
+                personKey,
+                fullName: sampleLead.leadName,
+                linkedinUrl: sampleLead.linkedinUrl,
+                providerId: sampleLead.providerId,
+                accountId: resolvedAccountId,
+                userId: auth.isCron ? null : auth.effectiveUser.id,
+                campaignId: campaign.id,
+                productKey,
+              })
+            : evaluateProspectEligibility(db, {
+                workspaceId: registryWs,
+                personKey,
+                accountId: resolvedAccountId,
+                campaignId: campaign.id,
+                productKey,
+              });
+
+        if (!eligibility.allowed) {
+          return NextResponse.json(
+            { ok: false, blocked: true, reason: eligibility.reason, label: eligibility.label },
+            { status: 409 }
+          );
+        }
+
+        const locked = acquireStepLock(db, {
+          workspaceId: registryWs,
+          personKey,
+          campaignId: campaign.id,
+          stepId,
+          accountId: resolvedAccountId,
+        });
+        if (!locked) {
+          return NextResponse.json(
+            {
+              ok: false,
+              blocked: true,
+              reason: "step_locked",
+              label: "Paso ya ejecutado o en curso",
+            },
+            { status: 409 }
+          );
+        }
+      }
+
       const result = await executeLinearSequenceStepForLead({
         campaign,
         stepIndex,
@@ -222,6 +344,22 @@ export async function POST(req: NextRequest) {
         accountId: resolvedAccountId,
         dryRun: isDryRun,
       });
+
+      if (personKey && db) {
+        if (!result.success) {
+          releaseStepLock(db, {
+            workspaceId: registryWs,
+            personKey,
+            campaignId: campaign.id,
+            stepId,
+          });
+        } else {
+          touchProspect(db, registryWs, personKey);
+          if (result.isSequenceCompleted) {
+            markSequenceFinished(db, registryWs, personKey);
+          }
+        }
+      }
 
       persistPacingToDb(resolvedAccountId);
       if (result.log) persistExecutionLogs([result.log], activeWs);

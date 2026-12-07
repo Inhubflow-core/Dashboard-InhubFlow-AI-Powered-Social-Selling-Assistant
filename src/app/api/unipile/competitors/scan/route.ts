@@ -1,6 +1,11 @@
 ﻿import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import { unipile } from "@/lib/unipile/client";
+import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  filterProtectedProspects,
+  resolveRegistryWorkspaceId,
+} from "@/lib/prospects/registry";
 
 function extractIdentifier(url: string): string {
   try {
@@ -459,13 +464,18 @@ export async function POST(req: NextRequest) {
       };
     });
 
+    const db = getSocialSellingDb();
+    const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
+    const filtered = filterProtectedProspects(db, registryWs, Array.from(leadMap.values()));
+
     return NextResponse.json({
-      items: Array.from(leadMap.values()),
+      items: filtered.kept,
       postsScanned: postsToProcess.length,
       scannedPosts,
       excludedEmployeesCount,
+      skippedProtectedCount: filtered.skipped,
       batchLimit,
-      leadsExtractedCount: leadMap.size,
+      leadsExtractedCount: filtered.kept.length,
       source: "unipile_live",
     });
   } catch (error) {

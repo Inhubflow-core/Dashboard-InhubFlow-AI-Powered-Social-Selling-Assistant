@@ -580,7 +580,13 @@ export default function MyPostsSignalRadarView({
         lastScanAtIso: new Date().toISOString(),
       });
 
-      if (rawComments.length === 0) {
+      const skippedCount = Number(data.skippedProtectedCount || 0);
+      const skippedSuffix =
+        skippedCount > 0
+          ? ` · ${skippedCount} omitidos automáticamente por estar ya en campaña o en el Kanban de tu equipo.`
+          : "";
+
+      if (rawComments.length === 0 && skippedCount === 0) {
         setScanFeedback({
           type: "success",
           text: t("feedbackScanNoComments"),
@@ -589,13 +595,20 @@ export default function MyPostsSignalRadarView({
       } else if (matchingComments.length === 0) {
         setScanFeedback({
           type: "success",
-          text: t("feedbackScanNoKeyword", { total: rawComments.length, keyword: mon.keyword }),
+          text:
+            t("feedbackScanNoKeyword", { total: rawComments.length, keyword: mon.keyword }) +
+            skippedSuffix,
           listId: targetList.id,
         });
       } else {
         setScanFeedback({
           type: "success",
-          text: t("feedbackScanSuccess", { count: matchingComments.length, keyword: mon.keyword, leads: newLeadsToAdd.length }),
+          text:
+            t("feedbackScanSuccess", {
+              count: matchingComments.length,
+              keyword: mon.keyword,
+              leads: newLeadsToAdd.length,
+            }) + skippedSuffix,
           listId: targetList.id,
         });
       }

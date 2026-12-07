@@ -96,6 +96,8 @@ export interface LinearSequenceCampaign {
   status: "active" | "paused";
   targetListId?: string;
   targetListName?: string;
+  /** Producto/oferta de la campaña: evita ofrecer lo mismo dos veces a la misma persona. */
+  productName?: string;
   steps: SequenceStepItem[];
   dailyLimits: {
     maxVisitsPerDay: number;

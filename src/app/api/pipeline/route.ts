@@ -1,5 +1,9 @@
 import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  resolveRegistryWorkspaceId,
+  syncRegistryFromPipelineStage,
+} from "@/lib/prospects/registry";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -66,16 +70,41 @@ export async function PUT(req: NextRequest) {
           payload_json = excluded.payload_json
         WHERE pipeline_deals_v2.workspace_id = excluded.workspace_id
       `);
+      const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
+      const findLeadStmt = db.prepare(
+        "SELECT full_name, linkedin_url, metadata_json FROM crm_leads_360 WHERE id = ? AND workspace_id = ?"
+      );
       for (const deal of items) {
         if (!deal || typeof deal.id !== "string" || !deal.id.trim()) continue;
+        const leadId = typeof deal.leadId === "string" ? deal.leadId : null;
+        const stageId = String(deal.stageId || "lead_captured");
         stmt.run(
           deal.id,
           auth.workspaceId,
-          typeof deal.leadId === "string" ? deal.leadId : null,
-          String(deal.stageId || "lead_captured"),
+          leadId,
+          stageId,
           now,
           JSON.stringify(deal)
         );
+        if (leadId) {
+          const leadRow = findLeadStmt.get(leadId, auth.workspaceId) as
+            | { full_name: string; linkedin_url: string | null; metadata_json: string }
+            | undefined;
+          let providerId: string | null = null;
+          if (leadRow?.metadata_json) {
+            try {
+              const parsed = JSON.parse(leadRow.metadata_json) as { providerId?: string };
+              providerId = parsed.providerId || null;
+            } catch {}
+          }
+          syncRegistryFromPipelineStage(db, registryWs, {
+            linkedinUrl: leadRow?.linkedin_url || null,
+            providerId,
+            fullName: leadRow?.full_name || (typeof deal.leadName === "string" ? deal.leadName : null),
+            leadId,
+            stageId,
+          });
+        }
       }
     });
 

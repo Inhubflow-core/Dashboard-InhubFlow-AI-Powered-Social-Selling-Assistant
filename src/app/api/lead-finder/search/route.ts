@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import {
+  getProtectedUrlSet,
+  resolveRegistryWorkspaceId,
+} from "@/lib/prospects/registry";
+import {
   searchLinkedInWithXRay,
   XRaySearchError,
   type LeadFinderProfile,
@@ -215,6 +219,9 @@ export async function POST(req: NextRequest) {
 
   const keywordList = [title, company, keywords].filter(Boolean);
   const existingUrls = excludeExisting ? getExistingLinkedInUrls(auth.workspaceId) : undefined;
+  const db = getSocialSellingDb();
+  const protectedUrls = getProtectedUrlSet(db, resolveRegistryWorkspaceId(db, auth.workspaceId));
+  const skipStats = { protectedSkipped: 0 };
 
   if (!stream) {
     try {
@@ -230,6 +237,8 @@ export async function POST(req: NextRequest) {
         excludeExisting,
         showSimilarJobs,
         existingUrls,
+        protectedUrls,
+        skipStats,
       });
 
       const saved =
@@ -246,6 +255,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         totalFound: profiles.length,
+        skippedProtectedCount: skipStats.protectedSkipped,
         listId: saved?.list.id || "",
         listName: saved?.list.name || cleanListName,
         importedCount: saved?.importedCount || 0,
@@ -292,6 +302,8 @@ export async function POST(req: NextRequest) {
             excludeExisting,
             showSimilarJobs,
             existingUrls,
+            protectedUrls,
+            skipStats,
           },
           (progress) => {
             send("progress", progress);
@@ -323,6 +335,7 @@ export async function POST(req: NextRequest) {
           listName: saved?.list.name || cleanListName,
           importedCount: saved?.importedCount || 0,
           updatedCount: saved?.updatedCount || 0,
+          skippedProtectedCount: skipStats.protectedSkipped,
           totalFound: profiles.length,
           list: saved?.list || null,
           leads: saved?.leads || [],

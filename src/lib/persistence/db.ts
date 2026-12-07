@@ -35,6 +35,7 @@ function openDatabase(): Database.Database {
   ensurePipelineSchema(db);
   ensureSaasSubscribersSchema(db);
   ensureAgentSessionsSchema(db);
+  ensureProspectRegistrySchema(db);
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
     const { seedDemoWorkspace } = require("./demo-seed") as typeof import("./demo-seed");
     seedDemoWorkspace(db);
@@ -614,6 +615,48 @@ export function ensureAgentSessionsSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_agent_messages_session_time
       ON agent_messages_v1(session_id, created_at ASC);
+  `);
+}
+
+export function ensureProspectRegistrySchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS workspace_prospect_registry (
+      workspace_id TEXT NOT NULL,
+      person_key TEXT NOT NULL,
+      full_name TEXT,
+      linkedin_url TEXT,
+      provider_id TEXT,
+      owner_account_id TEXT,
+      owner_user_id TEXT,
+      status TEXT NOT NULL DEFAULT 'available',
+      active_campaign_id TEXT,
+      active_product_key TEXT,
+      last_touch_at TEXT,
+      cooldown_until TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, person_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_prospect_registry_status
+      ON workspace_prospect_registry(workspace_id, status);
+    CREATE TABLE IF NOT EXISTS workspace_prospect_product_history (
+      workspace_id TEXT NOT NULL,
+      person_key TEXT NOT NULL,
+      product_key TEXT NOT NULL,
+      campaign_id TEXT,
+      owner_account_id TEXT,
+      first_contact_at TEXT NOT NULL,
+      last_contact_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, person_key, product_key)
+    );
+    CREATE TABLE IF NOT EXISTS prospect_step_locks (
+      workspace_id TEXT NOT NULL,
+      person_key TEXT NOT NULL,
+      campaign_id TEXT NOT NULL,
+      step_id TEXT NOT NULL,
+      account_id TEXT,
+      locked_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, person_key, campaign_id, step_id)
+    );
   `);
 }
 

@@ -1,6 +1,11 @@
 import { requireAuth } from '@/lib/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
+import { getSocialSellingDb } from '@/lib/persistence/db';
+import {
+  filterProtectedProspects,
+  resolveRegistryWorkspaceId,
+} from '@/lib/prospects/registry';
 
 export function extractLinkedInActivityUrn(input: string): string {
   if (!input || typeof input !== 'string') return '';
@@ -149,7 +154,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     const rawComments = commentsResult.status === 'fulfilled' ? commentsResult.value.items || [] : [];
-    const normalizedComments = rawComments.map((c: any) => {
+    const mappedComments = rawComments.map((c: any) => {
       const authorStr = typeof c.author === 'string' ? c.author : (c.author?.name || '');
       const details = c.author_details || {};
       const authorObj = typeof c.author === 'object' && c.author !== null ? c.author : {};
@@ -205,6 +210,16 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    const db = getSocialSellingDb();
+    const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
+    const commentCandidates = mappedComments.map((c: any) => ({
+      ...c,
+      linkedinUrl: c?.author?.profile_url || '',
+      providerId: c?.author?.id || undefined,
+    }));
+    const filteredComments = filterProtectedProspects(db, registryWs, commentCandidates);
+    const normalizedComments = filteredComments.kept;
+
     const reactions = reactionsResult.status === 'fulfilled' ? reactionsResult.value.items || [] : [];
     const postDetails = postResult.status === 'fulfilled' ? postResult.value : null;
 
@@ -212,7 +227,8 @@ export async function GET(req: NextRequest) {
       ok: true,
       postId,
       post: postDetails,
-      totalCommentsCount: normalizedComments.length,
+      totalCommentsCount: mappedComments.length,
+      skippedProtectedCount: filteredComments.skipped,
       comments: normalizedComments.slice(0, limit),
       reactions,
       mode: unipile.isSandboxMode() ? 'sandbox' : 'live',
