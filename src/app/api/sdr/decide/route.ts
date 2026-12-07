@@ -2,6 +2,8 @@ import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import { runSdrDecision, type SdrSimulationOutput } from "@/lib/sdr/simulation-engine";
 import type { KnowledgeSource, SdrAgentConfig } from "@/lib/sdr/types";
+import { getSocialSellingDb } from "@/lib/persistence/db";
+import { createNotification } from "@/lib/notifications/service";
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -31,8 +33,41 @@ export async function POST(req: NextRequest) {
       knowledgeSources,
     });
 
+    const notifySdrEvent = (decision: SdrSimulationOutput) => {
+      if (body?.dryRun) return;
+      try {
+        const db = getSocialSellingDb();
+        if (decision.requiresHuman) {
+          createNotification(db, {
+            workspaceId: auth.workspaceId,
+            targetUserId: auth.effectiveUser.id,
+            category: "sdr_handoff",
+            severity: "urgent",
+            title: `Handoff IA → Humano: ${senderName || "Prospecto"}`,
+            message: inboundText.slice(0, 140),
+            actionUrl: senderName ? `/inbox?leadName=${encodeURIComponent(senderName)}` : "/sdr",
+            entityKey: `handoff:${senderName || "lead"}`,
+          });
+        } else if (config.mode === "copilot") {
+          createNotification(db, {
+            workspaceId: auth.workspaceId,
+            targetUserId: auth.effectiveUser.id,
+            category: "sdr_approval",
+            severity: "high",
+            title: "Respuesta SDR lista para aprobar",
+            message: `${senderName || "Prospecto"}: ${inboundText.slice(0, 110)}`,
+            actionUrl: "/sdr",
+            entityKey: `approval:${senderName || "lead"}`,
+          });
+        }
+      } catch (notifErr) {
+        console.warn("[api/sdr/decide] Error creando notificación:", notifErr);
+      }
+    };
+
     const apiKey = (process.env.GEMINI_API_KEY || "").trim();
     if (!apiKey || baseDecision.requiresHuman || baseDecision.intent === "unsubscribe") {
+      notifySdrEvent(baseDecision);
       return NextResponse.json({
         ok: true,
         mode: "deterministic",
@@ -98,15 +133,17 @@ Responde en el idioma del prospecto (${baseDecision.detectedLanguage}), de forma
             const json = await res.json();
             const aiReply = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
             if (aiReply && aiReply.length > 10) {
+              const aiDecision: SdrSimulationOutput = {
+                ...baseDecision,
+                replyDraft: aiReply,
+                latencyMs: Math.max(120, Date.now() - start),
+                model,
+              };
+              notifySdrEvent(aiDecision);
               return NextResponse.json({
                 ok: true,
                 mode: "ai_grounded",
-                decision: {
-                  ...baseDecision,
-                  replyDraft: aiReply,
-                  latencyMs: Math.max(120, Date.now() - start),
-                  model,
-                },
+                decision: aiDecision,
               });
             }
           }
@@ -118,6 +155,7 @@ Responde en el idioma del prospecto (${baseDecision.detectedLanguage}), de forma
       console.warn("[api/sdr/decide] Fallback a motor determinista:", aiErr);
     }
 
+    notifySdrEvent(baseDecision);
     return NextResponse.json({
       ok: true,
       mode: "deterministic_fallback",

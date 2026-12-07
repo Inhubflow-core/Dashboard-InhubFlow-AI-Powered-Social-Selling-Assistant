@@ -3986,6 +3986,39 @@ assert(
   'En cooldown expirado, el mismo producto sigue bloqueado permanentemente y otro producto distinto queda permitido'
 );
 
+// --- Centro de Notificaciones en Tiempo Real ---
+const notifServiceCode = fs.readFileSync('src/lib/notifications/service.ts', 'utf8');
+const notifApiCode = fs.readFileSync('src/app/api/notifications/route.ts', 'utf8');
+const notifDropdownCode = fs.readFileSync('src/components/header/NotificationDropdown.tsx', 'utf8');
+const sdrDecideCode = fs.readFileSync('src/app/api/sdr/decide/route.ts', 'utf8');
+const viralSchedulerCode = fs.readFileSync('src/lib/viral-posts/scheduler.ts', 'utf8');
+const notifWebhookCode = fs.readFileSync('src/lib/persistence/webhook-service.ts', 'utf8');
+
+assert(
+  shieldDbCode.includes('workspace_notifications_v1') &&
+    shieldDbCode.includes('ensureNotificationsSchema') &&
+    notifServiceCode.includes('createNotification') &&
+    notifServiceCode.includes('listNotificationsForAuth') &&
+    notifServiceCode.includes('markNotificationsRead') &&
+    notifApiCode.includes('listNotificationsForAuth'),
+  'Centro de Notificaciones respaldado en SQLite con service.ts y /api/notifications'
+);
+assert(
+  !notifDropdownCode.includes('Terry Franci') &&
+    !notifDropdownCode.includes('Nganter App') &&
+    notifDropdownCode.includes('/api/notifications') &&
+    notifDropdownCode.includes('AudioContext') &&
+    notifDropdownCode.includes('toggleSound'),
+  'NotificationDropdown.tsx elimina mocks del template y usa alertas reales con sonido y control de silencio'
+);
+assert(
+  notifWebhookCode.includes('createNotification') &&
+    sdrDecideCode.includes('createNotification') &&
+    viralSchedulerCode.includes('createNotification') &&
+    shieldCronCode.includes('createNotification'),
+  'Los 7 disparadores reales (Webhook, SDR, Posts y Cron) emiten notificaciones al centro'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

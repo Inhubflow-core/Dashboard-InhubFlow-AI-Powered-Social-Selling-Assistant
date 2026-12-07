@@ -563,6 +563,26 @@ export default function MyPostsSignalRadarView({
       const added = recordDiscoveredLeads(newLeadsToAdd);
       importSignalLeads(targetList, newLeadsToAdd);
 
+      if (added.length > 0) {
+        fetch("/api/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "create",
+            category: "lead_signal",
+            severity: "success",
+            title: `${added.length} nuevo(s) lead(s) en Lead Magnet`,
+            message: `Comentaron "${mon.keyword}" en "${mon.postTitle}".`,
+            actionUrl: `/leads/lists/${targetList.id}`,
+            entityKey: `lm:${mon.id}:${added.length}`,
+          }),
+        })
+          .then(() => {
+            window.dispatchEvent(new Event("inhubflow:notifications-refresh"));
+          })
+          .catch(() => {});
+      }
+
       const newTotalScanned = Math.max(
         mon.scannedCommentsCount,
         Number(data.totalCommentsCount || rawComments.length)

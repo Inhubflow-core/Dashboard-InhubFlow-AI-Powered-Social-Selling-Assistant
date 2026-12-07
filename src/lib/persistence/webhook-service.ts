@@ -9,6 +9,7 @@ import {
   markProspectStatus,
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
+import { createNotification } from "@/lib/notifications/service";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -54,12 +55,18 @@ function syncProductionAccountStatus(
     const cleanId = remoteAccountId.replace(/^acc-li-/, "").trim();
     const rows = db
       .prepare(
-        "SELECT id, payload_json FROM linkedin_accounts_v2 WHERE unipile_account_id = ? OR id = ? OR id = ?"
+        "SELECT id, workspace_id, name, payload_json FROM linkedin_accounts_v2 WHERE unipile_account_id = ? OR id = ? OR id = ?"
       )
       .all(cleanId, remoteAccountId, `acc-li-${cleanId}`) as Array<{
       id: string;
+      workspace_id: string;
+      name: string;
       payload_json: string;
     }>;
+
+    const isDownStatus = ["CREDENTIALS", "DISCONNECTED", "CHECKPOINT", "STOPPED", "ERROR"].includes(
+      newStatus.toUpperCase()
+    );
 
     for (const row of rows) {
       let parsed: Record<string, unknown> = {};
@@ -73,6 +80,19 @@ function syncProductionAccountStatus(
       db.prepare(
         "UPDATE linkedin_accounts_v2 SET status = ?, updated_at = ?, payload_json = ? WHERE id = ?"
       ).run(newStatus, nowIso, JSON.stringify(parsed), row.id);
+
+      if (isDownStatus) {
+        createNotification(db, {
+          workspaceId: row.workspace_id || "default",
+          targetAccountId: cleanId,
+          category: "account_disconnected",
+          severity: "urgent",
+          title: `Cuenta LinkedIn desconectada: ${row.name || "Slot"}`,
+          message: `Tu cuenta requiere reconexión (${newStatus}) para continuar con las campañas.`,
+          actionUrl: "/linkedin-accounts",
+          entityKey: `acc-down:${cleanId}:${newStatus}`,
+        });
+      }
     }
     invalidateAccountsCache();
   } catch (err) {
@@ -206,6 +226,17 @@ function handleProductionInboundMessage(
       status: "in_pipeline",
     });
   }
+
+  createNotification(db, {
+    workspaceId,
+    targetAccountId: getString(payload.account_id, data.account_id) || undefined,
+    category: "inbox_message",
+    severity: "high",
+    title: `Nuevo mensaje de ${senderName}`,
+    message: (body || "Nuevo mensaje directo en LinkedIn").slice(0, 140),
+    actionUrl: `/inbox?leadName=${encodeURIComponent(senderName)}`,
+    entityKey: `msg:${messageId}`,
+  });
 
   // 2. Actualizar o crear conversación en inbox_conversations_v2 del workspace
   const convRows = db
@@ -350,6 +381,16 @@ function handleProductionAcceptedInvitation(
          metadata_json = ?
      WHERE id = ? AND workspace_id = ?`
   ).run(nextStage, nowIso, JSON.stringify(meta), matched.id, workspaceId);
+
+  createNotification(db, {
+    workspaceId,
+    category: "lead_signal",
+    severity: "success",
+    title: `${matched.full_name} aceptó tu invitación`,
+    message: "Ahora es contacto de 1er grado y puede recibir tus mensajes.",
+    actionUrl: "/leads",
+    entityKey: `accept:${matched.id}`,
+  });
 }
 
 export function persistUnipileEvent(payload: UnipileWebhookPayload, result: JsonRecord) {

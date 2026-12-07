@@ -36,6 +36,7 @@ function openDatabase(): Database.Database {
   ensureSaasSubscribersSchema(db);
   ensureAgentSessionsSchema(db);
   ensureProspectRegistrySchema(db);
+  ensureNotificationsSchema(db);
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
     const { seedDemoWorkspace } = require("./demo-seed") as typeof import("./demo-seed");
     seedDemoWorkspace(db);
@@ -657,6 +658,29 @@ export function ensureProspectRegistrySchema(db: Database.Database): void {
       locked_at TEXT NOT NULL,
       PRIMARY KEY (workspace_id, person_key, campaign_id, step_id)
     );
+  `);
+}
+
+export function ensureNotificationsSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS workspace_notifications_v1 (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      target_user_id TEXT,
+      target_account_id TEXT,
+      category TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'info',
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      action_url TEXT,
+      entity_key TEXT,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_ws_created
+      ON workspace_notifications_v1(workspace_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_notifications_ws_read
+      ON workspace_notifications_v1(workspace_id, is_read);
   `);
 }
 

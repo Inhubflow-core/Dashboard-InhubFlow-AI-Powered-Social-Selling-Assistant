@@ -1,5 +1,6 @@
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { unipile } from "@/lib/unipile/client";
+import { createNotification } from "@/lib/notifications/service";
 
 export interface SchedulablePost {
   id: string;
@@ -321,6 +322,17 @@ export async function executeScheduledDispatch(
 
         updatePublishedStmt.run(publishedAt, linkedinPostId, postUrl, post.id);
         published.push({ id: post.id, linkedinPostId, publishedAt, workspaceId: postWs });
+        try {
+          createNotification(db, {
+            workspaceId: postWs,
+            category: "post_published",
+            severity: "success",
+            title: "Post publicado en LinkedIn",
+            message: (post.title || post.content || "Publicación programada").slice(0, 120),
+            actionUrl: "/viral-posts/calendar",
+            entityKey: `post-ok:${post.id}`,
+          });
+        } catch {}
       } catch (err: any) {
         const errMsg = err?.message || "Error desconocido al publicar";
         console.error(`[Run Scheduled Posts] Error publicando ${post.id}:`, err);
@@ -328,6 +340,17 @@ export async function executeScheduledDispatch(
           let meta = post._metadata || {};
           meta = { ...meta, lastDispatchError: errMsg, lastDispatchAt: new Date().toISOString() };
           updateErrorStmt.run(JSON.stringify(meta), post.id);
+        } catch {}
+        try {
+          createNotification(db, {
+            workspaceId: postWs,
+            category: "post_published",
+            severity: "urgent",
+            title: "Error al publicar post programado",
+            message: `${post.title || "Post"} — ${errMsg.slice(0, 100)}`,
+            actionUrl: "/viral-posts/calendar",
+            entityKey: `post-err:${post.id}`,
+          });
         } catch {}
         failed.push({ id: post.id, workspaceId: postWs, error: errMsg });
       }

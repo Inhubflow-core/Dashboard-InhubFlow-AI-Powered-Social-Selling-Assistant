@@ -1,390 +1,437 @@
 ﻿"use client";
 
-import { Link } from "@/i18n/navigation";
+import { useRouter } from "@/i18n/navigation";
 import { cn } from "@/utils";
-import { useTranslations } from "next-intl";
-import Image from "next/image";
-import { useState } from "react";
+import {
+  AlertTriangle,
+  Bell,
+  Bot,
+  CalendarCheck,
+  CheckCheck,
+  Flame,
+  MessageSquare,
+  Shield,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dropdown } from "../ui/dropdown/Dropdown";
-import { DropdownItem } from "../ui/dropdown/DropdownItem";
+
+type NotificationCategory =
+  | "sdr_handoff"
+  | "inbox_message"
+  | "account_disconnected"
+  | "sdr_approval"
+  | "lead_signal"
+  | "post_published"
+  | "shield_alert";
+
+type NotificationSeverity = "urgent" | "high" | "info" | "success";
+
+interface NotificationItem {
+  id: string;
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  actionUrl: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
+const SOUND_PREF_KEY = "inhubflow_notif_sound";
+
+function playNotificationChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const tone = (freq: number, startOffset: number, duration: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + startOffset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    tone(880, 0, 0.14);
+    tone(1174.66, 0.13, 0.18);
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 500);
+  } catch {
+    // Autoplay bloqueado o AudioContext no disponible
+  }
+}
+
+function formatRelativeTime(iso: string): string {
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Ahora";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Hace ${diffMin}m`;
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `Hace ${diffH}h`;
+  const diffD = Math.floor(diffH / 24);
+  return `Hace ${diffD}d`;
+}
+
+function getCategoryVisual(category: NotificationCategory, severity: NotificationSeverity) {
+  switch (category) {
+    case "sdr_handoff":
+    case "account_disconnected":
+      return {
+        icon: <AlertTriangle className="size-4" />,
+        bg: "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400",
+      };
+    case "inbox_message":
+      return {
+        icon: <MessageSquare className="size-4" />,
+        bg: "bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400",
+      };
+    case "sdr_approval":
+      return {
+        icon: <Bot className="size-4" />,
+        bg: "bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400",
+      };
+    case "lead_signal":
+      return {
+        icon: <Flame className="size-4" />,
+        bg: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400",
+      };
+    case "post_published":
+      return {
+        icon: <CalendarCheck className="size-4" />,
+        bg:
+          severity === "urgent"
+            ? "bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400"
+            : "bg-brand-50 text-brand-600 dark:bg-brand-950/60 dark:text-brand-400",
+      };
+    case "shield_alert":
+    default:
+      return {
+        icon: <Shield className="size-4" />,
+        bg: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400",
+      };
+  }
+}
 
 export default function NotificationDropdown() {
-  const t = useTranslations("header.notifications");
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
-  const [notifying, setNotifying] = useState(true);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [urgentUnreadCount, setUrgentUnreadCount] = useState(0);
+  const [filter, setFilter] = useState<"all" | "unread" | "urgent">("all");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [isShaking, setIsShaking] = useState(false);
 
-  function toggleDropdown() {
-    setIsOpen(!isOpen);
-  }
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const initialLoadDoneRef = useRef(false);
+  const soundEnabledRef = useRef(soundEnabled);
 
-  function closeDropdown() {
-    setIsOpen(false);
-  }
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
 
-  const handleClick = () => {
-    toggleDropdown();
-    setNotifying(false);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SOUND_PREF_KEY);
+      if (saved === "false") setSoundEnabled(false);
+    } catch {}
+  }, []);
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SOUND_PREF_KEY, String(next));
+      } catch {}
+      return next;
+    });
   };
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const res = await fetch("/api/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data?.ok || !Array.isArray(data.notifications)) return;
+
+      const list: NotificationItem[] = data.notifications;
+      const hasNewAlert = list.some(
+        (n) =>
+          !n.isRead &&
+          (n.severity === "urgent" || n.severity === "high") &&
+          !seenIdsRef.current.has(n.id)
+      );
+
+      for (const n of list) seenIdsRef.current.add(n.id);
+
+      if (initialLoadDoneRef.current && hasNewAlert) {
+        setIsShaking(true);
+        if (soundEnabledRef.current) {
+          playNotificationChime();
+        }
+        setTimeout(() => setIsShaking(false), 4000);
+      }
+      initialLoadDoneRef.current = true;
+
+      setNotifications(list);
+      setUnreadCount(Number(data.unreadCount || 0));
+      setUrgentUnreadCount(Number(data.urgentUnreadCount || 0));
+    } catch {
+      // Silenciar errores puntuales de polling
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 20_000);
+    const onRefresh = () => {
+      void fetchNotifications();
+    };
+    window.addEventListener("inhubflow:notifications-refresh", onRefresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("inhubflow:notifications-refresh", onRefresh);
+    };
+  }, [fetchNotifications]);
+
+  const filteredNotifications = useMemo(() => {
+    if (filter === "unread") return notifications.filter((n) => !n.isRead);
+    if (filter === "urgent") {
+      return notifications.filter((n) => n.severity === "urgent" || n.severity === "high");
+    }
+    return notifications;
+  }, [notifications, filter]);
+
+  const handleMarkAllRead = async () => {
+    try {
+      await fetch("/api/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_all_read" }),
+      });
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+      setUrgentUnreadCount(0);
+    } catch {}
+  };
+
+  const handleItemClick = async (item: NotificationItem) => {
+    if (!item.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      if (item.severity === "urgent" || item.severity === "high") {
+        setUrgentUnreadCount((c) => Math.max(0, c - 1));
+      }
+      fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }),
+      }).catch(() => {});
+    }
+    setIsOpen(false);
+    if (item.actionUrl) {
+      router.push(item.actionUrl as any);
+    }
+  };
+
+  const handleDelete = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    const removed = notifications.find((n) => n.id === id);
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (removed && !removed.isRead) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+      if (removed.severity === "urgent" || removed.severity === "high") {
+        setUrgentUnreadCount((c) => Math.max(0, c - 1));
+      }
+    }
+    fetch(`/api/notifications?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+  };
+
   return (
     <div className="relative">
       <button
-        className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
-        onClick={handleClick}
+        type="button"
+        onClick={() => {
+          setIsOpen((o) => !o);
+          setIsShaking(false);
+        }}
+        aria-label="Centro de Notificaciones"
+        className={cn(
+          "dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-lg border bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white",
+          isShaking
+            ? "animate-bounce border-red-400 text-red-600 dark:border-red-600 dark:text-red-400"
+            : "border-gray-200 dark:border-gray-800"
+        )}
       >
-        <span
-          className={cn(
-            "absolute top-0.5 right-0 z-10 h-2 w-2 rounded-full bg-orange-400",
-            !notifying ? "hidden" : "flex",
-          )}
-        >
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75" />
-        </span>
-        <svg
-          className="fill-current"
-          width="20"
-          height="20"
-          viewBox="0 0 20 20"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <path
-            fillRule="evenodd"
-            clipRule="evenodd"
-            d="M10.75 2.29248C10.75 1.87827 10.4143 1.54248 10 1.54248C9.58583 1.54248 9.25004 1.87827 9.25004 2.29248V2.83613C6.08266 3.20733 3.62504 5.9004 3.62504 9.16748V14.4591H3.33337C2.91916 14.4591 2.58337 14.7949 2.58337 15.2091C2.58337 15.6234 2.91916 15.9591 3.33337 15.9591H4.37504H15.625H16.6667C17.0809 15.9591 17.4167 15.6234 17.4167 15.2091C17.4167 14.7949 17.0809 14.4591 16.6667 14.4591H16.375V9.16748C16.375 5.9004 13.9174 3.20733 10.75 2.83613V2.29248ZM14.875 14.4591V9.16748C14.875 6.47509 12.6924 4.29248 10 4.29248C7.30765 4.29248 5.12504 6.47509 5.12504 9.16748V14.4591H14.875ZM8.00004 17.7085C8.00004 18.1228 8.33583 18.4585 8.75004 18.4585H11.25C11.6643 18.4585 12 18.1228 12 17.7085C12 17.2943 11.6643 16.9585 11.25 16.9585H8.75004C8.33583 16.9585 8.00004 17.2943 8.00004 17.7085Z"
-            fill="currentColor"
-          />
-        </svg>
+        {unreadCount > 0 && (
+          <span
+            className={cn(
+              "absolute -top-1.5 -right-1.5 z-10 flex min-w-[20px] h-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white shadow-xs",
+              urgentUnreadCount > 0 ? "bg-red-500" : "bg-[#0099ff]"
+            )}
+          >
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
+        <Bell className="size-5" />
       </button>
 
       <Dropdown
         isOpen={isOpen}
-        onClose={closeDropdown}
-        className="absolute -left-13.5 mt-4.25 flex h-120 w-87.5 flex-col rounded-lg border border-gray-300 bg-white p-3 shadow-theme-lg sm:w-90.25 xl:right-0 xl:left-auto dark:border-gray-800 dark:bg-gray-dark"
+        onClose={() => setIsOpen(false)}
+        className="absolute -left-13.5 mt-4.25 flex max-h-[500px] w-[360px] flex-col rounded-lg border border-gray-300 bg-white p-3 shadow-theme-lg sm:w-[400px] xl:right-0 xl:left-auto dark:border-gray-800 dark:bg-gray-dark"
       >
-        <div className="mb-3 flex items-center justify-between border-b border-gray-300 pb-3 dark:border-gray-700">
-          <h5 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
-            {t("title")}
-          </h5>
-          <button
-            onClick={toggleDropdown}
-            className="dropdown-toggle text-gray-500 transition hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          >
-            <svg
-              className="fill-current"
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              xmlns="http://www.w3.org/2000/svg"
+        <div className="mb-2 flex items-center justify-between border-b border-gray-200 pb-2.5 dark:border-gray-700">
+          <div className="flex items-center gap-2">
+            <h5 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+              Notificaciones
+            </h5>
+            {unreadCount > 0 && (
+              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                {unreadCount} sin leer
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleSound}
+              title={soundEnabled ? "Silenciar sonido de alertas" : "Activar sonido de alertas"}
+              className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
             >
-              <path
-                fillRule="evenodd"
-                clipRule="evenodd"
-                d="M6.21967 7.28131C5.92678 6.98841 5.92678 6.51354 6.21967 6.22065C6.51256 5.92775 6.98744 5.92775 7.28033 6.22065L11.999 10.9393L16.7176 6.22078C17.0105 5.92789 17.4854 5.92788 17.7782 6.22078C18.0711 6.51367 18.0711 6.98855 17.7782 7.28144L13.0597 12L17.7782 16.7186C18.0711 17.0115 18.0711 17.4863 17.7782 17.7792C17.4854 18.0721 17.0105 18.0721 16.7176 17.7792L11.999 13.0607L7.28033 17.7794C6.98744 18.0722 6.51256 18.0722 6.21967 17.7794C5.92678 17.4865 5.92678 17.0116 6.21967 16.7187L10.9384 12L6.21967 7.28131Z"
-                fill="currentColor"
-              />
-            </svg>
-          </button>
+              {soundEnabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4 text-gray-400" />}
+            </button>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                title="Marcar todas como leídas"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/30"
+              >
+                <CheckCheck className="size-3.5" />
+                <span>Leídas</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         </div>
 
-        <ul className="flex custom-scrollbar h-auto flex-col overflow-y-auto">
-          {/* Example notification items */}
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
+        {/* Filtros rápidos */}
+        <div className="mb-2 flex gap-1.5">
+          {(
+            [
+              { id: "all", label: "Todas" },
+              { id: "unread", label: "No leídas" },
+              { id: "urgent", label: "Urgentes" },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium transition",
+                filter === tab.id
+                  ? "bg-brand-50 text-brand-700 dark:bg-brand-950/50 dark:text-brand-300"
+                  : "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+              )}
             >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-02.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-success-500 dark:border-gray-900"></span>
-              </span>
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Terry Franci
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("minAgo", { count: 5 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-03.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-success-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Alena Franci
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("minAgo", { count: 8 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-              href="#"
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-04.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-success-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Jocelyn Kenter
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("minAgo", { count: 15 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-              href="#"
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-05.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-error-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Brandon Philips
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("hrAgo", { count: 1 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-              onItemClick={closeDropdown}
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-02.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-success-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Terry Franci
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("minAgo", { count: 5 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-03.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-success-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Alena Franci
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("minAgo", { count: 8 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-04.jpg"
-                  alt="User"
-                  className="w-full overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-success-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Jocelyn Kenter
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("minAgo", { count: 15 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              className="flex gap-3 rounded-lg border-b border-gray-300 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5"
-              href="#"
-            >
-              <span className="relative z-1 block h-10 w-full max-w-10 rounded-full">
-                <Image
-                  width={40}
-                  height={40}
-                  src="/images/user/user-05.jpg"
-                  alt="User"
-                  className="overflow-hidden rounded-full"
-                />
-                <span className="absolute right-0 bottom-0 z-10 h-2.5 w-full max-w-2.5 rounded-full border-[1.5px] border-white bg-error-500 dark:border-gray-900"></span>
-              </span>
-
-              <span className="block">
-                <span className="mb-1.5 block space-x-1 text-theme-sm text-gray-500 dark:text-gray-400">
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Brandon Philips
-                  </span>
-                  <span>{t("requestsPermission")}</span>
-                  <span className="font-medium text-gray-800 dark:text-white/90">
-                    Project - Nganter App
-                  </span>
-                </span>
-
-                <span className="flex items-center gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
-                  <span>{t("project")}</span>
-                  <span className="h-1 w-1 rounded-full bg-gray-400"></span>
-                  <span>{t("hrAgo", { count: 1 })}</span>
-                </span>
-              </span>
-            </DropdownItem>
-          </li>
-          {/* Add more items as needed */}
+        <ul className="custom-scrollbar flex flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
+          {filteredNotifications.length === 0 ? (
+            <li className="flex flex-col items-center justify-center py-10 text-center">
+              <Bell className="mb-2 size-8 text-gray-300 dark:text-gray-700" />
+              <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Todo al día
+              </p>
+              <p className="mt-0.5 text-xs text-gray-400">
+                No tienes notificaciones pendientes.
+              </p>
+            </li>
+          ) : (
+            filteredNotifications.map((item) => {
+              const vis = getCategoryVisual(item.category, item.severity);
+              return (
+                <li
+                  key={item.id}
+                  onClick={() => handleItemClick(item)}
+                  className={cn(
+                    "group relative flex cursor-pointer items-start gap-3 rounded-lg border p-2.5 transition",
+                    item.isRead
+                      ? "border-transparent hover:bg-gray-50 dark:hover:bg-white/5"
+                      : "border-brand-100 bg-brand-25/40 hover:bg-brand-50/50 dark:border-brand-900/40 dark:bg-brand-950/20"
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                      vis.bg
+                    )}
+                  >
+                    {vis.icon}
+                  </div>
+                  <div className="min-w-0 flex-1 pr-4">
+                    <div className="flex items-center gap-1.5">
+                      {!item.isRead && (
+                        <span
+                          className={cn(
+                            "size-1.5 shrink-0 rounded-full",
+                            item.severity === "urgent" ? "bg-red-500" : "bg-[#0099ff]"
+                          )}
+                        />
+                      )}
+                      <p className="truncate text-xs font-semibold text-gray-900 dark:text-white">
+                        {item.title}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-gray-500 dark:text-gray-400">
+                      {item.message}
+                    </p>
+                    <span className="mt-1 block text-[11px] text-gray-400">
+                      {formatRelativeTime(item.createdAt)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDelete(e, item.id)}
+                    title="Eliminar notificación"
+                    className="absolute top-2 right-2 rounded p-1 text-gray-400 opacity-0 transition hover:bg-gray-200/70 hover:text-gray-600 group-hover:opacity-100 dark:hover:bg-gray-700"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </li>
+              );
+            })
+          )}
         </ul>
-        <Link
-          href="/"
-          className="mt-3 block rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
-        >
-          {t("viewAll")}
-        </Link>
       </Dropdown>
     </div>
   );

@@ -15,6 +15,7 @@ import {
   resolveRegistryWorkspaceId,
   touchProspect,
 } from "@/lib/prospects/registry";
+import { createNotification } from "@/lib/notifications/service";
 import {
   executeLinearSequenceStepForLead,
   getAccountDailyPacing,
@@ -505,6 +506,18 @@ export async function executeLinearCampaignsCronTick(
             db.prepare(
               "UPDATE crm_leads_360 SET sequence_status = 'paused', updated_at = ?, metadata_json = ? WHERE id = ? AND workspace_id = ?"
             ).run(nowIso, JSON.stringify(leadMeta), leadRow.id, ws);
+            try {
+              createNotification(db, {
+                workspaceId: ws,
+                targetAccountId: accInfo.remoteId,
+                category: "shield_alert",
+                severity: "info",
+                title: "Escudo Anti-Colisión activado",
+                message: `${leadRow.full_name} pausado (${eligibility.label}).`,
+                actionUrl: "/campaigns",
+                entityKey: `shield:${leadRow.id}:${eligibility.reason}`,
+              });
+            } catch {}
             continue;
           }
 
@@ -561,6 +574,18 @@ export async function executeLinearCampaignsCronTick(
             }
             if (stepRes.log.status === "rate_limited") {
               accountStepsUsed.set(accInfo.remoteId, MAX_STEPS_PER_ACCOUNT_PER_TICK);
+              try {
+                createNotification(db, {
+                  workspaceId: ws,
+                  targetAccountId: accInfo.remoteId,
+                  category: "shield_alert",
+                  severity: "info",
+                  title: "Límite diario seguro alcanzado",
+                  message: "Tu cuenta alcanzó su tope seguro de acciones hoy y reanudará mañana.",
+                  actionUrl: "/linkedin-accounts",
+                  entityKey: `pacing:${accInfo.remoteId}:${today}`,
+                });
+              } catch {}
             }
             continue;
           }
