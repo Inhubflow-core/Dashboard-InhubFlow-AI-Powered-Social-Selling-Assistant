@@ -278,35 +278,40 @@ export default function UserDropdown() {
             </li>
           )}
 
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              tag="a"
-              href="/plans"
-              baseClassName=""
-              className="group menu-item menu-item-inactive"
-            >
-              <span className="menu-item-icon-inactive">
-                <CreditCard className="size-5" />
-              </span>
-              <span className="menu-item-text">{t("plans")}</span>
-            </DropdownItem>
-          </li>
+          {sessionUser.role !== "member" && currentUser.role !== "member" && (
+            <li>
+              <DropdownItem
+                onItemClick={closeDropdown}
+                tag="a"
+                href="/plans"
+                baseClassName=""
+                className="group menu-item menu-item-inactive"
+              >
+                <span className="menu-item-icon-inactive">
+                  <CreditCard className="size-5" />
+                </span>
+                <span className="menu-item-text">{t("plans")}</span>
+              </DropdownItem>
+            </li>
+          )}
 
-          <li>
-            <DropdownItem
-              onItemClick={closeDropdown}
-              tag="a"
-              href="/team"
-              baseClassName=""
-              className="group menu-item menu-item-inactive"
-            >
-              <span className="menu-item-icon-inactive">
-                <Users className="size-5" />
-              </span>
-              <span className="menu-item-text">{t("team")}</span>
-            </DropdownItem>
-          </li>
+          {(sessionUser.role === "super_admin" ||
+            (currentUser.role !== "member" && (currentUser.slotsLimit ?? 1) > 1)) && (
+            <li>
+              <DropdownItem
+                onItemClick={closeDropdown}
+                tag="a"
+                href="/team"
+                baseClassName=""
+                className="group menu-item menu-item-inactive"
+              >
+                <span className="menu-item-icon-inactive">
+                  <Users className="size-5" />
+                </span>
+                <span className="menu-item-text">{t("team")}</span>
+              </DropdownItem>
+            </li>
+          )}
 
           <li>
             <DropdownItem
@@ -324,46 +329,48 @@ export default function UserDropdown() {
           </li>
         </ul>
 
-        {/* Cambiar Cuenta (Mismo estilo de cabecera e ítems que AppSidebar) */}
-        <div className="border-b border-gray-300 py-2.5 dark:border-gray-800">
-          <h2 className="mb-3 flex px-3 text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase justify-start">
-            {t("switchAccountTitle")}
-          </h2>
+        {/* Cambiar Cuenta: exclusivo para SuperAdmin */}
+        {sessionUser.role === "super_admin" && switchableUsers.length > 0 && (
+          <div className="border-b border-gray-300 py-2.5 dark:border-gray-800">
+            <h2 className="mb-3 flex px-3 text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase justify-start">
+              {t("switchAccountTitle")}
+            </h2>
 
-          <div className="flex flex-col gap-1 max-h-56 overflow-y-auto custom-scrollbar pr-1">
-            {switchableUsers.map((item) => {
-              const isSelected = item.isCurrent;
+            <div className="flex flex-col gap-1 max-h-56 overflow-y-auto custom-scrollbar pr-1">
+              {switchableUsers.map((item) => {
+                const isSelected = item.isCurrent;
 
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleSwitchUser(item.id)}
-                  className={`group menu-item justify-between text-start transition-colors ${
-                    isSelected ? "menu-item-active" : "menu-item-inactive"
-                  }`}
-                >
-                  <div className="truncate pr-2">
-                    <span className="block truncate text-theme-sm font-medium">
-                      {item.name}
-                    </span>
-                    <span
-                      className={`block text-xs font-normal ${
-                        isSelected
-                          ? "text-brand-500/80 dark:text-brand-400/80"
-                          : "text-gray-400 dark:text-gray-500"
-                      }`}
-                    >
-                      {item.badgeLabel}
-                    </span>
-                  </div>
-                  {isSelected && (
-                    <Check className="size-4.5 shrink-0 text-brand-500 dark:text-brand-400" />
-                  )}
-                </button>
-              );
-            })}
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => handleSwitchUser(item.id)}
+                    className={`group menu-item justify-between text-start transition-colors ${
+                      isSelected ? "menu-item-active" : "menu-item-inactive"
+                    }`}
+                  >
+                    <div className="truncate pr-2">
+                      <span className="block truncate text-theme-sm font-medium">
+                        {item.name}
+                      </span>
+                      <span
+                        className={`block text-xs font-normal ${
+                          isSelected
+                            ? "text-brand-500/80 dark:text-brand-400/80"
+                            : "text-gray-400 dark:text-gray-500"
+                        }`}
+                      >
+                        {item.badgeLabel}
+                      </span>
+                    </div>
+                    {isSelected && (
+                      <Check className="size-4.5 shrink-0 text-brand-500 dark:text-brand-400" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         <button
           type="button"

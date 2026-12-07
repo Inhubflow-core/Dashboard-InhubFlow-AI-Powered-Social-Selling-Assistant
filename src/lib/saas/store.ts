@@ -805,27 +805,11 @@ export function getSwitchableAccountsForUser(
     return list;
   }
 
-  // 2. CASO SESIÓN TITULAR ES CLIENT ADMIN (ej. Roberto OrSe Agencia):
+  // 2. CASO SESIÓN TITULAR ES CLIENT ADMIN (ej. Agencia 5/10 slots):
+  // Nunca incluir SuperAdmin ni permitir cambiar a cuentas maestras
   if (sessionUser.role === "client_admin") {
     const list: SwitchableAccountItem[] = [];
     const totalSlots = Math.max(1, sessionUser.slotsLimit || 1);
-
-    if (superAdminUser && superAdminUser.id !== sessionUser.id) {
-      list.push({
-        id: superAdminUser.id,
-        name: superAdminUser.name,
-        email: superAdminUser.email,
-        role: superAdminUser.role,
-        companyName: superAdminUser.companyName,
-        planTier: superAdminUser.planTier,
-        slotsLimit: superAdminUser.slotsLimit,
-        avatarUrl: superAdminUser.avatarUrl,
-        badgeLabel: "Super Admin",
-        subtitle: "",
-        isCurrent: currentUser.id === superAdminUser.id,
-        isMasterReturn: false,
-      });
-    }
 
     // Slot 1: Admin Principal
     list.push({

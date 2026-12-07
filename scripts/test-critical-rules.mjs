@@ -3807,6 +3807,17 @@ assert(
   'Roles: 1-slot oculta /team y miembros quedan aislados en campañas, inbox, leads y mensajes Unipile'
 );
 
+const userDropdownCode = fs.readFileSync('src/components/header/UserDropdown.tsx', 'utf8');
+const saasStoreCode = fs.readFileSync('src/lib/saas/store.ts', 'utf8');
+const clientAdminSection = saasStoreCode.slice(
+  saasStoreCode.indexOf('sessionUser.role === "client_admin"')
+);
+assert(
+  userDropdownCode.includes('sessionUser.role === "super_admin" && switchableUsers.length > 0') &&
+    !clientAdminSection.includes('badgeLabel: "Super Admin"'),
+  'UserDropdown y store.ts ocultan SuperAdmin y el selector de cuentas a suscriptores normales'
+);
+
 // Limpieza de base de datos de test
 
 db.close();
