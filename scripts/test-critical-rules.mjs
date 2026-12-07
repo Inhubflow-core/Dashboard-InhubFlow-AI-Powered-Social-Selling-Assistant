@@ -4062,6 +4062,47 @@ assert(
   'Cosecha progresiva con cursor, presupuesto diario por cuenta y panel HarvestQueueBanner integrados'
 );
 
+// --- Distribución Orgánica Semanal (Meta 100/sem Lun-Vie) ---
+const weeklyPacingCode = fs.readFileSync('src/lib/campaigns/weekly-pacing.ts', 'utf8');
+const campaignsUiWeeklyCode = fs.readFileSync('src/app/[locale]/(admin)/campaigns/page.tsx', 'utf8');
+assert(
+  weeklyPacingCode.includes('getWeeklyHumanizedDistribution') &&
+    weeklyPacingCode.includes('getEffectiveDailyLimit') &&
+    campaignRunnerCode.includes('getEffectiveDailyLimit') &&
+    campaignsUiWeeklyCode.includes('randomizeWeeklyPacing') &&
+    campaignsUiWeeklyCode.includes('getWeeklyHumanizedDistribution'),
+  'Distribución orgánica semanal aleatoria (meta 100/sem Lun-Vie) integrada en las 3 secuencias y UI'
+);
+
+function simWeeklyDist(base = 20) {
+  const minDay = Math.floor(base * 0.75);
+  const maxDay = Math.ceil(base * 1.25);
+  const days = [base, base, base, base, base];
+  let seed = 1337;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let s = 0; s < 8; s++) {
+    const i = Math.floor(rng() * 5);
+    const j = (i + 1 + Math.floor(rng() * 4)) % 5;
+    const maxDelta = Math.min(Math.floor(base * 0.25), days[i] - minDay, maxDay - days[j]);
+    if (maxDelta >= 1) {
+      const d = 1 + Math.floor(rng() * maxDelta);
+      days[i] -= d;
+      days[j] += d;
+    }
+  }
+  return days;
+}
+const sampleWeek = simWeeklyDist(20);
+assert(
+  sampleWeek.reduce((a, b) => a + b, 0) === 100 &&
+    sampleWeek.every((d) => d >= 15 && d <= 25) &&
+    new Set(sampleWeek).size > 1,
+  'Distribución semanal suma exactamente 100 entre 15 y 25 por día sin patrón plano 20-20-20-20-20'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

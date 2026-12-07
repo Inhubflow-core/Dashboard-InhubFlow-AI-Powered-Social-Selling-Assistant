@@ -1,5 +1,6 @@
 import "server-only";
 import type Database from "better-sqlite3";
+import { getEffectiveDailyLimit } from "@/lib/campaigns/weekly-pacing";
 
 export const DEFAULT_DAILY_HARVEST_LIMIT = 50;
 export const QUEUE_FULL_THRESHOLD = 50;
@@ -227,6 +228,28 @@ export function getWorkspaceHarvestStatus(
     prospectedToday = Number(pacingRow?.total || 0);
   }
 
+  const activeAccountIds = (healthyAccounts.length > 0 ? healthyAccounts : accRows)
+    .map((a) => cleanAcc(a.unipile_account_id || a.id))
+    .filter(Boolean);
+
+  const dailyProspectLimit =
+    activeAccountIds.length > 0
+      ? activeAccountIds.reduce(
+          (sum, accId) =>
+            sum +
+            getEffectiveDailyLimit({
+              accountId: accId,
+              actionType: "connections",
+              baseDailyLimit: DEFAULT_DAILY_PROSPECT_LIMIT,
+            }),
+          0
+        )
+      : getEffectiveDailyLimit({
+          accountId: workspaceId,
+          actionType: "connections",
+          baseDailyLimit: DEFAULT_DAILY_PROSPECT_LIMIT,
+        });
+
   return {
     monitoredPostsCount: Number(postStats?.posts_count || 0),
     totalPotentialLeads: Number(postStats?.total_potential || 0),
@@ -237,7 +260,7 @@ export function getWorkspaceHarvestStatus(
     queueReadyCount,
     inSequenceCount: Number(inSeqRow?.total || 0),
     prospectedToday,
-    dailyProspectLimit: Math.max(DEFAULT_DAILY_PROSPECT_LIMIT, activeAccountsCount * DEFAULT_DAILY_PROSPECT_LIMIT),
+    dailyProspectLimit,
     queuePausedByBuffer: queueReadyCount >= QUEUE_FULL_THRESHOLD,
   };
 }

@@ -104,6 +104,8 @@ export interface LinearSequenceCampaign {
     maxConnectionsPerDay: number;
     maxMessagesPerDay: number;
   };
+  /** Distribuye aleatoriamente la meta semanal (base*5 Lun-Vie) evitando patrones fijos. */
+  randomizeWeeklyPacing?: boolean;
   stopOnReply: boolean;
   workingHoursOnly: boolean;
   conversionGoalType?: "schedule_meeting" | "send_landing_demo" | "custom_link";

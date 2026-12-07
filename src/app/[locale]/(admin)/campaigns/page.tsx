@@ -57,6 +57,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useTranslations } from "next-intl";
 import { getActiveAccountForUser } from "@/lib/unipile/store";
 import { CampaignLeadsTracker } from "@/components/campaigns/CampaignLeadsTracker";
+import {
+  getEffectiveDailyLimit,
+  getWeeklyHumanizedDistribution,
+} from "@/lib/campaigns/weekly-pacing";
 
 const AVAILABLE_PALETTE_STEPS: Array<{
   type: SocialStepType;
@@ -836,7 +840,16 @@ export default function CampaignsPage() {
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-300 bg-white dark:border-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition"
             >
               <Shield className="size-3.5 text-emerald-600" />
-              <span>{t("safetyLimits", { count: activeCampaign.dailyLimits.maxConnectionsPerDay })}</span>
+              <span>
+                {t("safetyLimits", {
+                  count: getEffectiveDailyLimit({
+                    accountId: activeAccount?.unipileAccountId || activeAccount?.id || "default",
+                    actionType: "connections",
+                    baseDailyLimit: activeCampaign.dailyLimits.maxConnectionsPerDay,
+                    randomizeWeekly: activeCampaign.randomizeWeeklyPacing !== false,
+                  }),
+                })}
+              </span>
             </button>
 
             {canUseSimulator && (
@@ -2382,6 +2395,60 @@ export default function CampaignsPage() {
                   }}
                   className="w-16 h-8 text-center rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-bold"
                 />
+              </div>
+
+              {/* Distribución Orgánica Semanal (Meta 100/sem Lun-Vie) */}
+              <div className="p-3 rounded-lg border border-brand-200 dark:border-brand-900 bg-brand-50/40 dark:bg-brand-950/20 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-brand-800 dark:text-brand-300 block">
+                      Distribución Orgánica Semanal (Meta: {(activeCampaign.dailyLimits.maxConnectionsPerDay || 20) * 5}/sem · Lun–Vie)
+                    </span>
+                    <span className="text-xs text-brand-700/80 dark:text-brand-400 block mt-0.5">
+                      Varía el tope cada día entre 75% y 125% (ej. 18, 22, 15, 25...) para evitar patrones robóticos.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={activeCampaign.randomizeWeeklyPacing !== false}
+                    onChange={(e) =>
+                      updateActiveCampaign((c) => ({
+                        ...c,
+                        randomizeWeeklyPacing: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded-lg border-brand-300 text-brand-600 focus:ring-brand-500 shrink-0"
+                  />
+                </div>
+
+                {activeCampaign.randomizeWeeklyPacing !== false && (() => {
+                  const dist = getWeeklyHumanizedDistribution({
+                    accountId: activeAccount?.unipileAccountId || activeAccount?.id || "default",
+                    actionType: "connections",
+                    baseDailyLimit: activeCampaign.dailyLimits.maxConnectionsPerDay || 20,
+                  });
+                  const todayDow = new Date().getDay();
+                  return (
+                    <div className="grid grid-cols-5 gap-1.5 pt-1">
+                      {dist.labels.map((label, idx) => {
+                        const isToday = todayDow === idx + 1;
+                        return (
+                          <div
+                            key={label}
+                            className={`rounded-md border px-2 py-1 text-center ${
+                              isToday
+                                ? "border-brand-500 bg-white text-brand-700 dark:bg-gray-900 dark:text-brand-300 font-bold shadow-2xs"
+                                : "border-brand-200/70 bg-white/70 text-gray-700 dark:border-brand-900/50 dark:bg-gray-900/50 dark:text-gray-300"
+                            }`}
+                          >
+                            <span className="block text-[10px] uppercase opacity-75">{label}</span>
+                            <span className="text-xs font-bold">{dist.days[idx]}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Stop on Reply */}

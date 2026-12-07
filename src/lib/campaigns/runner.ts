@@ -6,6 +6,7 @@ import { translateOutreachMessage } from "@/lib/ai/outreach-translator";
 import { generateSmartPostComment } from "@/lib/ai/post-comment-generator";
 import { generateSmartConnectionNote } from "@/lib/ai/connection-note-generator";
 import { getActiveAccountId } from "@/lib/unipile/store";
+import { getEffectiveDailyLimit } from "./weekly-pacing";
 
 export interface CampaignExecutionLog {
   id: string;
@@ -1099,7 +1100,12 @@ export async function executeLinearSequenceStepForLead(params: {
   switch (currentStep.type) {
     case "visit": {
       if (!isDry) {
-        const maxVisits = campaign.dailyLimits?.maxVisitsPerDay ?? 20;
+        const maxVisits = getEffectiveDailyLimit({
+          accountId,
+          actionType: "visits",
+          baseDailyLimit: campaign.dailyLimits?.maxVisitsPerDay ?? 20,
+          randomizeWeekly: campaign.randomizeWeeklyPacing !== false,
+        });
         if (pacing.profilesVisited >= maxVisits) {
           const log: CampaignExecutionLog = {
             id: generateLogId("log-seq"),
@@ -1448,7 +1454,12 @@ export async function executeLinearSequenceStepForLead(params: {
       }
 
       if (!isDry) {
-        const maxConnections = campaign.dailyLimits?.maxConnectionsPerDay ?? 20;
+        const maxConnections = getEffectiveDailyLimit({
+          accountId,
+          actionType: "connections",
+          baseDailyLimit: campaign.dailyLimits?.maxConnectionsPerDay ?? 20,
+          randomizeWeekly: campaign.randomizeWeeklyPacing !== false,
+        });
         if (pacing.invitationsSent >= maxConnections) {
           const log: CampaignExecutionLog = {
             id: generateLogId("log-seq"),
@@ -1549,7 +1560,7 @@ export async function executeLinearSequenceStepForLead(params: {
         status: "success",
         message: isDry
           ? `[SIMULACIÓN] Paso ${stepIndex + 1} (${currentStep.title}): Invitación preparada${note ? ` con nota: ("${note.slice(0, 40)}...")` : " sin nota"} para ${leadState.leadName}.`
-          : `Paso ${stepIndex + 1} (${currentStep.title}): Invitación de conexión enviada a ${leadState.leadName} en LinkedIn${note ? ` con nota personalizada ("${note.slice(0, 40)}...")` : ""}. Cuota hoy: ${pacing.invitationsSent + 1}/${campaign.dailyLimits?.maxConnectionsPerDay ?? 20}.`,
+          : `Paso ${stepIndex + 1} (${currentStep.title}): Invitación de conexión enviada a ${leadState.leadName} en LinkedIn${note ? ` con nota personalizada ("${note.slice(0, 40)}...")` : ""}. Cuota hoy: ${pacing.invitationsSent + 1}/${getEffectiveDailyLimit({ accountId, actionType: "connections", baseDailyLimit: campaign.dailyLimits?.maxConnectionsPerDay ?? 20, randomizeWeekly: campaign.randomizeWeeklyPacing !== false })}.`,
         details: { note, stepOrder: stepIndex + 1, dryRun: isDry },
       };
       recordExecutionLog(log);
@@ -1591,7 +1602,12 @@ export async function executeLinearSequenceStepForLead(params: {
         .replace(/{{attached_resource}}/gi, resourceName);
 
       if (!isDry) {
-        const maxMessages = campaign.dailyLimits?.maxMessagesPerDay ?? 20;
+        const maxMessages = getEffectiveDailyLimit({
+          accountId,
+          actionType: "messages",
+          baseDailyLimit: campaign.dailyLimits?.maxMessagesPerDay ?? 20,
+          randomizeWeekly: campaign.randomizeWeeklyPacing !== false,
+        });
         if (pacing.dmsSent >= maxMessages) {
           const log: CampaignExecutionLog = {
             id: generateLogId("log-seq"),
