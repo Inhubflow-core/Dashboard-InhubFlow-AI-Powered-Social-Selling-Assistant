@@ -19,11 +19,14 @@ import {
   Check,
   LogOut,
   Building,
+  Search,
+  RotateCcw,
 } from "lucide-react";
 
 export default function UserDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [switchSearch, setSwitchSearch] = useState("");
   const [activeLinkedInAccount, setActiveLinkedInAccount] = useState<ConnectedLinkedInAccount | null>(null);
   const t = useTranslations("userDropdown");
 
@@ -329,46 +332,96 @@ export default function UserDropdown() {
           </li>
         </ul>
 
-        {/* Cambiar Cuenta: exclusivo para SuperAdmin */}
+        {/* Cambiar Cuenta: exclusivo para SuperAdmin (buscador escalable estilo WordPress) */}
         {sessionUser.role === "super_admin" && switchableUsers.length > 0 && (
-          <div className="border-b border-gray-300 py-2.5 dark:border-gray-800">
-            <h2 className="mb-3 flex px-3 text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase justify-start">
-              {t("switchAccountTitle")}
-            </h2>
+          <div className="border-b border-gray-300 py-2.5 dark:border-gray-800 space-y-2">
+            <div className="flex items-center justify-between px-3">
+              <h2 className="text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase">
+                {t("switchAccountTitle")}
+              </h2>
+              <span className="text-[11px] text-gray-400">
+                {switchableUsers.length} cuentas
+              </span>
+            </div>
 
-            <div className="flex flex-col gap-1 max-h-56 overflow-y-auto custom-scrollbar pr-1">
-              {switchableUsers.map((item) => {
-                const isSelected = item.isCurrent;
+            {currentUser.id !== sessionUser.id && (
+              <button
+                type="button"
+                onClick={() => handleSwitchUser(sessionUser.id)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 transition"
+              >
+                <RotateCcw className="size-3.5" />
+                <span>Volver a SuperAdmin</span>
+              </button>
+            )}
 
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => handleSwitchUser(item.id)}
-                    className={`group menu-item justify-between text-start transition-colors ${
-                      isSelected ? "menu-item-active" : "menu-item-inactive"
-                    }`}
-                  >
-                    <div className="truncate pr-2">
-                      <span className="block truncate text-theme-sm font-medium">
-                        {item.name}
-                      </span>
-                      <span
-                        className={`block text-xs font-normal ${
-                          isSelected
-                            ? "text-brand-500/80 dark:text-brand-400/80"
-                            : "text-gray-400 dark:text-gray-500"
+            <div className="relative px-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-gray-400" />
+              <input
+                type="text"
+                value={switchSearch}
+                onChange={(e) => setSwitchSearch(e.target.value)}
+                placeholder="Buscar cliente por nombre..."
+                className="w-full rounded-lg border border-gray-200 bg-gray-50 pl-8 pr-2.5 py-1.5 text-xs text-gray-800 focus:border-[#0099ff] focus:bg-white focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+              />
+            </div>
+
+            {switchSearch.trim().length > 0 ? (
+              <div className="flex flex-col gap-1 max-h-48 overflow-y-auto custom-scrollbar pr-1">
+                {switchableUsers
+                  .filter((item) => {
+                    const q = switchSearch.trim().toLowerCase();
+                    return (
+                      item.name.toLowerCase().includes(q) ||
+                      item.badgeLabel.toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 5)
+                  .map((item) => {
+                    const isSelected = item.isCurrent;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSwitchSearch("");
+                          handleSwitchUser(item.id);
+                        }}
+                        className={`group menu-item justify-between text-start transition-colors ${
+                          isSelected ? "menu-item-active" : "menu-item-inactive"
                         }`}
                       >
-                        {item.badgeLabel}
-                      </span>
-                    </div>
-                    {isSelected && (
-                      <Check className="size-4.5 shrink-0 text-brand-500 dark:text-brand-400" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                        <div className="truncate pr-2">
+                          <span className="block truncate text-theme-sm font-medium">
+                            {item.name}
+                          </span>
+                          <span
+                            className={`block text-xs font-normal ${
+                              isSelected
+                                ? "text-brand-500/80 dark:text-brand-400/80"
+                                : "text-gray-400 dark:text-gray-500"
+                            }`}
+                          >
+                            {item.badgeLabel}
+                          </span>
+                        </div>
+                        {isSelected && (
+                          <Check className="size-4.5 shrink-0 text-brand-500 dark:text-brand-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            ) : (
+              <Link
+                href="/admin/subscribers"
+                onClick={closeDropdown}
+                className="flex items-center justify-between rounded-lg px-3 py-1.5 text-xs font-semibold text-[#0099ff] hover:bg-[#0099ff]/10 transition"
+              >
+                <span>Entrar como cliente desde Lista</span>
+                <span>→</span>
+              </Link>
+            )}
           </div>
         )}
 

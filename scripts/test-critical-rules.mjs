@@ -4103,6 +4103,16 @@ assert(
   'Distribución semanal suma exactamente 100 entre 15 y 25 por día sin patrón plano 20-20-20-20-20'
 );
 
+// --- User Switching Estilo WordPress para SuperAdmin ---
+const appHeaderSwitchCode = fs.readFileSync('src/layout/AppHeader.tsx', 'utf8');
+const subscribersPageSwitchCode = fs.readFileSync('src/app/[locale]/(admin)/admin/subscribers/page.tsx', 'utf8');
+assert(
+  appHeaderSwitchCode.includes('Volver a SuperAdmin') &&
+    userDropdownCode.includes('switchSearch') &&
+    subscribersPageSwitchCode.includes('Entrar'),
+  'User Switching estilo WordPress implementado en Suscriptores, AppHeader y buscador escalable de UserDropdown'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

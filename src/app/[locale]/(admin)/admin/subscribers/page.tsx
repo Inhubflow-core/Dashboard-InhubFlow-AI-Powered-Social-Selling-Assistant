@@ -639,14 +639,22 @@ export default function AdminSubscribersPage() {
                       {/* Acciones */}
                       <td className="px-5 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Conmutar sesión a cliente */}
-                          <button
-                            onClick={() => handleSwitchToClient(u.id, u.email)}
-                            title={t("actionSwitchTooltip")}
-                            className="rounded-lg p-1.5 text-gray-500 hover:bg-[#0099ff]/10 hover:text-[#0099ff] dark:text-gray-400"
-                          >
-                            <ExternalLink className="size-4" />
-                          </button>
+                          {/* Conmutar sesión a cliente (User Switching estilo WordPress) */}
+                          {u.id === currentUser.id ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                              Viendo
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleSwitchToClient(u.id, u.email)}
+                              title={t("actionSwitchTooltip")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#0099ff]/30 bg-[#0099ff]/10 px-2.5 py-1 text-xs font-semibold text-[#0099ff] hover:bg-[#0099ff] hover:text-white transition"
+                            >
+                              <ExternalLink className="size-3.5" />
+                              <span>Entrar</span>
+                            </button>
+                          )}
 
                           {/* Editar perfil, suscripción, pagos y contraseña */}
                           <button

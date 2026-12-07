@@ -12,12 +12,16 @@ import { useTranslations } from "next-intl";
 import Image from "next/image";
 import { useState } from "react";
 import PlanHeaderBadge from "@/components/header/PlanHeaderBadge";
+import { useAuth } from "@/context/AuthContext";
+import { Eye, RotateCcw } from "lucide-react";
 
 const AppHeader: React.FC = () => {
   const t = useTranslations("header");
   const [isApplicationMenuOpen, setApplicationMenuOpen] = useState(false);
 
   const { isMobileOpen, toggleSidebar, toggleMobileSidebar } = useSidebar();
+  const { currentUser, sessionUser, switchUser } = useAuth();
+  const isImpersonating = sessionUser.role === "super_admin" && currentUser.id !== sessionUser.id;
 
   const handleToggle = () => {
     if (window.innerWidth >= 1280) {
@@ -124,6 +128,22 @@ const AppHeader: React.FC = () => {
           )}
         >
           <div className="flex items-center gap-2 2xsm:gap-3">
+            {isImpersonating && (
+              <div className="hidden sm:flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                <Eye className="size-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span className="max-w-[140px] truncate">
+                  Viendo como: <strong>{currentUser.name}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => switchUser(sessionUser.id)}
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-amber-700 transition"
+                >
+                  <RotateCcw className="size-3" />
+                  <span>Volver a SuperAdmin</span>
+                </button>
+              </div>
+            )}
             <PlanHeaderBadge />
             <LanguageSwitcher />
 
