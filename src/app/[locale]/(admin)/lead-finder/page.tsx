@@ -344,17 +344,19 @@ export default function LeadFinderPage() {
 
   return (
     <div className="w-full space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <PageBreadcrumb pageTitle="Lead Finder (X-Ray)" />
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Búsqueda inteligente de prospectos en LinkedIn vía Google X-Ray + Serper.dev (cero riesgo para cuentas LinkedIn). Cada búsqueda crea una lista lista para campañas.
-          </p>
+      <PageBreadcrumb pageTitle="Lead Finder" />
+
+      <div className="w-full rounded-lg border border-gray-300 bg-white px-6 py-5 dark:border-gray-800 dark:bg-white/3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
+              Búsqueda Inteligente de Prospectos (X-Ray)
+            </h3>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Capta prospectos calificados de LinkedIn vía Google X-Ray sin exponer tus cuentas conectadas y crea listas listas para campañas.
+            </p>
+          </div>
         </div>
-        <span className="inline-flex items-center gap-1.5 self-start rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
-          <ShieldCheck className="size-3.5" />
-          EXCLUSIVO SUPERADMIN
-        </span>
       </div>
 
       {errorMsg && (
