@@ -13,6 +13,11 @@ export default function RecentLeadsFeed({ leads }: RecentLeadsFeedProps) {
 
   const getSignalBadge = (level: string) => {
     switch (level) {
+      case "lead_finder":
+        return {
+          label: "Lead Finder (X-Ray)",
+          cls: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800",
+        };
       case "level_1":
         return {
           label: "Nivel 1 (Mis Posts)",

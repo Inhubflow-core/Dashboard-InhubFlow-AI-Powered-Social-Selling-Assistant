@@ -61,7 +61,7 @@ export default function SignalListsView({
   const [newListName, setNewListName] = useState("");
   const [newListDesc, setNewListDesc] = useState("");
   const [newSignalSource, setNewSignalSource] = useState("Post SISTEMA");
-  const [newSignalLevel, setNewSignalLevel] = useState<"level_1" | "level_2" | "level_3" | "level_4">("level_1");
+  const [newSignalLevel, setNewSignalLevel] = useState<"level_1" | "level_2" | "level_3" | "level_4" | "lead_finder">("level_1");
   const [newAssignedCampaign, setNewAssignedCampaign] = useState("01. Secuencia: Listas de Leads");
 
   const handleCreateList = (e: React.FormEvent) => {
@@ -153,6 +153,7 @@ export default function SignalListsView({
 
   const getLocalizedSignalSource = (source?: string) => {
     if (!source) return t("notAvailable");
+    if (source.includes("Lead Finder")) return t("sourceLeadFinder");
     if (source.includes("Mis Posts") || source.includes("My Posts")) return t("sourceMyPosts");
     if (source.includes("Competitor") || source.includes("Competencia")) return t("sourceCompetitor");
     if (source.includes("Grupos") || source.includes("Groups")) return t("sourceGroups");
@@ -267,12 +268,13 @@ export default function SignalListsView({
                 </label>
                 <select
                   value={newSignalLevel}
-                  onChange={(e) => setNewSignalLevel(e.target.value as "level_1" | "level_2" | "level_4")}
+                  onChange={(e) => setNewSignalLevel(e.target.value as "level_1" | "level_2" | "level_4" | "lead_finder")}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                 >
                   <option value="level_1">{t("optionLevel1")}</option>
                   <option value="level_2">{t("optionLevel2")}</option>
                   <option value="level_4">{t("optionLevel4")}</option>
+                  <option value="lead_finder">{t("optionLeadFinder")}</option>
                 </select>
               </div>
             </div>
@@ -338,7 +340,9 @@ export default function SignalListsView({
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${
-                          list.signalLevel === "level_1"
+                          list.signalLevel === "lead_finder"
+                            ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+                            : list.signalLevel === "level_1"
                             ? "bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300"
                             : list.signalLevel === "level_2"
                             ? "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
@@ -347,7 +351,9 @@ export default function SignalListsView({
                             : "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                         }`}
                       >
-                        {list.signalLevel === "level_1"
+                        {list.signalLevel === "lead_finder"
+                          ? t("badgeLeadFinder")
+                          : list.signalLevel === "level_1"
                           ? t("badgeLevel1")
                           : list.signalLevel === "level_2"
                           ? t("badgeLevel2")

@@ -1,0 +1,295 @@
+import "server-only";
+import { WebSearchClient, WebSearchProviderError } from "./serper-client";
+import {
+  XRaySearchError,
+  buildXRayQuery,
+  isLeadTitleRelevant,
+  normalizeSearchText,
+  XRAY_TITLE_SYNONYMS,
+  type XRaySearchOptions,
+} from "./query";
+
+export { XRaySearchError, buildXRayQuery };
+
+export interface LeadFinderProfile {
+  linkedinUrl: string;
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+  title: string | null;
+  company: string | null;
+  location: string | null;
+  email: string | null;
+  phone: string | null;
+  profileImageUrl: string | null;
+  summary: string | null;
+  language: "es" | "en" | "pt";
+}
+
+export interface LeadFinderProgressEvent {
+  phase: "starting" | "navigating" | "extracting" | "complete";
+  page: number;
+  totalPages: number;
+  totalFound: number;
+  currentLead?: LeadFinderProfile;
+  message: string;
+}
+
+export type LeadFinderProgressCallback = (event: LeadFinderProgressEvent) => void;
+
+export function normalizeXRayUrl(rawUrl: string): string | null {
+  if (!rawUrl || !rawUrl.includes("linkedin.com/in/")) return null;
+  try {
+    let target = rawUrl;
+    if (target.includes("/url?q=")) {
+      const match = target.match(/\/url\?q=([^&]+)/);
+      if (match) target = decodeURIComponent(match[1]);
+    }
+    const urlObj = new URL(target.startsWith("http") ? target : `https://${target}`);
+    const cleanPath = urlObj.pathname.split("/").slice(0, 3).join("/");
+    if (!cleanPath || cleanPath === "/in" || cleanPath.includes("/dir/")) return null;
+    return `https://www.linkedin.com${cleanPath}/`;
+  } catch {
+    const match = rawUrl.match(/(https?:\/\/[a-z0-9.-]*linkedin\.com\/in\/[^/?#&]+)/i);
+    return match ? `${match[1].replace(/\/+$/, "")}/` : null;
+  }
+}
+
+export function extractContactDetails(
+  text: string
+): { email: string | null; phone: string | null } {
+  if (!text) return { email: null, phone: null };
+  const emailMatch = text.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i);
+  const email = emailMatch ? emailMatch[1].toLowerCase() : null;
+  const phoneMatch = text.match(/(\+?\d{1,3}[\s-]?\(?\d{1,4}\)?[\s-]?\d{3,5}[\s-]?\d{3,5})/);
+  const phone = phoneMatch ? phoneMatch[1].trim() : null;
+  return { email, phone };
+}
+
+export function parseXRaySnippet(
+  rawTitle: string,
+  rawSnippet?: string,
+  defaultCompany?: string
+): {
+  fullName: string;
+  firstName: string | null;
+  lastName: string | null;
+  title: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+} {
+  const clean = rawTitle
+    .replace(/\s*\|\s*LinkedIn.*$/i, "")
+    .replace(/\s*-\s*LinkedIn.*$/i, "")
+    .trim();
+  const parts = clean.split(/\s+[-–—]\s+/);
+
+  let fullName = "Prospecto de LinkedIn";
+  let title: string | null = null;
+  let company: string | null = defaultCompany || null;
+
+  if (parts.length >= 2) {
+    fullName = parts[0].trim();
+    title = parts.slice(1).join(" - ").trim();
+  } else if (parts.length === 1 && parts[0].trim()) {
+    fullName = parts[0].trim();
+  }
+
+  if (title) {
+    const compMatch = title.match(/(?:at|en|@|\|)\s+([^,|•\n]+)/i);
+    if (compMatch) {
+      company = compMatch[1].trim();
+    }
+  }
+
+  const nameParts = fullName.split(/\s+/);
+  const firstName = nameParts[0] || null;
+  const lastName = nameParts.slice(1).join(" ") || null;
+  const { email, phone } = extractContactDetails(`${rawTitle} ${rawSnippet || ""}`);
+
+  return { fullName, firstName, lastName, title, company, email, phone };
+}
+
+function inferLeadLanguage(subdomain: string): "es" | "en" | "pt" {
+  if (subdomain === "br" || subdomain === "pt") return "pt";
+  if (["us", "uk", "ca", "au", "nz", "ie", "sg", "in", "www"].includes(subdomain)) return "en";
+  return "es";
+}
+
+export async function searchLinkedInWithXRay(
+  options: XRaySearchOptions,
+  onProgress?: LeadFinderProgressCallback,
+  apiKey?: string
+): Promise<LeadFinderProfile[]> {
+  const serperKey = apiKey || process.env.SERPER_API_KEY?.trim();
+  if (!serperKey) {
+    throw new XRaySearchError(
+      "X-Ray LinkedIn Search requiere configurar SERPER_API_KEY en el servidor.",
+      "provider_error"
+    );
+  }
+
+  const { limit = 25, location = "", company = "", country = "", city = "" } = options;
+  const collectedLeads: LeadFinderProfile[] = [];
+  const seenUrls = new Set<string>();
+  const pageSize = 10;
+
+  const rawTitleTokens = (options.title || "")
+    .split(/[,;/|]+|\b(?:or)\b/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const uniqueRoles = [...new Set(rawTitleTokens)];
+  const roleBatches: string[] = [];
+
+  if (uniqueRoles.length > 2) {
+    for (let i = 0; i < uniqueRoles.length; i += 2) {
+      roleBatches.push(uniqueRoles.slice(i, i + 2).join(", "));
+    }
+  } else {
+    roleBatches.push(options.title || "");
+  }
+
+  if (limit > 100 && options.showSimilarJobs !== false) {
+    const existingNorms = new Set(uniqueRoles.map((r) => normalizeSearchText(r)));
+    const extraSynonyms: string[] = [];
+    for (const r of uniqueRoles) {
+      const syns =
+        XRAY_TITLE_SYNONYMS[normalizeSearchText(r)] ||
+        XRAY_TITLE_SYNONYMS[r.toLowerCase()];
+      if (syns) {
+        for (const s of syns) {
+          const clean = s.replace(/"/g, "").trim();
+          const norm = normalizeSearchText(clean);
+          if (!existingNorms.has(norm) && !extraSynonyms.includes(clean)) {
+            existingNorms.add(norm);
+            extraSynonyms.push(clean);
+          }
+        }
+      }
+    }
+    if (extraSynonyms.length > 0) {
+      for (let i = 0; i < extraSynonyms.length; i += 2) {
+        roleBatches.push(extraSynonyms.slice(i, i + 2).join(", "));
+      }
+    }
+  }
+
+  const webClient = new WebSearchClient({ apiKey: serperKey });
+
+  onProgress?.({
+    phase: "starting",
+    page: 1,
+    totalPages: Math.ceil(limit / pageSize),
+    totalFound: 0,
+    message: "Iniciando búsqueda inteligente X-Ray en LinkedIn...",
+  });
+
+  for (let batchIdx = 0; batchIdx < roleBatches.length; batchIdx++) {
+    if (collectedLeads.length >= limit) break;
+
+    const currentBatchTitle = roleBatches[batchIdx];
+    const { query, subdomain, countryName } = buildXRayQuery({
+      ...options,
+      title: currentBatchTitle,
+    });
+
+    const remaining = limit - collectedLeads.length;
+    const maxPagesForBatch = Math.min(Math.max(Math.ceil((remaining * 1.5) / pageSize), 3), 35);
+    const gl = subdomain === "www" ? "us" : subdomain;
+    const hl = subdomain === "br" || subdomain === "pt" ? "pt" : "es";
+    const leadLang = inferLeadLanguage(subdomain);
+
+    for (let pageIdx = 1; pageIdx <= maxPagesForBatch; pageIdx++) {
+      if (collectedLeads.length >= limit) break;
+
+      onProgress?.({
+        phase: "navigating",
+        page: pageIdx,
+        totalPages: Math.ceil(limit / pageSize),
+        totalFound: collectedLeads.length,
+        message: `Consultando prospectos en X-Ray LinkedIn (${collectedLeads.length}/${limit})...`,
+      });
+
+      let organic: Array<{ title: string; link: string; snippet: string | null; imageUrl?: string | null }>;
+      try {
+        const result = await webClient.search({
+          query,
+          country: gl,
+          language: hl,
+          limit: pageSize,
+          page: pageIdx,
+        });
+        organic = result.items;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "error de red";
+        if (error instanceof WebSearchProviderError && error.code === "invalid_credentials") {
+          throw new XRaySearchError(
+            "La clave SERPER_API_KEY no es válida o fue revocada.",
+            "provider_error"
+          );
+        }
+        if (error instanceof WebSearchProviderError && error.code === "rate_limited") {
+          throw new XRaySearchError(
+            "Serper.dev alcanzó temporalmente su límite de consultas.",
+            "provider_error"
+          );
+        }
+        throw new XRaySearchError(`Fallo al consultar el buscador web: ${message}`, "provider_error");
+      }
+
+      if (organic.length === 0 && pageIdx === 1) break;
+
+      for (const item of organic) {
+        if (collectedLeads.length >= limit) break;
+        const cleanUrl = normalizeXRayUrl(item.link || "");
+        if (!cleanUrl || seenUrls.has(cleanUrl)) continue;
+        seenUrls.add(cleanUrl);
+
+        if (options.excludeExisting && options.existingUrls) {
+          const normUrl = cleanUrl.toLowerCase().replace(/\/+$/, "");
+          if (options.existingUrls.has(normUrl)) continue;
+        }
+
+        const parsed = parseXRaySnippet(item.title || "", item.snippet || "", company);
+        const effectiveLocation =
+          [city, countryName].filter(Boolean).join(", ") || location || countryName || "";
+
+        if (options.title && options.strictTitle !== false) {
+          const isRelevant = isLeadTitleRelevant(parsed.title, options.title, item.snippet, true);
+          if (!isRelevant) continue;
+        }
+
+        const lead: LeadFinderProfile = {
+          linkedinUrl: cleanUrl,
+          fullName: parsed.fullName,
+          firstName: parsed.firstName,
+          lastName: parsed.lastName,
+          title: parsed.title || currentBatchTitle || null,
+          company: parsed.company || company || null,
+          location: effectiveLocation || null,
+          profileImageUrl: item.imageUrl || null,
+          email: parsed.email,
+          phone: parsed.phone,
+          summary: item.snippet || null,
+          language: leadLang,
+        };
+
+        collectedLeads.push(lead);
+
+        onProgress?.({
+          phase: "extracting",
+          page: pageIdx,
+          totalPages: Math.ceil(limit / pageSize),
+          totalFound: collectedLeads.length,
+          currentLead: lead,
+          message: `Verificado prospecto: ${lead.fullName}`,
+        });
+      }
+
+      if (organic.length < pageSize) break;
+    }
+  }
+
+  return collectedLeads;
+}

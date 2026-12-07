@@ -3829,6 +3829,17 @@ assert(
   'Dashboard arranca en cero real sin datos ficticios (144/345/260/165/82) y limpia caché al cambiar cuenta'
 );
 
+const leadFinderApiCode = fs.readFileSync('src/app/api/lead-finder/search/route.ts', 'utf8');
+assert(
+  fs.existsSync('src/app/[locale]/(admin)/lead-finder/page.tsx') &&
+    fs.existsSync('src/lib/lead-finder/xray.ts') &&
+    leadFinderApiCode.includes('requireSuperAdmin') &&
+    leadFinderApiCode.includes('signalLevel: "lead_finder"') &&
+    proxyGuardCode.includes('/lead-finder') &&
+    sidebarCode.includes('href="/lead-finder"'),
+  'Lead Finder X-Ray integrado exclusivamente para SuperAdmin con 4ta fuente lead_finder en Leads y Listas'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

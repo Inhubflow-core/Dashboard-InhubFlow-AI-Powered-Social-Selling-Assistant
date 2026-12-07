@@ -157,6 +157,7 @@
       "email": "Email",
       "inboxDetails": "Details",
       "superAdmin": "SuperAdmin",
+      "leadFinder": "Lead Finder",
       "teamAdmin": "Admin"
     },
     "widget": {
@@ -2209,6 +2210,9 @@
     "optionLevel2": "Nivel 2: Posts de la Competencia",
     "optionLevel3": "Nivel 3: Grupos de LinkedIn",
     "optionLevel4": "Nivel 4: LinkedIn Global",
+    "optionLeadFinder": "Lead Finder: Búsqueda Inteligente",
+    "badgeLeadFinder": "Lead Finder",
+    "sourceLeadFinder": "Lead Finder (Búsqueda Inteligente)",
     "sourceMyPosts": "Mis Posts (Nivel 1)",
     "sourceCompetitor": "Posts de la Competencia (Nivel 2)",
     "sourceGroups": "Grupos de LinkedIn (Nivel 3)",

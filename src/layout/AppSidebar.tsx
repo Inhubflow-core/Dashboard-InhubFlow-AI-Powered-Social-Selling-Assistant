@@ -10,6 +10,7 @@ import { useSidebar } from "../context/SidebarContext";
 import { useAuth } from "@/context/AuthContext";
 import {
   Users,
+  UserSearch,
   CreditCard,
   ShieldCheck,
   Bot,
@@ -444,6 +445,40 @@ const AppSidebar: React.FC = () => {
                       <span className="truncate font-semibold">{t("items.superAdmin")}</span>
                       <span className="ms-auto text-xs font-extrabold uppercase px-1.5 py-0.5 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
                         MASTER
+                      </span>
+                    </>
+                  )}
+                </Link>
+              )}
+
+              {/* Lead Finder X-Ray: exclusivo para SuperAdmin */}
+              {isSuperAdmin && (
+                <Link
+                  href="/lead-finder"
+                  title={!isExpanded && !isHovered ? t("items.leadFinder") : undefined}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-all mb-2",
+                    isActive("/lead-finder")
+                      ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-semibold"
+                      : "text-indigo-600/90 hover:bg-indigo-500/10 dark:text-indigo-400/90 hover:text-indigo-600 dark:hover:text-indigo-300",
+                    !isExpanded && !isHovered ? "justify-center px-0" : "",
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "flex h-7 w-7 items-center justify-center rounded-lg transition-colors shrink-0",
+                      isActive("/lead-finder")
+                        ? "bg-indigo-500 text-white shadow-xs"
+                        : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400",
+                    )}
+                  >
+                    <UserSearch className="size-4.5" />
+                  </div>
+                  {(isExpanded || isHovered || isMobileOpen) && (
+                    <>
+                      <span className="truncate font-semibold">{t("items.leadFinder")}</span>
+                      <span className="ms-auto text-xs font-extrabold uppercase px-1.5 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
+                        X-RAY
                       </span>
                     </>
                   )}

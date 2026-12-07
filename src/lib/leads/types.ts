@@ -31,7 +31,7 @@ export interface Lead360Item {
   linkedinUrl: string;
   avatarUrl?: string;
   signalSource: string;
-  signalLevel: "level_1" | "level_2" | "level_3" | "level_4";
+  signalLevel: "level_1" | "level_2" | "level_3" | "level_4" | "lead_finder";
   intentScore: number; // 0 a 100
   stage: CrmStage;
   sequenceStatus: SequenceStatus;
@@ -49,7 +49,7 @@ export interface LeadListGroup {
   name: string;
   description: string;
   signalSource: string;
-  signalLevel: "level_1" | "level_2" | "level_3" | "level_4";
+  signalLevel: "level_1" | "level_2" | "level_3" | "level_4" | "lead_finder";
   leadsCount: number;
   assignedCampaign: string;
   createdAt: string;

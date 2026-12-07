@@ -1,4 +1,4 @@
-export type SignalLevel = "level_1" | "level_2" | "level_3" | "level_4";
+export type SignalLevel = "level_1" | "level_2" | "level_3" | "level_4" | "lead_finder";
 export type IntentLevel = "very_high" | "medium_high" | "medium";
 export type ConnectionDegree = "1st" | "2nd" | "3rd";
 export type MonitorStatus = "active" | "paused" | "completed" | "pending_publish";
