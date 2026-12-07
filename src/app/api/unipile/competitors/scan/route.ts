@@ -6,6 +6,15 @@ import {
   filterProtectedProspects,
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
+import {
+  getAccountDailyHarvest,
+  getPendingQueueCount,
+  getPostCursor,
+  getWorkspaceHarvestStatus,
+  incrementAccountDailyHarvest,
+  QUEUE_FULL_THRESHOLD,
+  savePostCursor,
+} from "@/lib/signals/harvest-budget";
 
 function extractIdentifier(url: string): string {
   try {
@@ -48,6 +57,8 @@ export async function POST(req: NextRequest) {
       : ["comments"];
     const limit = Math.min(10, Math.max(1, Number(body.limit) || 10));
     const batchLimit = Math.min(100, Math.max(10, Number(body.batchLimit) || 50));
+    const monitorId = String(body.monitorId || competitorUrl || "default").trim();
+    const isAutoMode = body.isSilent === true || body.autoMode === true;
     const minCommentThreshold = Math.max(0, Number(body.minCommentThreshold) || 0);
     const excludeAuthorEmployees = body.excludeAuthorEmployees !== false;
 
@@ -84,6 +95,25 @@ export async function POST(req: NextRequest) {
     if (!accountId || !competitorUrl) {
       return NextResponse.json({ error: "accountId y competitorUrl son obligatorios" }, { status: 400 });
     }
+
+    const db = getSocialSellingDb();
+    const budget = getAccountDailyHarvest(db, auth.workspaceId, accountId);
+    const pendingInQueue = getPendingQueueCount(db, auth.workspaceId);
+
+    if (isAutoMode && (pendingInQueue >= QUEUE_FULL_THRESHOLD || budget.remaining <= 0)) {
+      return NextResponse.json({
+        items: [],
+        pausedByBudget: true,
+        pauseReason: pendingInQueue >= QUEUE_FULL_THRESHOLD ? "queue_full" : "daily_budget_reached",
+        leadsExtractedCount: 0,
+        harvestStatus: getWorkspaceHarvestStatus(db, auth.workspaceId),
+        source: "budget_guard",
+      });
+    }
+
+    const effectiveBatchLimit = isAutoMode
+      ? Math.min(batchLimit, Math.max(10, budget.remaining))
+      : Math.min(batchLimit, Math.max(10, budget.remaining || 25));
 
     let identifier = extractIdentifier(competitorUrl);
     const isCompany = !competitorUrl.includes("/in/");
@@ -236,15 +266,51 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
+      const savedCursor = getPostCursor(db, auth.workspaceId, monitorId, String(post.id));
+      if (savedCursor?.exhausted) {
+        continue;
+      }
+
       const [comments, reactions] = await Promise.all([
         isRelevantInteraction(interactionTypes, "comments")
-          ? unipile.getPostComments(post.id, accountId, 25).catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] }),
+          ? unipile
+              .getPostComments(post.id, accountId, 25, savedCursor?.commentsCursor || undefined)
+              .catch(() => ({ items: [], cursor: null }))
+          : Promise.resolve({ items: [], cursor: null }),
         isRelevantInteraction(interactionTypes, "likes")
-          ? unipile.getPostReactions(post.id, accountId, 25).catch(() => ({ items: [] }))
-          : Promise.resolve({ items: [] }),
+          ? unipile
+              .getPostReactions(post.id, accountId, 25, savedCursor?.reactionsCursor || undefined)
+              .catch(() => ({ items: [], cursor: null }))
+          : Promise.resolve({ items: [], cursor: null }),
       ]);
-      interactions.push({ post, comments: comments.items || [], reactions: reactions.items || [] });
+
+      const cItems = comments.items || [];
+      const rItems = reactions.items || [];
+      const totalAvailable = Math.max(
+        Number(post.comments_count ?? post.num_comments ?? 0) +
+          Number(post.reactions_count ?? post.num_likes ?? 0),
+        cItems.length + rItems.length
+      );
+      const nextCommentsCursor = comments.cursor || null;
+      const nextReactionsCursor = reactions.cursor || null;
+      const isExhausted =
+        !nextCommentsCursor &&
+        !nextReactionsCursor &&
+        (cItems.length > 0 || rItems.length > 0 || Boolean(savedCursor));
+
+      savePostCursor(db, {
+        workspaceId: auth.workspaceId,
+        monitorId,
+        postId: String(post.id),
+        postLabel: String(post.text || competitorName || "").slice(0, 120),
+        commentsCursor: nextCommentsCursor,
+        reactionsCursor: nextReactionsCursor,
+        totalAvailable,
+        newlyHarvested: cItems.length + rItems.length,
+        exhausted: isExhausted,
+      });
+
+      interactions.push({ post, comments: cItems, reactions: rItems });
     }
 
     // Preparar entidades del autor y competidor para el filtro anti-engagement interno
@@ -464,18 +530,22 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    const db = getSocialSellingDb();
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
     const filtered = filterProtectedProspects(db, registryWs, Array.from(leadMap.values()));
+    const finalKept = filtered.kept.slice(0, effectiveBatchLimit);
+    if (finalKept.length > 0) {
+      incrementAccountDailyHarvest(db, auth.workspaceId, accountId, finalKept.length);
+    }
 
     return NextResponse.json({
-      items: filtered.kept,
+      items: finalKept,
       postsScanned: postsToProcess.length,
       scannedPosts,
       excludedEmployeesCount,
       skippedProtectedCount: filtered.skipped,
-      batchLimit,
-      leadsExtractedCount: filtered.kept.length,
+      batchLimit: effectiveBatchLimit,
+      leadsExtractedCount: finalKept.length,
+      harvestStatus: getWorkspaceHarvestStatus(db, auth.workspaceId),
       source: "unipile_live",
     });
   } catch (error) {

@@ -2,6 +2,7 @@
 
 import ComponentCard from "@/components/common/ComponentCard";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import HarvestQueueBanner from "@/components/signals/HarvestQueueBanner";
 import ProspectAvatar from "@/components/leads/ProspectAvatar";
 import { LeadScoreBadge } from "@/components/leads/LeadScoreBadge";
 import { useLeads } from "@/lib/leads/store";
@@ -654,6 +655,7 @@ export default function GlobalSignalsView({
       if (!res.ok) {
         throw new Error(data.message || data.error || data.reason || "Error al conectar con el motor de LinkedIn");
       }
+      window.dispatchEvent(new Event("inhubflow:harvest-status-refresh"));
 
       const harvestedLeads: SignalLeadItem[] = (data.items || []).map((lead: any, idx: number) => ({
         id: `sig-lead-g-${Date.now()}-${idx}`,
@@ -860,6 +862,8 @@ export default function GlobalSignalsView({
   return (
     <div className="w-full space-y-6">
       {!hideBreadcrumb && <PageBreadcrumb pageTitle={t("pageBreadcrumb")} />}
+
+      <HarvestQueueBanner />
 
       {/* Métricas del Nivel 4 */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -1030,7 +1030,12 @@ export class UnipileClient {
   /**
    * Obtiene comentarios de una publicacion en LinkedIn para Signal Radar
    */
-  async getPostComments(postId: string, accountId?: string, limit: number = 50): Promise<{ items: UnipilePostComment[] }> {
+  async getPostComments(
+    postId: string,
+    accountId?: string,
+    limit: number = 50,
+    cursor?: string
+  ): Promise<{ items: UnipilePostComment[]; cursor?: string | null }> {
     if (this.isSandboxMode()) {
       return {
         items: [
@@ -1059,6 +1064,7 @@ export class UnipileClient {
             },
           },
         ],
+        cursor: null,
       };
     }
 
@@ -1066,29 +1072,38 @@ export class UnipileClient {
 
     if (this.isV2() && accountId) {
       const query = new URLSearchParams({ limit: String(limit) });
+      if (cursor) query.set('cursor', cursor);
       const rawRes = await this.request<any>(
         `/v2/${encodeURIComponent(accountId)}/posts/${safePostId}/comments?${query.toString()}`
       );
       const items = rawRes?.data || rawRes?.items || (Array.isArray(rawRes) ? rawRes : []);
-      return { items };
+      return { items, cursor: rawRes?.cursor || rawRes?.next_cursor || null };
     }
 
     const query = new URLSearchParams();
     if (accountId) query.set('account_id', accountId);
     query.set('limit', String(limit));
+    if (cursor) query.set('cursor', cursor);
 
     const rawRes = await this.request<any>(
       `/api/v1/posts/${safePostId}/comments?${query.toString()}`
     );
-    if (Array.isArray(rawRes)) return { items: rawRes };
-    if (rawRes && Array.isArray(rawRes.items)) return rawRes;
-    return { items: [] };
+    if (Array.isArray(rawRes)) return { items: rawRes, cursor: null };
+    if (rawRes && Array.isArray(rawRes.items)) {
+      return { items: rawRes.items, cursor: rawRes.cursor || rawRes.next_cursor || null };
+    }
+    return { items: [], cursor: null };
   }
 
   /**
    * Obtiene reacciones de una publicacion en LinkedIn para Signal Radar
    */
-  async getPostReactions(postId: string, accountId?: string, limit: number = 50): Promise<{ items: UnipilePostReaction[] }> {
+  async getPostReactions(
+    postId: string,
+    accountId?: string,
+    limit: number = 50,
+    cursor?: string
+  ): Promise<{ items: UnipilePostReaction[]; cursor?: string | null }> {
     if (this.isSandboxMode()) {
       return {
         items: [
@@ -1103,6 +1118,7 @@ export class UnipileClient {
             },
           },
         ],
+        cursor: null,
       };
     }
 
@@ -1110,23 +1126,27 @@ export class UnipileClient {
 
     if (this.isV2() && accountId) {
       const query = new URLSearchParams({ limit: String(limit) });
+      if (cursor) query.set('cursor', cursor);
       const rawRes = await this.request<any>(
         `/v2/${encodeURIComponent(accountId)}/posts/${safePostId}/reactions?${query.toString()}`
       );
       const items = rawRes?.data || rawRes?.items || (Array.isArray(rawRes) ? rawRes : []);
-      return { items };
+      return { items, cursor: rawRes?.cursor || rawRes?.next_cursor || null };
     }
 
     const query = new URLSearchParams();
     if (accountId) query.set('account_id', accountId);
     query.set('limit', String(limit));
+    if (cursor) query.set('cursor', cursor);
 
     const rawRes = await this.request<any>(
       `/api/v1/posts/${safePostId}/reactions?${query.toString()}`
     );
-    if (Array.isArray(rawRes)) return { items: rawRes };
-    if (rawRes && Array.isArray(rawRes.items)) return rawRes;
-    return { items: [] };
+    if (Array.isArray(rawRes)) return { items: rawRes, cursor: null };
+    if (rawRes && Array.isArray(rawRes.items)) {
+      return { items: rawRes.items, cursor: rawRes.cursor || rawRes.next_cursor || null };
+    }
+    return { items: [], cursor: null };
   }
 
   /**

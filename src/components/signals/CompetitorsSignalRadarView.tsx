@@ -2,6 +2,7 @@
 
 import ComponentCard from "@/components/common/ComponentCard";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
+import HarvestQueueBanner from "@/components/signals/HarvestQueueBanner";
 import { extractIdentifier } from "@/lib/signals/employee-filter";
 import { useSignalRadar } from "@/lib/signals/store";
 import {
@@ -401,6 +402,8 @@ export default function CompetitorsSignalRadarView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           accountId: rawAccId,
+          monitorId: comp.id,
+          isSilent,
           competitorName: comp.competitorName,
           competitorUrl: comp.competitorUrl,
           interactionTypes: comp.interactionTypes,
@@ -413,6 +416,20 @@ export default function CompetitorsSignalRadarView({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.reason || data.error || "No se pudo consultar LinkedIn");
+      window.dispatchEvent(new Event("inhubflow:harvest-status-refresh"));
+
+      if (data.pausedByBudget) {
+        if (!isSilent) {
+          setScanFeedback({
+            type: "success",
+            text:
+              data.pauseReason === "queue_full"
+                ? "Despensa llena (50+ leads en cola sin contactar). Cosecha pausada automáticamente para proteger tu cuenta."
+                : "Presupuesto diario seguro de cosecha alcanzado por hoy. Continuará automáticamente mañana.",
+          });
+        }
+        return;
+      }
 
       const newLeadsToAdd: SignalLeadItem[] = (data.items || []).map((lead: any, idx: number) => ({
         id: `sig-lead-c-${Date.now()}-${idx}`,
@@ -569,6 +586,8 @@ export default function CompetitorsSignalRadarView({
   return (
     <div className="w-full space-y-6">
       {!hideBreadcrumb && <PageBreadcrumb pageTitle={t("pageBreadcrumb")} />}
+
+      <HarvestQueueBanner />
 
       {/* Métricas del Nivel 2 */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

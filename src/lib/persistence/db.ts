@@ -37,6 +37,7 @@ function openDatabase(): Database.Database {
   ensureAgentSessionsSchema(db);
   ensureProspectRegistrySchema(db);
   ensureNotificationsSchema(db);
+  ensureHarvestQueueSchema(db);
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
     const { seedDemoWorkspace } = require("./demo-seed") as typeof import("./demo-seed");
     seedDemoWorkspace(db);
@@ -681,6 +682,36 @@ export function ensureNotificationsSchema(db: Database.Database): void {
       ON workspace_notifications_v1(workspace_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_notifications_ws_read
       ON workspace_notifications_v1(workspace_id, is_read);
+  `);
+}
+
+export function ensureHarvestQueueSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS post_harvest_cursors_v1 (
+      workspace_id TEXT NOT NULL,
+      monitor_id TEXT NOT NULL,
+      post_id TEXT NOT NULL,
+      post_label TEXT,
+      comments_cursor TEXT,
+      reactions_cursor TEXT,
+      total_available INTEGER NOT NULL DEFAULT 0,
+      harvested_count INTEGER NOT NULL DEFAULT 0,
+      exhausted INTEGER NOT NULL DEFAULT 0,
+      last_harvest_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, monitor_id, post_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_post_harvest_ws
+      ON post_harvest_cursors_v1(workspace_id, exhausted);
+
+    CREATE TABLE IF NOT EXISTS account_daily_harvest_v1 (
+      workspace_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      action_date TEXT NOT NULL,
+      leads_harvested INTEGER NOT NULL DEFAULT 0,
+      daily_limit INTEGER NOT NULL DEFAULT 50,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, account_id, action_date)
+    );
   `);
 }
 

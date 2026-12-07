@@ -4042,6 +4042,26 @@ assert(
   'Enriquecimiento orgánico captura avatarUrl en Visitar Perfil sin llamadas extra a LinkedIn'
 );
 
+// --- Cosecha Progresiva con Cursor, Presupuesto Diario y Panel de Cola ---
+const harvestBudgetCode = fs.readFileSync('src/lib/signals/harvest-budget.ts', 'utf8');
+const harvestStatusApiCode = fs.readFileSync('src/app/api/signals/harvest-status/route.ts', 'utf8');
+const harvestBannerCode = fs.readFileSync('src/components/signals/HarvestQueueBanner.tsx', 'utf8');
+const competitorsScanCode = fs.readFileSync('src/app/api/unipile/competitors/scan/route.ts', 'utf8');
+const unipileClientCode = fs.readFileSync('src/lib/unipile/client.ts', 'utf8');
+
+assert(
+  shieldDbCode.includes('post_harvest_cursors_v1') &&
+    shieldDbCode.includes('account_daily_harvest_v1') &&
+    unipileClientCode.includes("query.set('cursor', cursor)") &&
+    harvestBudgetCode.includes('getWorkspaceHarvestStatus') &&
+    harvestBudgetCode.includes('QUEUE_FULL_THRESHOLD') &&
+    harvestStatusApiCode.includes('getWorkspaceHarvestStatus') &&
+    competitorsScanCode.includes('savePostCursor') &&
+    competitorsScanCode.includes('incrementAccountDailyHarvest') &&
+    harvestBannerCode.includes('/api/signals/harvest-status'),
+  'Cosecha progresiva con cursor, presupuesto diario por cuenta y panel HarvestQueueBanner integrados'
+);
+
 // Limpieza de base de datos de test
 
 db.close();
