@@ -4033,6 +4033,15 @@ assert(
   'Lead Finder calcula Score ICP real (60-98) y LeadScoreBadge distingue ICP Exacto/Alto/Medio sin mostrar Comentó'
 );
 
+const campaignRunnerCode = fs.readFileSync('src/lib/campaigns/runner.ts', 'utf8');
+assert(
+  campaignRunnerCode.includes('extractProfileAvatar') &&
+    campaignRunnerCode.includes('leadState.avatarUrl = avatar') &&
+    shieldCronCode.includes('stepRes.newState.avatarUrl') &&
+    shieldRunCode.includes('persistEnrichedLeadAvatar'),
+  'Enriquecimiento orgánico captura avatarUrl en Visitar Perfil sin llamadas extra a LinkedIn'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

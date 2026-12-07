@@ -105,6 +105,53 @@ function persistPacingToDb(accountId: string) {
   }
 }
 
+function persistEnrichedLeadAvatar(
+  workspaceId: string,
+  linkedinUrl?: string | null,
+  avatarUrl?: string | null,
+  providerId?: string | null
+) {
+  if (!linkedinUrl || (!avatarUrl && !providerId)) return;
+  try {
+    const db = getSocialSellingDb();
+    const targetNorm = linkedinUrl.trim().toLowerCase().replace(/\/+$/, "");
+    const rows = db
+      .prepare("SELECT id, linkedin_url, metadata_json FROM crm_leads_360 WHERE workspace_id = ?")
+      .all(workspaceId) as Array<{ id: string; linkedin_url: string | null; metadata_json: string }>;
+
+    const matched = rows.find(
+      (r) => (r.linkedin_url || "").trim().toLowerCase().replace(/\/+$/, "") === targetNorm
+    );
+    if (!matched) return;
+
+    let meta: Record<string, any> = {};
+    try {
+      meta = matched.metadata_json ? JSON.parse(matched.metadata_json) : {};
+    } catch {
+      meta = {};
+    }
+    let changed = false;
+    if (avatarUrl && meta.avatarUrl !== avatarUrl) {
+      meta.avatarUrl = avatarUrl;
+      changed = true;
+    }
+    if (providerId && !meta.providerId) {
+      meta.providerId = providerId;
+      changed = true;
+    }
+    if (!changed) return;
+
+    db.prepare("UPDATE crm_leads_360 SET metadata_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?").run(
+      JSON.stringify(meta),
+      new Date().toISOString(),
+      matched.id,
+      workspaceId
+    );
+  } catch (err) {
+    console.warn("[api/campaigns/run] Error persistiendo avatarUrl enriquecido:", err);
+  }
+}
+
 function getPersistedLogs(limit = 50, workspaceId = "default"): CampaignExecutionLog[] {
   try {
     const db = getSocialSellingDb();
@@ -271,6 +318,12 @@ export async function POST(req: NextRequest) {
           } else {
             touchProspect(db, registryWs, personKey);
             markSequenceFinished(db, registryWs, personKey);
+            persistEnrichedLeadAvatar(
+              activeWs,
+              sampleLead.linkedinUrl,
+              result.finalState?.avatarUrl,
+              result.finalState?.providerId
+            );
           }
         }
 
@@ -358,6 +411,12 @@ export async function POST(req: NextRequest) {
           if (result.isSequenceCompleted) {
             markSequenceFinished(db, registryWs, personKey);
           }
+          persistEnrichedLeadAvatar(
+            activeWs,
+            sampleLead.linkedinUrl,
+            result.newState?.avatarUrl,
+            result.newState?.providerId
+          );
         }
       }
 

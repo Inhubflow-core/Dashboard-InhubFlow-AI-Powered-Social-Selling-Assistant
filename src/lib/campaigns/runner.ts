@@ -25,6 +25,7 @@ export interface LeadCampaignState {
   leadId: string;
   leadName: string;
   linkedinUrl: string;
+  avatarUrl?: string;
   providerId?: string;
   chatId?: string;
   company?: string;
@@ -41,6 +42,22 @@ export interface LeadCampaignState {
   signalType?: "reaction" | "like" | "comment" | "keyword" | "repost";
   sourceAuthorName?: string;
   leadCommentText?: string;
+}
+
+function extractProfileAvatar(profile: any): string | undefined {
+  if (!profile || typeof profile !== "object") return undefined;
+  const candidates = [
+    profile.profile_picture_url,
+    profile.profile_picture_url_large,
+    profile.picture_url,
+    profile.avatar_url,
+  ];
+  for (const cand of candidates) {
+    if (typeof cand === "string" && cand.trim() && !cand.includes("unsplash.com")) {
+      return cand.trim();
+    }
+  }
+  return undefined;
 }
 
 // Almacén de logs de ejecución en memoria
@@ -1029,6 +1046,10 @@ export async function executeLinearSequenceStepForLead(params: {
   if (!isDry && !leadState.providerId && leadState.linkedinUrl) {
     try {
       const profile = await unipile.resolveProfile(leadState.linkedinUrl, accountId);
+      const avatar = extractProfileAvatar(profile);
+      if (avatar) {
+        leadState.avatarUrl = avatar;
+      }
       if (profile?.provider_id) {
         leadState.providerId = profile.provider_id;
         resolvedProfileInPreflight = true;
@@ -1105,6 +1126,10 @@ export async function executeLinearSequenceStepForLead(params: {
         if (!resolvedProfileInPreflight) {
           try {
             const profile = await unipile.resolveProfile(leadState.linkedinUrl, accountId);
+            const avatar = extractProfileAvatar(profile);
+            if (avatar) {
+              leadState.avatarUrl = avatar;
+            }
             if (profile?.provider_id && !leadState.providerId) {
               leadState.providerId = profile.provider_id;
             }

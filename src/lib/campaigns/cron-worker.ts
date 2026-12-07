@@ -621,6 +621,12 @@ export async function executeLinearCampaignsCronTick(
           leadMeta.currentStepIndex = isDone ? matchedCampaign.steps.length : stepRes.nextStepIndex;
           leadMeta.nextStepAtIso = nextStepAtIso;
           leadMeta.stepHistory = stepRes.newState.history;
+          if (stepRes.newState.avatarUrl) {
+            leadMeta.avatarUrl = stepRes.newState.avatarUrl;
+          }
+          if (stepRes.newState.providerId && !leadMeta.providerId) {
+            leadMeta.providerId = stepRes.newState.providerId;
+          }
           leadMeta.sequenceStatus = isDone ? "completed" : "in_progress";
           leadMeta.stage = nextStage;
           leadMeta.lastActivityAt = nowIso;
