@@ -509,7 +509,7 @@ export default function DynamicListDetailPage() {
 
                       {/* Columna: Puntuación */}
                       <td className="py-3.5 pr-6 w-[140px] min-w-[130px] whitespace-nowrap text-left">
-                        <LeadScoreBadge score={lead.intentScore} />
+                        <LeadScoreBadge score={lead.intentScore} signalLevel={lead.signalLevel} />
                       </td>
 
                       {/* Columna: Estado Secuencia */}
@@ -621,7 +621,7 @@ export default function DynamicListDetailPage() {
               </div>
               <div>
                 <span className="text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase block mb-1">{t("intentScore")}</span>
-                <LeadScoreBadge score={selectedLeadFor360.intentScore} size="md" />
+                <LeadScoreBadge score={selectedLeadFor360.intentScore} signalLevel={selectedLeadFor360.signalLevel} size="md" />
               </div>
             </div>
 

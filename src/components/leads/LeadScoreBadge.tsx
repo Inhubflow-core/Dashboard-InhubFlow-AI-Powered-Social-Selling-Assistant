@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 interface LeadScoreBadgeProps {
   score: number;
+  signalLevel?: "level_1" | "level_2" | "level_3" | "level_4" | "lead_finder" | string;
   showDetail?: boolean;
   size?: "sm" | "md";
   className?: string;
@@ -12,6 +13,7 @@ interface LeadScoreBadgeProps {
 
 export function LeadScoreBadge({
   score,
+  signalLevel,
   showDetail = true,
   size = "md",
   className = "",
@@ -19,13 +21,11 @@ export function LeadScoreBadge({
   const t = useTranslations("leads");
   const rawScore = Number(score) || 80;
   // Migración automática de scores históricos (70 -> 80)
-  const normalizedScore = rawScore === 70 ? 80 : rawScore;
+  const normalizedScore = signalLevel === "lead_finder" ? rawScore : rawScore === 70 ? 80 : rawScore;
 
-  // Clasificación oficial de Social Selling B2B:
-  // 100: Palabra Clave en Lead Magnet (Full Intención 🔥)
-  // 90: Quien COMENTÓ (Medalla de Oro 🥇)
-  // 80: Quien DIO LIKE / REACCIÓN (Medalla de Plata 🥈)
-
+  // Clasificación oficial:
+  // Si signalLevel === "lead_finder": Score ICP (60-98) -> ICP Exacto / ICP Alto / ICP Medio
+  // Si Signal Radar: 100 Lead Magnet, 90 Comentó, 80 Reacción
   let badgeConfig = {
     badgeClass: "bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/60 shadow-2xs",
     medal: "🥈",
@@ -33,7 +33,30 @@ export function LeadScoreBadge({
     title: t("badgeReactionTooltip"),
   };
 
-  if (normalizedScore >= 100) {
+  if (signalLevel === "lead_finder") {
+    if (normalizedScore >= 90) {
+      badgeConfig = {
+        badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60 shadow-2xs",
+        medal: "🎯",
+        label: "ICP Exacto",
+        title: "Coincidencia exacta de cargo, industria y ubicación con tu ICP",
+      };
+    } else if (normalizedScore >= 80) {
+      badgeConfig = {
+        badgeClass: "bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/60 shadow-2xs",
+        medal: "🎯",
+        label: "ICP Alto",
+        title: "Alta afinidad con los criterios de tu búsqueda Lead Finder",
+      };
+    } else {
+      badgeConfig = {
+        badgeClass: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 shadow-2xs",
+        medal: "🎯",
+        label: "ICP Medio",
+        title: "Afinidad parcial con los criterios de búsqueda Lead Finder",
+      };
+    }
+  } else if (normalizedScore >= 100) {
     badgeConfig = {
       badgeClass: "bg-purple-50 text-purple-800 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800/60 shadow-2xs",
       medal: "🔥",

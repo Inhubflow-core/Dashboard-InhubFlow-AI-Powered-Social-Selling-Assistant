@@ -11,6 +11,10 @@ import {
   XRaySearchError,
   type LeadFinderProfile,
 } from "@/lib/lead-finder/xray";
+import {
+  computeLeadFinderIcpScore,
+  type LeadIcpCriteriaInput,
+} from "@/lib/lead-finder/icp-score";
 import type { Lead360Item, LeadListGroup } from "@/lib/leads/types";
 
 function getExistingLinkedInUrls(workspaceId: string): Set<string> {
@@ -38,11 +42,13 @@ function saveLeadFinderResultsToSqlite(params: {
   description: string;
   keywords: string[];
   profiles: LeadFinderProfile[];
+  searchCriteria: LeadIcpCriteriaInput;
 }): {
   list: LeadListGroup;
   leads: Lead360Item[];
   importedCount: number;
   updatedCount: number;
+  sortedProfiles: LeadFinderProfile[];
 } {
   const db = getSocialSellingDb();
   const nowIso = new Date().toISOString();
@@ -98,6 +104,12 @@ function saveLeadFinderResultsToSqlite(params: {
   let importedCount = 0;
   let updatedCount = 0;
   const savedLeads: Lead360Item[] = [];
+  const scoredProfiles = params.profiles
+    .map((p) => ({
+      profile: p,
+      icpScore: computeLeadFinderIcpScore(p, params.searchCriteria),
+    }))
+    .sort((a, b) => b.icpScore - a.icpScore);
 
   const tx = db.transaction(() => {
     upsertListStmt.run(
@@ -112,7 +124,7 @@ function saveLeadFinderResultsToSqlite(params: {
       JSON.stringify(listObj)
     );
 
-    for (const p of params.profiles) {
+    for (const { profile: p, icpScore } of scoredProfiles) {
       const normUrl = p.linkedinUrl.trim().toLowerCase().replace(/\/+$/, "");
       const existingId = existingByUrl.get(normUrl);
       const leadId =
@@ -140,7 +152,7 @@ function saveLeadFinderResultsToSqlite(params: {
         avatarUrl: p.profileImageUrl || undefined,
         signalSource: "Lead Finder (Búsqueda Inteligente)",
         signalLevel: "lead_finder",
-        intentScore: 85,
+        intentScore: icpScore,
         stage: "lead_captured",
         sequenceStatus: "in_progress",
         listId: listObj.id,
@@ -181,7 +193,13 @@ function saveLeadFinderResultsToSqlite(params: {
 
   tx();
 
-  return { list: listObj, leads: savedLeads, importedCount, updatedCount };
+  return {
+    list: listObj,
+    leads: savedLeads,
+    importedCount,
+    updatedCount,
+    sortedProfiles: scoredProfiles.map((s) => s.profile),
+  };
 }
 
 export async function POST(req: NextRequest) {
@@ -249,6 +267,7 @@ export async function POST(req: NextRequest) {
               description: `Búsqueda inteligente Lead Finder: ${parts.join(" | ")}`,
               keywords: keywordList,
               profiles,
+              searchCriteria: { title, company, city, country },
             })
           : null;
 
@@ -262,7 +281,7 @@ export async function POST(req: NextRequest) {
         updatedCount: saved?.updatedCount || 0,
         list: saved?.list || null,
         leads: saved?.leads || [],
-        profiles,
+        profiles: saved?.sortedProfiles || profiles,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Error en Lead Finder.";
@@ -326,6 +345,7 @@ export async function POST(req: NextRequest) {
                 description: `Búsqueda inteligente Lead Finder: ${parts.join(" | ")}`,
                 keywords: keywordList,
                 profiles,
+                searchCriteria: { title, company, city, country },
               })
             : null;
 
@@ -339,7 +359,7 @@ export async function POST(req: NextRequest) {
           totalFound: profiles.length,
           list: saved?.list || null,
           leads: saved?.leads || [],
-          profiles,
+          profiles: saved?.sortedProfiles || profiles,
         });
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "Error durante la búsqueda en Lead Finder.";

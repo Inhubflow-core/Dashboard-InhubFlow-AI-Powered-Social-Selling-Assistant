@@ -121,8 +121,11 @@ export function getStoredLeads(): Lead360Item[] {
         }
 
         // Calibrar puntuación hacia la escala oficial (100: Lead Magnet, 90: Comentó, 80: Reacción / Like)
+        // Respetar el Score ICP real (60-98) para leads captados vía Lead Finder
         let normalizedScore = l.intentScore;
-        if (l.signalLevel === "level_1" || l.intentScore === 95 || l.signalSource?.toLowerCase().includes("mis posts")) {
+        if (l.signalLevel === "lead_finder") {
+          normalizedScore = Number(l.intentScore) || 85;
+        } else if (l.signalLevel === "level_1" || l.intentScore === 95 || l.signalSource?.toLowerCase().includes("mis posts")) {
           normalizedScore = 100;
         } else if (
           l.intentScore === 85 ||

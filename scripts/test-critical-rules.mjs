@@ -4019,6 +4019,20 @@ assert(
   'Los 7 disparadores reales (Webhook, SDR, Posts y Cron) emiten notificaciones al centro'
 );
 
+// --- Score ICP Real para Lead Finder ---
+const icpScoreCode = fs.readFileSync('src/lib/lead-finder/icp-score.ts', 'utf8');
+const leadScoreBadgeCode = fs.readFileSync('src/components/leads/LeadScoreBadge.tsx', 'utf8');
+const leadsStoreCode = fs.readFileSync('src/lib/leads/store.ts', 'utf8');
+assert(
+  icpScoreCode.includes('computeLeadFinderIcpScore') &&
+    leadFinderApiCode.includes('computeLeadFinderIcpScore') &&
+    leadsStoreCode.includes('l.signalLevel === "lead_finder"') &&
+    leadScoreBadgeCode.includes('ICP Exacto') &&
+    leadScoreBadgeCode.includes('ICP Alto') &&
+    leadScoreBadgeCode.includes('ICP Medio'),
+  'Lead Finder calcula Score ICP real (60-98) y LeadScoreBadge distingue ICP Exacto/Alto/Medio sin mostrar Comentó'
+);
+
 // Limpieza de base de datos de test
 
 db.close();
