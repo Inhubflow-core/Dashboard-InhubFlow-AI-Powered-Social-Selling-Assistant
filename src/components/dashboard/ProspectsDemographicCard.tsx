@@ -45,41 +45,47 @@ export default function ProspectsDemographicCard({
       </div>
 
       <div className="custom-scrollbar max-h-[168px] overflow-y-auto space-y-3 border-t border-gray-100 pt-3 pr-2.5 dark:border-gray-800">
-        {demographics.map((item) => (
-          <div
-            key={item.countryCode}
-            className="flex items-center justify-between text-xs"
-          >
-            <div className="flex items-center gap-3">
-              <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-gray-200 shadow-xs dark:border-gray-700">
-                <Image
-                  src={item.flagSrc}
-                  alt={item.countryName}
-                  width={36}
-                  height={36}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div>
-                <span className="font-semibold text-gray-900 dark:text-white block leading-tight">
-                  {item.countryName}
-                </span>
-                <span className="text-[11px] text-gray-500 dark:text-gray-400 leading-tight">
-                  {item.prospectsCount} {t("prospectsCountLabel")}
-                </span>
-              </div>
-            </div>
-
-            <div className="text-right">
-              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 block leading-tight">
-                {item.acceptanceRate}%
-              </span>
-              <span className="text-[10px] font-medium text-gray-400 dark:text-gray-500 tracking-tight">
-                {t("acceptanceLabel")}
-              </span>
-            </div>
+        {demographics.length === 0 ? (
+          <div className="py-6 text-center text-xs text-gray-500 dark:text-gray-400">
+            0 {t("prospectsCountLabel")}
           </div>
-        ))}
+        ) : (
+          demographics.map((item) => (
+            <div
+              key={item.countryCode}
+              className="flex items-center justify-between text-xs"
+            >
+              <div className="flex items-center gap-3">
+                <div className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-gray-200 shadow-xs dark:border-gray-700">
+                  <Image
+                    src={item.flagSrc}
+                    alt={item.countryName}
+                    width={36}
+                    height={36}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <div>
+                  <span className="font-semibold text-gray-900 dark:text-white block leading-tight">
+                    {item.countryName}
+                  </span>
+                  <span className="text-[11px] text-gray-500 dark:text-gray-400 leading-tight">
+                    {item.prospectsCount} {t("prospectsCountLabel")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 block leading-tight">
+                  {item.acceptanceRate}%
+                </span>
+                <span className="text-[10px] font-medium text-gray-400 dark:text-gray-500 tracking-tight">
+                  {t("acceptanceLabel")}
+                </span>
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

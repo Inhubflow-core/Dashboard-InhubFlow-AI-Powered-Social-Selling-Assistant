@@ -88,9 +88,11 @@ export default function MonthlyProspectingTarget({
           <h3 className="text-xs font-semibold text-gray-900 dark:text-white uppercase tracking-wider">
             {t("charts.target.title")}
           </h3>
-          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
-            {t("charts.target.onPace")}
-          </span>
+          {scheduledMeetings > 0 && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+              {t("charts.target.onPace")}
+            </span>
+          )}
         </div>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
           {t("charts.target.desc")}

@@ -3818,6 +3818,17 @@ assert(
   'UserDropdown y store.ts ocultan SuperAdmin y el selector de cuentas a suscriptores normales'
 );
 
+const dashboardZeroCode = fs.readFileSync('src/lib/dashboard/store.ts', 'utf8');
+assert(
+  !dashboardZeroCode.includes('totalLeads || 144') &&
+    !dashboardZeroCode.includes('scheduledMeetings || 8') &&
+    !dashboardZeroCode.includes('closedWon || 12') &&
+    !dashboardZeroCode.includes('310, 345') &&
+    dashboardZeroCode.includes('buildRealEvolutionSeries') &&
+    saasStoreCode.includes('clearWorkspaceClientCache'),
+  'Dashboard arranca en cero real sin datos ficticios (144/345/260/165/82) y limpia caché al cambiar cuenta'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

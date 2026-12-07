@@ -12,6 +12,7 @@ import {
   saveStoredUsers,
   upsertStoredUser,
   clearAuthStorage,
+  clearWorkspaceClientCache,
   updateSubscriber,
   subscribeToSaaSStore,
   canAddAccountForUser,
@@ -58,6 +59,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const syncAuthenticatedUser = useCallback(
     (user: SaaSUser) => {
+      const prevSession = getSessionUser();
+      if (prevSession?.id && prevSession.id !== user.id) {
+        clearWorkspaceClientCache();
+      }
       upsertStoredUser(user);
       setSessionUserId(user.id);
       setCurrentUserId(user.id);
@@ -126,6 +131,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } catch {}
         }
         const remoteUser = data.user;
+        const prevSession = getSessionUser();
+        if (prevSession?.id && prevSession.id !== remoteUser.id) {
+          clearWorkspaceClientCache();
+        }
         upsertStoredUser(remoteUser);
         setSessionUserId(remoteUser.id);
         if (remoteUser.role === "super_admin") {

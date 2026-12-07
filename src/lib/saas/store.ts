@@ -205,12 +205,59 @@ export function upsertStoredUser(user: SaaSUser): void {
   }
 }
 
+const WORKSPACE_CACHE_KEYS = [
+  "inhubflow_leads_360",
+  "inhubflow_lead_lists",
+  "inhubflow_leads_lists",
+  "inhubflow_pipeline_deals",
+  "inhubflow_pipeline_deleted_deals",
+  "inhubflow_inbox_conversations",
+  "inhubflow_linear_campaigns",
+  "inhubflow_active_campaign",
+  "inhubflow_campaign_workflow",
+  "inhubflow_campaign_leads_tracker_v1",
+  "inhubflow_campaign_leads_tracker_v2",
+  "inhubflow_signals_l1",
+  "inhubflow_signals_l1_deleted",
+  "inhubflow_signals_l2",
+  "inhubflow_signals_l3",
+  "inhubflow_signals_l3_groups",
+  "inhubflow_signals_leads",
+  "inhubflow_created_posts",
+  "inhubflow_viral_created_posts",
+  "inhubflow_modeling_template",
+  "inhubflow_editing_created_post",
+  "inhubflow_viral_radar_cache",
+  "inhubflow_linkedin_accounts",
+  "inhubflow_active_linkedin_account_id",
+  "inhubflow_sdr_config",
+  "inhubflow_sdr_knowledge",
+  "inhubflow_sdr_pending",
+  "inhubflow_sdr_logs",
+  "inhubflow_team_members",
+  "inhubflow_team_invitations",
+  "inhubbot_sessions_v1",
+  "inhubbot_active_session_v1",
+];
+
+export function clearWorkspaceClientCache(): void {
+  if (typeof window === "undefined") return;
+  try {
+    for (const key of WORKSPACE_CACHE_KEYS) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function clearAuthStorage(): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.removeItem(SESSION_USER_ID_KEY);
     localStorage.removeItem(CURRENT_USER_ID_KEY);
     localStorage.removeItem("inhubflow_master_user_id");
+    clearWorkspaceClientCache();
     notifyListeners();
   } catch {
     // ignore
@@ -388,25 +435,25 @@ export function deleteSubscriber(id: string): boolean {
  * Si es SuperAdmin, puede ver todas o ver su propio conteo.
  */
 export function getConnectedAccountsCountForUser(userId: string): number {
-  if (typeof window === "undefined") return 1;
+  if (typeof window === "undefined") return 0;
   try {
     const raw = localStorage.getItem("inhubflow_linkedin_accounts");
-    if (!raw) return 1;
+    if (!raw) return 0;
     const accounts = JSON.parse(raw);
-    if (!Array.isArray(accounts)) return 1;
+    if (!Array.isArray(accounts)) return 0;
 
     const user = getUserById(userId) || getCurrentUser();
     if (user.role === "super_admin") {
       return accounts.length;
     }
 
-    // Filtrar cuentas pertenecientes al usuario o su organización
+    // Filtrar cuentas pertenecientes estrictamente al usuario o su organización
     const userAccounts = accounts.filter(
-      (a: any) => !a.ownerId || a.ownerId === userId
+      (a: any) => a.ownerId === userId || a.assignedUserId === userId
     );
-    return Math.max(1, userAccounts.length);
+    return userAccounts.length;
   } catch {
-    return 1;
+    return 0;
   }
 }
 

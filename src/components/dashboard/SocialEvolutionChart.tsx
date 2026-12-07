@@ -123,6 +123,8 @@ export default function SocialEvolutionChart({
       },
     },
     yaxis: {
+      min: 0,
+      forceNiceScale: true,
       labels: {
         style: {
           colors: "#6B7280",
@@ -214,7 +216,9 @@ export default function SocialEvolutionChart({
                 className="text-[11px] font-semibold"
                 style={{ color: kpi.color }}
               >
-                +{Math.round((kpi.lastValue / (kpi.total || 1)) * 100)}% tracc.
+                {kpi.total > 0
+                  ? `+${Math.round((kpi.lastValue / kpi.total) * 100)}% tracc.`
+                  : "0%"}
               </span>
             </div>
           </div>

@@ -111,11 +111,7 @@ export function getStoredAccounts(): ConnectedLinkedInAccount[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     const deletedIds = getDeletedAccountIds();
     if (raw === null) {
-      const seed = initialLinkedInAccounts.filter(
-        (a) => !deletedIds.has(a.id) && !deletedIds.has(a.unipileAccountId)
-      );
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-      return seed;
+      return [];
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
