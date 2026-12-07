@@ -355,19 +355,46 @@ export default function CampaignsPage() {
     const leads = getStoredLeads();
     setAllLeads(leads);
 
-    // Revisar si viene listId por URL
-    if (typeof window !== "undefined") {
+    // Revisar si viene listId por URL y sincronizar listas desde SQLite
+    const applyListParam = (availableLists: LeadListGroup[], currentCamps: LinearSequenceCampaign[]) => {
+      if (typeof window === "undefined") return;
       const params = new URLSearchParams(window.location.search);
       const listIdParam = params.get("listId");
-      if (listIdParam && stored.length > 0) {
-        const found = lists.find((l) => l.id === listIdParam);
+      if (listIdParam && currentCamps.length > 0) {
+        const isMagnet = listIdParam.includes("n1") || listIdParam.includes("magnet");
+        const targetCampId = isMagnet ? "seq-lead-magnet" : "seq-lead-lists";
+        setSelectedCampaignId(targetCampId);
+        const found = availableLists.find((l) => l.id === listIdParam);
         if (found) {
           setLinkedList(found);
+          const nextCamps = currentCamps.map((c) =>
+            c.id === targetCampId
+              ? { ...c, targetListId: found.id, targetListName: found.name }
+              : c
+          );
+          setCampaigns(nextCamps);
+          saveStoredLinearCampaigns(nextCamps);
         }
-        const isMagnet = listIdParam.includes("n1") || listIdParam.includes("magnet");
-        setSelectedCampaignId(isMagnet ? "seq-lead-magnet" : "seq-lead-lists");
       }
-    }
+    };
+
+    applyListParam(lists, stored);
+
+    fetch("/api/leads", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.ok) return;
+        if (Array.isArray(data.lists)) {
+          localStorage.setItem("inhubflow_leads_lists", JSON.stringify(data.lists));
+          setLeadLists(data.lists);
+          applyListParam(data.lists, getStoredLinearCampaigns());
+        }
+        if (Array.isArray(data.leads)) {
+          localStorage.setItem("inhubflow_leads_360", JSON.stringify(data.leads));
+          setAllLeads(data.leads);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Cerrar popover al hacer clic fuera

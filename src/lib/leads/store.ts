@@ -558,6 +558,22 @@ export function useLeadsStore() {
     setLists(syncedLists);
     setIsLoaded(true);
 
+    let cancelled = false;
+    fetch("/api/leads", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.ok) return;
+        if (Array.isArray(data.lists)) {
+          localStorage.setItem(LISTS_STORAGE_KEY, JSON.stringify(data.lists));
+        }
+        if (Array.isArray(data.leads)) {
+          localStorage.setItem(LEADS_STORAGE_KEY, JSON.stringify(data.leads));
+        }
+        setLeads(getStoredLeads());
+        setLists(getStoredLeadLists());
+      })
+      .catch(() => {});
+
     const syncFromStorage = () => {
       setLeads(getStoredLeads());
       setLists(getStoredLeadLists());
@@ -566,6 +582,7 @@ export function useLeadsStore() {
     window.addEventListener(LEADS_STORE_CHANGE_EVENT, syncFromStorage);
     window.addEventListener("storage", syncFromStorage);
     return () => {
+      cancelled = true;
       window.removeEventListener(LEADS_STORE_CHANGE_EVENT, syncFromStorage);
       window.removeEventListener("storage", syncFromStorage);
     };

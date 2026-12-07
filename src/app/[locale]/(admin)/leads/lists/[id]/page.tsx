@@ -214,6 +214,7 @@ export default function DynamicListDetailPage() {
 
   const getLocalizedSignalSource = (source?: string) => {
     if (!source) return t("notAvailable");
+    if (source.includes("Lead Finder")) return t("sourceLeadFinder");
     if (source.includes("Mis Posts") || source.includes("My Posts")) return t("sourceMyPosts");
     if (source.includes("Competitor") || source.includes("Competencia")) return t("sourceCompetitor");
     if (source.includes("Grupos") || source.includes("Groups")) return t("sourceGroups");
@@ -261,7 +262,9 @@ export default function DynamicListDetailPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider ${
-                  currentList.signalLevel === "level_1"
+                  currentList.signalLevel === "lead_finder"
+                    ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+                    : currentList.signalLevel === "level_1"
                     ? "bg-brand-50 text-brand-600 dark:bg-brand-950 dark:text-brand-300"
                     : currentList.signalLevel === "level_2"
                     ? "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300"
@@ -270,7 +273,9 @@ export default function DynamicListDetailPage() {
                     : "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                 }`}
               >
-                {currentList.signalLevel === "level_1"
+                {currentList.signalLevel === "lead_finder"
+                  ? t("badgeLeadFinder")
+                  : currentList.signalLevel === "level_1"
                   ? "Nivel 1: Mis Posts"
                   : currentList.signalLevel === "level_2"
                   ? "Nivel 2: Competencia"
