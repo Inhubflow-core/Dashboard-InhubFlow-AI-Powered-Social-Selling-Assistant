@@ -3830,6 +3830,8 @@ assert(
 );
 
 const leadFinderApiCode = fs.readFileSync('src/app/api/lead-finder/search/route.ts', 'utf8');
+const leadFinderXrayCode = fs.readFileSync('src/lib/lead-finder/xray.ts', 'utf8');
+const leadFinderSerperCode = fs.readFileSync('src/lib/lead-finder/serper-client.ts', 'utf8');
 assert(
   fs.existsSync('src/app/[locale]/(admin)/lead-finder/page.tsx') &&
     fs.existsSync('src/lib/lead-finder/xray.ts') &&
@@ -3838,6 +3840,14 @@ assert(
     proxyGuardCode.includes('/lead-finder') &&
     sidebarCode.includes('href="/lead-finder"'),
   'Lead Finder X-Ray integrado exclusivamente para SuperAdmin con 4ta fuente lead_finder en Leads y Listas'
+);
+assert(
+  leadFinderXrayCode.includes('const gl = "us"') &&
+    leadFinderXrayCode.includes('buildSearchBatches') &&
+    leadFinderXrayCode.includes('consecutiveZeroNewPages') &&
+    leadFinderXrayCode.includes('item.subtitle') &&
+    leadFinderSerperCode.includes('row.subtitle'),
+  'Lead Finder X-Ray evita envoltorios google.com/goto con gl="us", procesa subtitle y divide lotes para alto volumen (250 leads)'
 );
 
 // Limpieza de base de datos de test

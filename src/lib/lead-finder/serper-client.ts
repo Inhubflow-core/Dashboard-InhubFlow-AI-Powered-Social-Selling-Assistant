@@ -1,5 +1,6 @@
 export interface WebSearchResult {
   title: string;
+  subtitle?: string | null;
   link: string;
   snippet: string | null;
   date: string | null;
@@ -97,6 +98,7 @@ export class WebSearchClient {
       if (typeof row.title !== "string" || typeof row.link !== "string") return null;
       return {
         title: row.title,
+        subtitle: typeof row.subtitle === "string" ? row.subtitle : null,
         link: row.link,
         snippet: typeof row.snippet === "string" ? row.snippet : null,
         date: typeof row.date === "string" ? row.date : null,
