@@ -57,17 +57,15 @@ export function getStoredViralTemplates(): ViralPostTemplate[] {
 }
 
 export function getStoredCreatedPosts(): CreatedPost[] {
-  if (typeof window === "undefined") return initialCreatedPosts;
+  if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(CREATED_POSTS_KEY);
     if (!raw) {
-      localStorage.setItem(CREATED_POSTS_KEY, JSON.stringify(initialCreatedPosts));
-      return initialCreatedPosts;
+      return [];
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) {
-      localStorage.setItem(CREATED_POSTS_KEY, JSON.stringify(initialCreatedPosts));
-      return initialCreatedPosts;
+      return [];
     }
     const clean = parsed.filter(
       (p: CreatedPost) =>
@@ -85,7 +83,7 @@ export function getStoredCreatedPosts(): CreatedPost[] {
     }
     return clean;
   } catch {
-    return initialCreatedPosts;
+    return [];
   }
 }
 

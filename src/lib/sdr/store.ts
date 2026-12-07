@@ -239,13 +239,14 @@ export function addStoredPendingAction(action: SdrPendingAction): void {
 }
 
 export function getStoredDecisionLogs(): SdrDecisionLog[] {
-  if (typeof window === "undefined") return INITIAL_DECISION_LOGS;
+  if (typeof window === "undefined") return [];
   const raw = localStorage.getItem(SDR_LOGS_KEY);
-  if (!raw) return INITIAL_DECISION_LOGS;
+  if (!raw) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return INITIAL_DECISION_LOGS;
+    return [];
   }
 }
 
