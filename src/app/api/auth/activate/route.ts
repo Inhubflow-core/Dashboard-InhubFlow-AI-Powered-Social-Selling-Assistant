@@ -3,6 +3,7 @@ import { hashPassword } from "@/lib/auth/password";
 import { attachSessionCookie } from "@/lib/auth/session";
 import {
   getSubscriberAuthRecordByEmail,
+  promotePendingInvitationToMember,
   setSubscriberPasswordHash,
 } from "@/lib/saas/subscribers-db";
 
@@ -51,6 +52,12 @@ export async function POST(req: NextRequest) {
         { errorCode: "SERVER_ERROR", error: "Could not activate account." },
         { status: 500 }
       );
+    }
+
+    try {
+      promotePendingInvitationToMember(email);
+    } catch (promoteErr) {
+      console.warn("[auth/activate] Error promoviendo invitación pendiente:", promoteErr);
     }
 
     const res = NextResponse.json({

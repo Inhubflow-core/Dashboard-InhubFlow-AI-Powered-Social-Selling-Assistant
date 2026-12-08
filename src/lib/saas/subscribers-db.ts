@@ -564,3 +564,80 @@ export function deleteTeamMemberSubscriber(workspaceId: string, memberId: string
     "DELETE FROM saas_subscribers WHERE id = ? AND parent_workspace_id = ? AND role = 'member'"
   ).run(memberId, workspaceId);
 }
+
+/**
+ * Cuando un usuario invitado activa su cuenta o define su contraseña,
+ * promueve su invitación pendiente ('pending' -> 'accepted') y lo registra
+ * como miembro activo en team_members_v2 si aún no figuraba.
+ */
+export function promotePendingInvitationToMember(email: string): void {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!normalizedEmail) return;
+
+  const db = getSocialSellingDb();
+  const pendingRows = db
+    .prepare(
+      "SELECT id, workspace_id, payload_json FROM team_invitations_v2 WHERE LOWER(email) = LOWER(?) AND status = 'pending'"
+    )
+    .all(normalizedEmail) as Array<{ id: string; workspace_id: string; payload_json: string }>;
+
+  if (pendingRows.length === 0) return;
+
+  const nowIso = new Date().toISOString();
+  const subRow = db
+    .prepare("SELECT name FROM saas_subscribers WHERE LOWER(email) = LOWER(?) LIMIT 1")
+    .get(normalizedEmail) as { name?: string } | undefined;
+
+  const tx = db.transaction(() => {
+    for (const row of pendingRows) {
+      let invPayload: Record<string, unknown> = {};
+      try {
+        invPayload = row.payload_json ? JSON.parse(row.payload_json) : {};
+      } catch {
+        invPayload = {};
+      }
+
+      const acceptedPayload = {
+        ...invPayload,
+        status: "accepted",
+        acceptedAt: nowIso,
+      };
+
+      db.prepare(
+        "UPDATE team_invitations_v2 SET status = 'accepted', updated_at = ?, payload_json = ? WHERE id = ? AND workspace_id = ?"
+      ).run(nowIso, JSON.stringify(acceptedPayload), row.id, row.workspace_id);
+
+      const existingMember = db
+        .prepare(
+          "SELECT id FROM team_members_v2 WHERE workspace_id = ? AND LOWER(email) = LOWER(?) LIMIT 1"
+        )
+        .get(row.workspace_id, normalizedEmail) as { id: string } | undefined;
+
+      if (!existingMember) {
+        const memberId = `member-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const memberPayload = {
+          id: memberId,
+          name:
+            (subRow?.name && subRow.name.trim()) ||
+            normalizedEmail.split("@")[0],
+          email: normalizedEmail,
+          role: invPayload.role === "admin" ? "admin" : "member",
+          ownerId: row.workspace_id,
+          assignedAccountId:
+            typeof invPayload.assignedAccountId === "string" && invPayload.assignedAccountId.trim()
+              ? invPayload.assignedAccountId.trim()
+              : null,
+          accountName: null,
+          status: "active",
+          joinedAt: nowIso,
+        };
+
+        db.prepare(
+          "INSERT OR REPLACE INTO team_members_v2 (id, workspace_id, email, updated_at, payload_json) VALUES (?, ?, ?, ?, ?)"
+        ).run(memberId, row.workspace_id, normalizedEmail, nowIso, JSON.stringify(memberPayload));
+      }
+    }
+  });
+
+  tx();
+}

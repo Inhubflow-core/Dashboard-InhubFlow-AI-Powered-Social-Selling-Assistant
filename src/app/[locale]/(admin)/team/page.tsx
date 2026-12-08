@@ -22,9 +22,9 @@ import { useAuth } from "@/context/AuthContext";
 import {
   getStoredTeamMembers,
   getStoredTeamInvitations,
-  addTeamMember,
   removeTeamMember,
   createTeamInvitation,
+  removeTeamInvitation,
 } from "@/lib/saas/store";
 import { getMaxTeamInvitationsAllowed, getPlanConfig } from "@/lib/saas/plans";
 import { getStoredAccounts } from "@/lib/unipile/store";
@@ -56,7 +56,10 @@ export default function TeamManagementPage() {
   const maxTeamAllowed = getMaxTeamInvitationsAllowed(currentUser);
   const isStarterPlan = !isSuperAdmin && currentUser.planTier === "starter";
   const pendingInvites = invitations.filter((i) => i.status === "pending");
-  const usedTeamSlots = members.length + pendingInvites.length;
+  const usedTeamSlots = new Set([
+    ...members.map((m) => m.email.trim().toLowerCase()),
+    ...pendingInvites.map((i) => i.email.trim().toLowerCase()),
+  ]).size;
   const availableTeamSlots = isSuperAdmin ? 999 : Math.max(0, maxTeamAllowed - usedTeamSlots);
   const isTeamCapacityReached = !isSuperAdmin && (isStarterPlan || usedTeamSlots >= maxTeamAllowed);
 
@@ -93,21 +96,15 @@ export default function TeamManagementPage() {
         const remoteInvitations = Array.isArray(data.invitations) ? data.invitations : [];
 
         if (remoteMembers.length > 0 || remoteInvitations.length > 0) {
-          if (remoteMembers.length > 0) {
-            try {
-              localStorage.setItem("inhubflow_team_members", JSON.stringify(remoteMembers));
-            } catch {}
-            setMembers(remoteMembers);
-          }
-          if (remoteInvitations.length > 0) {
-            try {
-              localStorage.setItem(
-                "inhubflow_team_invitations",
-                JSON.stringify(remoteInvitations)
-              );
-            } catch {}
-            setInvitations(remoteInvitations);
-          }
+          try {
+            localStorage.setItem("inhubflow_team_members", JSON.stringify(remoteMembers));
+            localStorage.setItem(
+              "inhubflow_team_invitations",
+              JSON.stringify(remoteInvitations)
+            );
+          } catch {}
+          setMembers(remoteMembers);
+          setInvitations(remoteInvitations);
         } else if (localMembers.length > 0 || localInvitations.length > 0) {
           syncTeamToServer(localMembers, localInvitations);
         }
@@ -147,26 +144,16 @@ export default function TeamManagementPage() {
     }
 
     try {
-      const selectedAcc = accounts.find((a) => a.id === inviteAccountId);
-
-      const inv = createTeamInvitation({
+      createTeamInvitation({
         email: inviteEmail,
         role: inviteRole,
         assignedAccountId: inviteAccountId || null,
-      });
-
-      // Crear también el miembro para simulación inmediata
-      addTeamMember({
-        name: inviteEmail.split("@")[0],
-        email: inviteEmail,
-        role: inviteRole,
-        assignedAccountId: inviteAccountId || null,
-        accountName: selectedAcc?.name || null,
       });
 
       const { localMembers, localInvitations } = loadTeamData();
       syncTeamToServer(localMembers, localInvitations);
       setIsInviteModalOpen(false);
+      setActiveTab("invitations");
       setInviteEmail("");
       setInviteAccountId("");
       setInviteRole("member");
@@ -174,6 +161,18 @@ export default function TeamManagementPage() {
       setTimeout(() => setNotice(null), 3500);
     } catch (err: any) {
       setFormError(err.message || t("errorInviteGeneric"));
+    }
+  };
+
+  const handleCancelInvitation = (id: string, email: string) => {
+    if (confirm(`¿Cancelar la invitación pendiente para ${email}?`)) {
+      removeTeamInvitation(id);
+      fetch(`/api/team?kind=invitation&id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(
+        () => {}
+      );
+      loadTeamData();
+      setNotice(`Invitación cancelada para ${email}.`);
+      setTimeout(() => setNotice(null), 3000);
     }
   };
 
@@ -390,7 +389,7 @@ export default function TeamManagementPage() {
                 : "text-gray-400 hover:text-gray-700 dark:text-gray-400"
             }`}
           >
-            {t("tabInvitaciones", { count: invitations.length })}
+            {t("tabInvitaciones", { count: pendingInvites.length })}
           </button>
         </div>
       </div>
@@ -518,14 +517,14 @@ export default function TeamManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-300 dark:divide-gray-800">
-              {invitations.length === 0 ? (
+              {pendingInvites.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-gray-500">
                     {t("emptyInvitations")}
                   </td>
                 </tr>
               ) : (
-                invitations.map((inv) => (
+                pendingInvites.map((inv) => (
                   <tr key={inv.id}>
                     <td className="px-5 py-4 font-semibold text-gray-900 dark:text-white">
                       {inv.email}
@@ -553,9 +552,19 @@ export default function TeamManagementPage() {
                       {new Date(inv.expiresAt).toLocaleDateString()}
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-500">
-                        {t("statusPending")}
-                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-500">
+                          {t("statusPending")}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCancelInvitation(inv.id, inv.email)}
+                          className="rounded-lg p-1.5 text-gray-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors"
+                          title="Cancelar invitación"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

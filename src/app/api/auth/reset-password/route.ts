@@ -3,7 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashPassword } from "@/lib/auth/password";
 import { attachSessionCookie } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
-import { setSubscriberPasswordHash } from "@/lib/saas/subscribers-db";
+import {
+  promotePendingInvitationToMember,
+  setSubscriberPasswordHash,
+} from "@/lib/saas/subscribers-db";
 
 interface ResetTokenRow {
   token_hash: string;
@@ -67,6 +70,12 @@ export async function POST(req: NextRequest) {
       nowIso,
       tokenHash
     );
+
+    try {
+      promotePendingInvitationToMember(updatedUser.email || row.email);
+    } catch (promoteErr) {
+      console.warn("[auth/reset-password] Error promoviendo invitación pendiente:", promoteErr);
+    }
 
     const res = NextResponse.json({
       success: true,

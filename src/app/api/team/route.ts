@@ -18,16 +18,26 @@ export async function GET(req: NextRequest) {
     const db = getSocialSellingDb();
 
     const memberRows = db
-      .prepare("SELECT payload_json FROM team_members_v2 WHERE workspace_id = ? ORDER BY updated_at DESC")
-      .all(workspaceId) as Array<{ payload_json: string }>;
+      .prepare("SELECT id, payload_json FROM team_members_v2 WHERE workspace_id = ? ORDER BY updated_at DESC")
+      .all(workspaceId) as Array<{ id: string; payload_json: string }>;
 
     const invitationRows = db
       .prepare(
-        "SELECT payload_json FROM team_invitations_v2 WHERE workspace_id = ? ORDER BY updated_at DESC"
+        "SELECT id, payload_json FROM team_invitations_v2 WHERE workspace_id = ? ORDER BY updated_at DESC"
       )
-      .all(workspaceId) as Array<{ payload_json: string }>;
+      .all(workspaceId) as Array<{ id: string; payload_json: string }>;
 
-    const members = memberRows
+    const activatedSubRows = db
+      .prepare(
+        "SELECT LOWER(email) as email, name FROM saas_subscribers WHERE parent_workspace_id = ? AND password_hash IS NOT NULL AND TRIM(password_hash) != ''"
+      )
+      .all(workspaceId) as Array<{ email: string; name?: string }>;
+    const activatedEmails = new Map<string, string>();
+    for (const sr of activatedSubRows) {
+      if (sr.email) activatedEmails.set(sr.email.trim().toLowerCase(), sr.name || "");
+    }
+
+    let members = memberRows
       .map((r) => {
         try {
           return JSON.parse(r.payload_json);
@@ -35,9 +45,9 @@ export async function GET(req: NextRequest) {
           return null;
         }
       })
-      .filter(Boolean);
+      .filter(Boolean) as Array<Record<string, any>>;
 
-    const invitations = invitationRows
+    let invitations = invitationRows
       .map((r) => {
         try {
           return JSON.parse(r.payload_json);
@@ -45,9 +55,75 @@ export async function GET(req: NextRequest) {
           return null;
         }
       })
-      .filter(Boolean);
+      .filter(Boolean) as Array<Record<string, any>>;
 
-    return NextResponse.json({ ok: true, members, invitations });
+    // Reconciliar estado real:
+    // 1) Si una invitación pendiente ya tiene password_hash en saas_subscribers, promoverla a miembro activo.
+    // 2) Si un miembro aparece en team_members_v2 Y tiene invitación pendiente sin activar (bug previo de doble inserción),
+    //    quitarlo de team_members_v2 para que figure únicamente en Invitaciones Pendientes hasta aceptar.
+    const nowIso = new Date().toISOString();
+    const pendingInviteEmails = new Set<string>();
+    const memberEmails = new Set(
+      members.map((m) => String(m?.email || "").trim().toLowerCase()).filter(Boolean)
+    );
+
+    const txReconcile = db.transaction(() => {
+      for (let idx = 0; idx < invitations.length; idx++) {
+        const inv = invitations[idx];
+        const invEmail = String(inv?.email || "").trim().toLowerCase();
+        if (!invEmail || inv?.status !== "pending") continue;
+
+        if (activatedEmails.has(invEmail)) {
+          const acceptedInv = { ...inv, status: "accepted", acceptedAt: nowIso };
+          invitations[idx] = acceptedInv;
+          db.prepare(
+            "UPDATE team_invitations_v2 SET status = 'accepted', updated_at = ?, payload_json = ? WHERE id = ? AND workspace_id = ?"
+          ).run(nowIso, JSON.stringify(acceptedInv), String(inv.id), workspaceId);
+
+          if (!memberEmails.has(invEmail)) {
+            const newMemberId = `member-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+            const newMember = {
+              id: newMemberId,
+              name: activatedEmails.get(invEmail) || invEmail.split("@")[0],
+              email: invEmail,
+              role: inv.role === "admin" ? "admin" : "member",
+              ownerId: workspaceId,
+              assignedAccountId: inv.assignedAccountId || null,
+              accountName: null,
+              status: "active",
+              joinedAt: nowIso,
+            };
+            db.prepare(
+              "INSERT OR REPLACE INTO team_members_v2 (id, workspace_id, email, updated_at, payload_json) VALUES (?, ?, ?, ?, ?)"
+            ).run(newMemberId, workspaceId, invEmail, nowIso, JSON.stringify(newMember));
+            members.push(newMember);
+            memberEmails.add(invEmail);
+          }
+        } else {
+          pendingInviteEmails.add(invEmail);
+        }
+      }
+
+      if (pendingInviteEmails.size > 0) {
+        const filteredMembers: Array<Record<string, any>> = [];
+        for (const m of members) {
+          const mEmail = String(m?.email || "").trim().toLowerCase();
+          if (mEmail && pendingInviteEmails.has(mEmail) && !activatedEmails.has(mEmail)) {
+            db.prepare(
+              "DELETE FROM team_members_v2 WHERE workspace_id = ? AND (id = ? OR LOWER(email) = LOWER(?))"
+            ).run(workspaceId, String(m.id || ""), mEmail);
+            continue;
+          }
+          filteredMembers.push(m);
+        }
+        members = filteredMembers;
+      }
+    });
+    txReconcile();
+
+    const activePendingInvitations = invitations.filter((inv) => inv?.status === "pending");
+
+    return NextResponse.json({ ok: true, members, invitations: activePendingInvitations });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al consultar equipo";
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
@@ -68,26 +144,49 @@ export async function POST(req: NextRequest) {
     const db = getSocialSellingDb();
     const now = new Date().toISOString();
 
-    if (Array.isArray(body.members)) {
-      const limits = getWorkspacePlanLimits(workspaceId, auth);
-      if (!limits.isUnlimited && body.members.length > limits.maxTeamMembers) {
-        return NextResponse.json(
-          {
-            ok: false,
-            errorCode: "TEAM_LIMIT_REACHED",
-            error: `Tu plan permite hasta ${limits.maxTeamMembers} miembro(s) adicional(es) de equipo.`,
-          },
-          { status: 403 }
-        );
-      }
+    const incomingMembers = Array.isArray(body.members)
+      ? (body.members as Array<Record<string, unknown>>)
+      : [];
+    const incomingInvitations = Array.isArray(body.invitations)
+      ? (body.invitations as Array<Record<string, unknown>>)
+      : [];
 
-      const existingRows = db
-        .prepare("SELECT email FROM team_members_v2 WHERE workspace_id = ?")
-        .all(workspaceId) as Array<{ email: string }>;
-      const knownEmails = new Set(
-        existingRows.map((r) => String(r.email || "").trim().toLowerCase()).filter(Boolean)
+    const existingMemberRows = db
+      .prepare("SELECT email FROM team_members_v2 WHERE workspace_id = ?")
+      .all(workspaceId) as Array<{ email: string }>;
+    const existingInviteRows = db
+      .prepare("SELECT email FROM team_invitations_v2 WHERE workspace_id = ? AND status = 'pending'")
+      .all(workspaceId) as Array<{ email: string }>;
+    const knownEmails = new Set([
+      ...existingMemberRows.map((r) => String(r.email || "").trim().toLowerCase()),
+      ...existingInviteRows.map((r) => String(r.email || "").trim().toLowerCase()),
+    ].filter(Boolean));
+
+    // Calcular correos únicos ocupados entre miembros activos + invitaciones pendientes
+    const uniqueUsedEmails = new Set<string>();
+    for (const m of incomingMembers) {
+      const em = typeof m?.email === "string" ? m.email.trim().toLowerCase() : "";
+      if (em) uniqueUsedEmails.add(em);
+    }
+    for (const inv of incomingInvitations) {
+      if (inv?.status !== "pending") continue;
+      const em = typeof inv?.email === "string" ? inv.email.trim().toLowerCase() : "";
+      if (em) uniqueUsedEmails.add(em);
+    }
+
+    const limits = getWorkspacePlanLimits(workspaceId, auth);
+    if (!limits.isUnlimited && uniqueUsedEmails.size > limits.maxTeamMembers) {
+      return NextResponse.json(
+        {
+          ok: false,
+          errorCode: "TEAM_LIMIT_REACHED",
+          error: `Tu plan permite hasta ${limits.maxTeamMembers} miembro(s) adicional(es) de equipo.`,
+        },
+        { status: 403 }
       );
+    }
 
+    if (Array.isArray(body.members)) {
       const tx = db.transaction((items: Array<Record<string, unknown>>) => {
         db.prepare("DELETE FROM team_members_v2 WHERE workspace_id = ?").run(workspaceId);
         const stmt = db.prepare(`
@@ -99,31 +198,7 @@ export async function POST(req: NextRequest) {
           stmt.run(m.id, workspaceId, String(m.email || ""), now, JSON.stringify(m));
         }
       });
-      tx(body.members);
-
-      // Sincronizar miembros del equipo en saas_subscribers para que puedan iniciar sesión en /signin
-      syncTeamMembersToSubscribers(
-        workspaceId,
-        body.members as Array<{ id?: unknown; email?: unknown; name?: unknown; assignedAccountId?: unknown }>
-      );
-
-      // Notificar por correo a los miembros recién agregados
-      if (isResendConfigured()) {
-        const origin =
-          process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
-          `${req.headers.get("x-forwarded-proto") || "https"}://${req.headers.get("host") || "app.inhubflow.online"}`;
-        for (const m of body.members as Array<Record<string, unknown>>) {
-          const email = typeof m?.email === "string" ? m.email.trim().toLowerCase() : "";
-          if (email && !knownEmails.has(email)) {
-            sendTeamInviteEmail({
-              to: email,
-              companyName: auth.effectiveUser.companyName || auth.effectiveUser.name,
-              inviterName: auth.sessionUser.name,
-              activateUrl: `${origin}/reset-password`,
-            }).catch(() => {});
-          }
-        }
-      }
+      tx(incomingMembers);
     }
 
     if (Array.isArray(body.invitations)) {
@@ -145,7 +220,52 @@ export async function POST(req: NextRequest) {
           );
         }
       });
-      tx(body.invitations);
+      tx(incomingInvitations);
+    }
+
+    // Sincronizar miembros activos + invitados pendientes en saas_subscribers para que puedan activar su contraseña en /reset-password o /activate
+    const subscriberSyncMap = new Map<
+      string,
+      { id?: unknown; email?: unknown; name?: unknown; assignedAccountId?: unknown }
+    >();
+    for (const inv of incomingInvitations) {
+      if (inv?.status !== "pending") continue;
+      const email = typeof inv?.email === "string" ? inv.email.trim().toLowerCase() : "";
+      if (!email) continue;
+      subscriberSyncMap.set(email, {
+        id: inv.id,
+        email,
+        name: email.split("@")[0],
+        assignedAccountId: inv.assignedAccountId ?? null,
+      });
+    }
+    for (const m of incomingMembers) {
+      const email = typeof m?.email === "string" ? m.email.trim().toLowerCase() : "";
+      if (!email) continue;
+      subscriberSyncMap.set(email, {
+        id: m.id,
+        email,
+        name: m.name || email.split("@")[0],
+        assignedAccountId: m.assignedAccountId ?? null,
+      });
+    }
+    syncTeamMembersToSubscribers(workspaceId, Array.from(subscriberSyncMap.values()));
+
+    // Notificar por correo a los miembros o invitados recién agregados
+    if (isResendConfigured()) {
+      const origin =
+        process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
+        `${req.headers.get("x-forwarded-proto") || "https"}://${req.headers.get("host") || "app.inhubflow.online"}`;
+      for (const email of subscriberSyncMap.keys()) {
+        if (!knownEmails.has(email)) {
+          sendTeamInviteEmail({
+            to: email,
+            companyName: auth.effectiveUser.companyName || auth.effectiveUser.name,
+            inviterName: auth.sessionUser.name,
+            activateUrl: `${origin}/reset-password`,
+          }).catch(() => {});
+        }
+      }
     }
 
     return NextResponse.json({ ok: true });
@@ -178,10 +298,18 @@ export async function DELETE(req: NextRequest) {
         auth.workspaceId
       );
     } else {
+      const invRow = db
+        .prepare("SELECT email FROM team_invitations_v2 WHERE id = ? AND workspace_id = ?")
+        .get(id, auth.workspaceId) as { email?: string } | undefined;
       db.prepare("DELETE FROM team_invitations_v2 WHERE id = ? AND workspace_id = ?").run(
         id,
         auth.workspaceId
       );
+      if (invRow?.email) {
+        db.prepare(
+          "DELETE FROM saas_subscribers WHERE LOWER(email) = LOWER(?) AND parent_workspace_id = ? AND role = 'member' AND (password_hash IS NULL OR TRIM(password_hash) = '')"
+        ).run(invRow.email, auth.workspaceId);
+      }
     }
 
     return NextResponse.json({ ok: true });

@@ -4160,6 +4160,28 @@ assert(
   'TeamManagementPage incluye al Admin principal en kpiMembersRatio (ej. 5 / 10)'
 );
 
+// --- Team: Separar invitaciones pendientes de miembros activos y promover al aceptar ---
+const teamApiRouteCode = fs.readFileSync('src/app/api/team/route.ts', 'utf8');
+const subscribersDbCode = fs.readFileSync('src/lib/saas/subscribers-db.ts', 'utf8');
+const authActivateCode = fs.readFileSync('src/app/api/auth/activate/route.ts', 'utf8');
+const authResetPwCode = fs.readFileSync('src/app/api/auth/reset-password/route.ts', 'utf8');
+assert(
+  !teamPageRatioCode.includes('addTeamMember(') &&
+    teamPageRatioCode.includes('removeTeamInvitation'),
+  'TeamManagementPage no crea miembros activos al invitar y permite cancelar invitaciones pendientes'
+);
+assert(
+  teamApiRouteCode.includes('pendingInviteEmails.has(mEmail)') &&
+    teamApiRouteCode.includes('syncTeamMembersToSubscribers(workspaceId, Array.from(subscriberSyncMap.values()))'),
+  'API /api/team reconcilia duplicados no activados y sincroniza invitaciones pendientes con saas_subscribers'
+);
+assert(
+  subscribersDbCode.includes('export function promotePendingInvitationToMember') &&
+    authActivateCode.includes('promotePendingInvitationToMember(') &&
+    authResetPwCode.includes('promotePendingInvitationToMember('),
+  'Al activar o definir contraseña, promotePendingInvitationToMember promueve al invitado a miembro activo'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

@@ -723,18 +723,45 @@ export function saveStoredTeamInvitations(invites: TeamInvitation[]): void {
   }
 }
 
+export function removeTeamInvitation(id: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(TEAM_INVITATIONS_KEY);
+    if (!raw) return;
+    const allInvites = JSON.parse(raw);
+    if (!Array.isArray(allInvites)) return;
+    const updated = allInvites.filter((i: TeamInvitation) => i.id !== id);
+    saveStoredTeamInvitations(updated);
+  } catch {
+    // ignore
+  }
+}
+
 export function createTeamInvitation(data: {
   email: string;
   role: "admin" | "member";
   assignedAccountId?: string | null;
 }): TeamInvitation {
   const current = getCurrentUser();
+  const normalizedEmail = data.email.trim().toLowerCase();
+  const existingMembers = getStoredTeamMembers(current.id);
+  const existingInvites = getStoredTeamInvitations(current.id).filter((i) => i.status === "pending");
+
+  if (
+    existingMembers.some((m) => m.email.trim().toLowerCase() === normalizedEmail) ||
+    existingInvites.some((i) => i.email.trim().toLowerCase() === normalizedEmail)
+  ) {
+    throw new Error("Este correo ya es miembro del equipo o ya tiene una invitación pendiente.");
+  }
+
   const maxAllowed = getMaxTeamInvitationsAllowed(current);
 
   if (current.role !== "super_admin") {
-    const existingMembers = getStoredTeamMembers(current.id);
-    const existingInvites = getStoredTeamInvitations(current.id).filter((i) => i.status === "pending");
-    const used = existingMembers.length + existingInvites.length;
+    const uniqueUsedEmails = new Set([
+      ...existingMembers.map((m) => m.email.trim().toLowerCase()),
+      ...existingInvites.map((i) => i.email.trim().toLowerCase()),
+    ]);
+    const used = uniqueUsedEmails.size;
 
     if (maxAllowed === 0) {
       throw new Error(
