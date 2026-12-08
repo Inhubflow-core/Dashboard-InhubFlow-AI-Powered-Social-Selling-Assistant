@@ -8,6 +8,7 @@ import {
   deleteSaasSubscriber,
   setSubscriberPasswordHash,
   getGlobalSaaSStatsFromDb,
+  getTeamMemberCountsByWorkspace,
 } from "@/lib/saas/subscribers-db";
 import { getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier, SubscriptionStatus, UserRole } from "@/lib/saas/types";
@@ -17,7 +18,11 @@ export async function GET(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const subscribers = listSaasSubscribers();
+    const teamCounts = getTeamMemberCountsByWorkspace();
+    const subscribers = listSaasSubscribers().map((sub) => ({
+      ...sub,
+      teamMembersCount: teamCounts[sub.id] || 0,
+    }));
     const stats = getGlobalSaaSStatsFromDb();
 
     return NextResponse.json({

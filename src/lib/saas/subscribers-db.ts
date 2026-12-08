@@ -71,9 +71,26 @@ function mapRowToUser(row: SubscriberRow): SaaSUser {
 export function listSaasSubscribers(): SaaSUser[] {
   const db = getSocialSellingDb();
   const rows = db
-    .prepare("SELECT * FROM saas_subscribers ORDER BY CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END, created_at DESC")
+    .prepare(
+      `SELECT * FROM saas_subscribers
+       WHERE role != 'member'
+         AND (parent_workspace_id IS NULL OR TRIM(parent_workspace_id) = '')
+       ORDER BY CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END, created_at DESC`
+    )
     .all() as SubscriberRow[];
   return rows.map(mapRowToUser);
+}
+
+export function getTeamMemberCountsByWorkspace(): Record<string, number> {
+  const db = getSocialSellingDb();
+  const rows = db
+    .prepare("SELECT workspace_id, COUNT(*) as total FROM team_members_v2 GROUP BY workspace_id")
+    .all() as Array<{ workspace_id: string; total: number }>;
+  const map: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.workspace_id) map[r.workspace_id] = Number(r.total || 0);
+  }
+  return map;
 }
 
 export function getSaasSubscriberByEmail(email: string): SaaSUser | null {

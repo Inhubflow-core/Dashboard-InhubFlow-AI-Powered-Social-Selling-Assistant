@@ -4231,6 +4231,14 @@ assert(
   'Cuentas de Cortesía / Partner soportadas en UserManagementModal, billing-portal y Planes & Slots'
 );
 
+// --- Admin Subscribers: Solo cuentas principales (excluir operadores role=member) ---
+const subscribersListFilterCode = fs.readFileSync('src/lib/saas/subscribers-db.ts', 'utf8');
+assert(
+  subscribersListFilterCode.includes("WHERE role != 'member'") &&
+    subscribersListFilterCode.includes('parent_workspace_id IS NULL'),
+  'listSaasSubscribers excluye operadores de equipo (role=member) y cuentas hijas en SuperAdmin'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

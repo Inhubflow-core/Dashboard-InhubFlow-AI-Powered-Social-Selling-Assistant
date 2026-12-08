@@ -101,6 +101,7 @@ export default function AdminSubscribersPage() {
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
+      if (u.role === "member") return false;
       const matchesSearch =
         u.email.toLowerCase().includes(search.toLowerCase()) ||
         u.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -608,6 +609,15 @@ export default function AdminSubscribersPage() {
                         <div className="text-xs text-gray-500 dark:text-gray-400">
                           {t("accountsInUse", { count: capacity.usedSlots })}
                         </div>
+                        {Number((u as unknown as { teamMembersCount?: number }).teamMembersCount || 0) > 0 && (
+                          <div className="text-[11px] font-medium text-[#0099ff]">
+                            {Number((u as unknown as { teamMembersCount?: number }).teamMembersCount)} operador
+                            {Number((u as unknown as { teamMembersCount?: number }).teamMembersCount) === 1
+                              ? ""
+                              : "es"}{" "}
+                            en equipo
+                          </div>
+                        )}
                       </td>
 
                       {/* Estado */}
