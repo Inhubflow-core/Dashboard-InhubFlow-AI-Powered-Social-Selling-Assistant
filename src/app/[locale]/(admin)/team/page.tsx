@@ -334,7 +334,7 @@ export default function TeamManagementPage() {
             </div>
           </div>
           <div className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
-            {t("kpiMembersRatio", { members: members.length, max: isSuperAdmin ? "∞" : maxTeamAllowed })}
+            {t("kpiMembersRatio", { members: members.length + 1, max: isSuperAdmin ? "∞" : currentUser.slotsLimit })}
           </div>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             {isStarterPlan
@@ -360,7 +360,11 @@ export default function TeamManagementPage() {
               ? t("kpiDescQuotaStarter")
               : availableTeamSlots === 0
               ? t("kpiDescQuotaFull")
-              : t("kpiDescQuotaAvailable", { count: availableTeamSlots })}
+              : `${t("kpiDescQuotaAvailable", { count: availableTeamSlots })}${
+                  pendingInvites.length > 0
+                    ? ` · ${pendingInvites.length} invitaciones pendientes`
+                    : ""
+                }`}
           </p>
         </div>
       </div>

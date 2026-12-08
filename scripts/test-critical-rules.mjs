@@ -4152,6 +4152,14 @@ assert(
   'GET /api/leads recalcula automáticamente scores legacy y Lead Finder persiste searchCriteria + icpScoreVersion'
 );
 
+// --- Team: Contar al admin principal en el ratio de miembros (ej. 5/10) y aclarar etiquetas ---
+const teamPageRatioCode = fs.readFileSync('src/app/[locale]/(admin)/team/page.tsx', 'utf8');
+assert(
+  teamPageRatioCode.includes('members: members.length + 1') &&
+    teamPageRatioCode.includes('currentUser.slotsLimit'),
+  'TeamManagementPage incluye al Admin principal en kpiMembersRatio (ej. 5 / 10)'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

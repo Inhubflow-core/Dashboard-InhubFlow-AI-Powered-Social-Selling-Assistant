@@ -2777,7 +2777,7 @@
     "kpiUnlimitedQuota": "Unlimited",
     "kpiDescQuotaStarter": "Upgrade to Growth Plan for 4 seats",
     "kpiDescQuotaFull": "Plan limit reached",
-    "kpiDescQuotaAvailable": "{count} vacancies for new operators",
+    "kpiDescQuotaAvailable": "{count, plural, one {# open seat to invite} other {# open seats to invite}}",
     "tabMembers": "Team Members ({count})",
     "tabInvitaciones": "Pending Invitations ({count})",
     "colRoleOrg": "Organization Role",
@@ -3025,7 +3025,7 @@
     "growthSlotsText": "{count} of 5 active accounts (1 Admin + up to 4 Team members)",
     "businessSlotsText": "{count} of 10 active accounts (1 Admin + up to 9 Team members)",
     "freeSlots": "· {count} free slots",
-    "accountCapacity": "Account Capacity",
+    "accountCapacity": "Connected LinkedIn Accounts",
     "expandSlots": "Expand Slots",
     "changePlan": "Change Plan"
   },

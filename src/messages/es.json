@@ -2777,7 +2777,7 @@
     "kpiUnlimitedQuota": "Ilimitados",
     "kpiDescQuotaStarter": "Actualiza al Plan Growth para 4 cupos",
     "kpiDescQuotaFull": "Límite del plan alcanzado",
-    "kpiDescQuotaAvailable": "{count} vacantes para nuevos operadores",
+    "kpiDescQuotaAvailable": "{count, plural, one {# cupo libre para invitar} other {# cupos libres para invitar}}",
     "tabMembers": "Miembros del Equipo ({count})",
     "tabInvitaciones": "Invitaciones Pendientes ({count})",
     "colRoleOrg": "Rol en Organización",
@@ -3025,7 +3025,7 @@
     "growthSlotsText": "{count} de 5 cuentas activas (1 Admin + hasta 4 miembros Team)",
     "businessSlotsText": "{count} de 10 cuentas activas (1 Admin + hasta 9 miembros Team)",
     "freeSlots": "· {count} slots libres",
-    "accountCapacity": "Capacidad de Cuentas",
+    "accountCapacity": "Cuentas LinkedIn Conectadas",
     "expandSlots": "Ampliar Slots",
     "changePlan": "Cambiar Plan"
   },
