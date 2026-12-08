@@ -793,7 +793,7 @@ export function createTeamInvitation(data: {
     status: "pending",
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
     createdAt: new Date().toISOString(),
-    inviteUrl: `${origin}/invite?code=${code}`,
+    inviteUrl: `${origin}/reset-password?mode=activate&email=${encodeURIComponent(normalizedEmail)}&code=${encodeURIComponent(code)}`,
   };
 
   const updated = [newInvite, ...allInvites];

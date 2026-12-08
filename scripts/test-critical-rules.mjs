@@ -4182,6 +4182,17 @@ assert(
   'Al activar o definir contraseña, promotePendingInvitationToMember promueve al invitado a miembro activo'
 );
 
+// --- Auth: Enlace de invitación prellena correo y abre en modo Activar cuenta nueva ---
+const resetFormPreloadCode = fs.readFileSync('src/components/auth/ResetPasswordForm.tsx', 'utf8');
+const saasStoreInviteCode = fs.readFileSync('src/lib/saas/store.ts', 'utf8');
+assert(
+  resetFormPreloadCode.includes('searchParams.get("email")') &&
+    resetFormPreloadCode.includes('searchParams.get("mode")') &&
+    teamApiRouteCode.includes('/reset-password?mode=activate&email=') &&
+    saasStoreInviteCode.includes('/reset-password?mode=activate&email='),
+  'ResetPasswordForm prellena email y modo activate desde los enlaces de invitación'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

@@ -540,7 +540,16 @@ export default function TeamManagementPage() {
                           {inv.inviteCode}
                         </code>
                         <button
-                          onClick={() => handleCopyLink(inv.inviteUrl, inv.id)}
+                          onClick={() => {
+                            const origin =
+                              typeof window !== "undefined"
+                                ? window.location.origin
+                                : "https://app.inhubflow.online";
+                            const directActivateUrl = `${origin}/reset-password?mode=activate&email=${encodeURIComponent(
+                              inv.email
+                            )}&code=${encodeURIComponent(inv.inviteCode)}`;
+                            handleCopyLink(directActivateUrl, inv.id);
+                          }}
                           className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2 py-1 text-xs hover:bg-gray-50 dark:border-gray-700"
                         >
                           <Copy className="size-3" />

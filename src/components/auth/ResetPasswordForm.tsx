@@ -10,7 +10,7 @@ import { EyeCloseIcon, EyeIcon } from "@/icons";
 import type { SaaSUser } from "@/lib/saas/types";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 
 type ResetMode = "email" | "activate";
 
@@ -19,10 +19,21 @@ function ResetPasswordFormInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = (searchParams.get("token") || "").trim();
+  const emailParam = (searchParams.get("email") || "").trim().toLowerCase();
+  const modeParam = (searchParams.get("mode") || "").trim().toLowerCase();
   const { syncAuthenticatedUser } = useAuth();
 
-  const [mode, setMode] = useState<ResetMode>("email");
-  const [email, setEmail] = useState("");
+  const [mode, setMode] = useState<ResetMode>(modeParam === "activate" ? "activate" : "email");
+  const [email, setEmail] = useState(emailParam);
+
+  useEffect(() => {
+    if (modeParam === "activate") {
+      setMode("activate");
+    }
+    if (emailParam) {
+      setEmail(emailParam);
+    }
+  }, [modeParam, emailParam]);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);

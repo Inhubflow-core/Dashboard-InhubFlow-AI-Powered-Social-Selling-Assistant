@@ -262,7 +262,7 @@ export async function POST(req: NextRequest) {
             to: email,
             companyName: auth.effectiveUser.companyName || auth.effectiveUser.name,
             inviterName: auth.sessionUser.name,
-            activateUrl: `${origin}/reset-password`,
+            activateUrl: `${origin}/reset-password?mode=activate&email=${encodeURIComponent(email)}`,
           }).catch(() => {});
         }
       }
