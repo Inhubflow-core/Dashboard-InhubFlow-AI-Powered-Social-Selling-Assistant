@@ -106,6 +106,80 @@ export function getSubscriberAuthRecordByEmail(
   };
 }
 
+/**
+ * Si un miembro fue invitado (en team_invitations_v2 o team_members_v2) pero aún no
+ * existía su fila en saas_subscribers, lo auto-aprovisiona heredando el workspace del Admin.
+ */
+export function ensureInvitedMemberSubscriberByEmail(
+  email: string
+): { user: SaaSUser; passwordHash: string | null } | null {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail) return null;
+
+  const existing = getSubscriberAuthRecordByEmail(cleanEmail);
+  if (existing) return existing;
+
+  const db = getSocialSellingDb();
+  const invRow = db
+    .prepare(
+      "SELECT id, workspace_id, payload_json FROM team_invitations_v2 WHERE LOWER(email) = LOWER(?) ORDER BY updated_at DESC LIMIT 1"
+    )
+    .get(cleanEmail) as { id: string; workspace_id: string; payload_json: string } | undefined;
+
+  const memRow = !invRow
+    ? (db
+        .prepare(
+          "SELECT id, workspace_id, payload_json FROM team_members_v2 WHERE LOWER(email) = LOWER(?) ORDER BY updated_at DESC LIMIT 1"
+        )
+        .get(cleanEmail) as { id: string; workspace_id: string; payload_json: string } | undefined)
+    : undefined;
+
+  const source = invRow || memRow;
+  if (!source) return null;
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = source.payload_json ? JSON.parse(source.payload_json) : {};
+  } catch {
+    payload = {};
+  }
+
+  const owner = getSaasSubscriberById(source.workspace_id);
+  const now = new Date().toISOString();
+  const newId = `usr-mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const assignedAccountId =
+    typeof payload.assignedAccountId === "string" && payload.assignedAccountId.trim()
+      ? payload.assignedAccountId.trim()
+      : null;
+  const memberName =
+    typeof payload.name === "string" && payload.name.trim()
+      ? payload.name.trim()
+      : cleanEmail.split("@")[0];
+
+  db.prepare(`
+    INSERT INTO saas_subscribers (
+      id, email, name, role, company_name, plan_tier, slots_limit,
+      subscription_status, avatar_url, assigned_account_id, parent_workspace_id,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, 'member', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    newId,
+    cleanEmail,
+    memberName,
+    owner?.companyName || owner?.name || null,
+    owner?.planTier || "starter",
+    owner?.slotsLimit || 1,
+    owner?.subscriptionStatus || "active",
+    "/images/user/owner.png",
+    assignedAccountId,
+    source.workspace_id,
+    now,
+    now
+  );
+
+  return getSubscriberAuthRecordByEmail(cleanEmail);
+}
+
 export function setSubscriberPasswordHash(
   id: string,
   passwordHash: string | null

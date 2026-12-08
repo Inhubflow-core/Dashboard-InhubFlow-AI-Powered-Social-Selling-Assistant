@@ -162,10 +162,11 @@ function ResetPasswordFormInner() {
           keepLoggedIn: true,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         success?: boolean;
         user?: SaaSUser;
         errorCode?: string;
+        error?: string;
       };
 
       if (!res.ok) {
@@ -177,7 +178,7 @@ function ResetPasswordFormInner() {
           setErrorMessage(t("errors.accountNotFound"));
           return;
         }
-        setErrorMessage(t("errors.generic"));
+        setErrorMessage(data.error || t("errors.generic"));
         return;
       }
 

@@ -4193,6 +4193,15 @@ assert(
   'ResetPasswordForm prellena email y modo activate desde los enlaces de invitación'
 );
 
+// --- Auth: Auto-aprovisionamiento de invitados en /api/auth/activate ---
+const subscribersEnsureCode = fs.readFileSync('src/lib/saas/subscribers-db.ts', 'utf8');
+const activateEnsureCode = fs.readFileSync('src/app/api/auth/activate/route.ts', 'utf8');
+assert(
+  subscribersEnsureCode.includes('export function ensureInvitedMemberSubscriberByEmail') &&
+    activateEnsureCode.includes('ensureInvitedMemberSubscriberByEmail(email)'),
+  'API /api/auth/activate auto-aprovisiona invitados desde team_invitations_v2 o team_members_v2'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

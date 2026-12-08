@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hashPassword } from "@/lib/auth/password";
 import { attachSessionCookie } from "@/lib/auth/session";
 import {
-  getSubscriberAuthRecordByEmail,
+  ensureInvitedMemberSubscriberByEmail,
   promotePendingInvitationToMember,
   setSubscriberPasswordHash,
 } from "@/lib/saas/subscribers-db";
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const record = getSubscriberAuthRecordByEmail(email);
+    const record = ensureInvitedMemberSubscriberByEmail(email);
     if (!record) {
       return NextResponse.json(
         { errorCode: "ACCOUNT_NOT_FOUND", error: "Account not found." },
@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
     await attachSessionCookie(res, updated, keepLoggedIn, req);
     return res;
   } catch (error: unknown) {
+    console.error("[auth/activate] Error:", error);
     return NextResponse.json(
       {
         errorCode: "SERVER_ERROR",
