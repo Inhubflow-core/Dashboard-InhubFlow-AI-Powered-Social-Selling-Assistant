@@ -4222,6 +4222,15 @@ assert(
   'Planes & Slots muestra Mi Suscripción y Facturación con acciones y webhook sincroniza renovación/tarjeta'
 );
 
+// --- Billing: Cuentas de Cortesía / Partner sin cobro mensual ---
+const userModalCourtesyCode = fs.readFileSync('src/components/admin/UserManagementModal.tsx', 'utf8');
+assert(
+  userModalCourtesyCode.includes('<option value="courtesy">') &&
+    billingPortalApiCode.includes('isCourtesy') &&
+    plansBillingUiCode.includes('Cortesía / Partner'),
+  'Cuentas de Cortesía / Partner soportadas en UserManagementModal, billing-portal y Planes & Slots'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

@@ -30,6 +30,7 @@ interface BillingPortalInfo {
   slotsLimit: number;
   subscriptionStatus: string;
   billingPeriod: string;
+  isCourtesy?: boolean;
   nextBillingDate: string | null;
   paymentMethodLabel: string | null;
   lemonSubscriptionId: string | null;
@@ -154,6 +155,14 @@ export default function PlansPricingPage() {
         const updatePayUrl = billingInfo?.updatePaymentUrl || portalUrl;
         const effectiveStatus = billingInfo?.subscriptionStatus || currentUser.subscriptionStatus;
         const effectivePeriod = billingInfo?.billingPeriod || currentUser.billingPeriod || "monthly";
+        const isCourtesy = Boolean(
+          billingInfo?.isCourtesy ||
+            currentUser.billingPeriod === "courtesy" ||
+            (!isSuperAdmin &&
+              currentUser.role === "client_admin" &&
+              !billingInfo?.hasLiveSubscription &&
+              !currentUser.lemonSubscriptionId)
+        );
         const effectivePlan = getPlanConfig(billingInfo?.planTier || currentUser.planTier);
         const rawNextDate = billingInfo?.nextBillingDate || currentUser.nextBillingDate || null;
         const formattedNextDate = rawNextDate
@@ -190,9 +199,16 @@ export default function PlansPricingPage() {
                       <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadge.cls}`}>
                         {statusBadge.label}
                       </span>
+                      {isCourtesy && (
+                        <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700 dark:bg-purple-950/50 dark:text-purple-300">
+                          Cortesía / Partner
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Consulta tus pagos, descarga facturas, actualiza tu tarjeta o cancela tu suscripción cuando lo necesites.
+                      {isCourtesy
+                        ? "Tu cuenta cuenta con acceso de cortesía / partner administrado directamente por InhubFlow (sin cobro recurrente)."
+                        : "Consulta tus pagos, descarga facturas, actualiza tu tarjeta o cancela tu suscripción cuando lo necesites."}
                     </p>
                   </div>
                 </div>
@@ -208,74 +224,93 @@ export default function PlansPricingPage() {
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
                     <span className="block text-[11px] uppercase text-gray-400">Ciclo</span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
-                      {effectivePeriod === "yearly" || effectivePeriod === "annual"
+                      {isCourtesy
+                        ? "Cortesía / Partner"
+                        : effectivePeriod === "yearly" || effectivePeriod === "annual"
                         ? "Facturación Anual"
                         : "Facturación Mensual"}
                     </span>
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
                     <span className="block text-[11px] uppercase text-gray-400">
-                      {effectiveStatus === "canceled" ? "Vence" : "Próximo cobro"}
+                      {isCourtesy
+                        ? "Vigencia"
+                        : effectiveStatus === "canceled"
+                        ? "Vence"
+                        : "Próximo cobro"}
                     </span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
                       {loadingBilling
                         ? "Consultando..."
-                        : formattedNextDate || "Ver en portal"}
+                        : formattedNextDate || (isCourtesy ? "Sin vencimiento" : "Ver en portal")}
                     </span>
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
-                    <span className="block text-[11px] uppercase text-gray-400">Método de pago</span>
+                    <span className="block text-[11px] uppercase text-gray-400">
+                      {isCourtesy ? "Facturación" : "Método de pago"}
+                    </span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
-                      {billingInfo?.paymentMethodLabel ||
-                        currentUser.paymentMethodLabel ||
-                        "Gestionar en portal"}
+                      {isCourtesy
+                        ? "Sin cobro mensual"
+                        : billingInfo?.paymentMethodLabel ||
+                          currentUser.paymentMethodLabel ||
+                          "Gestionar en portal"}
                     </span>
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openBillingPortal(
-                      portalUrl,
-                      "Abriendo el Portal de Facturación oficial de Lemon Squeezy..."
-                    )
-                  }
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#0088e6] transition"
-                >
-                  <Receipt className="size-3.5" />
-                  <span>Administrar suscripción y facturas</span>
-                  <ExternalLink className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    openBillingPortal(
-                      updatePayUrl,
-                      "Abriendo actualización segura de tarjeta en Lemon Squeezy..."
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition"
-                >
-                  <CreditCard className="size-3.5" />
-                  <span>Cambiar método de pago</span>
-                </button>
-                {effectiveStatus !== "canceled" && !billingInfo?.cancelled && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openBillingPortal(
-                        portalUrl,
-                        "Abriendo portal seguro: ahí podrás confirmar la cancelación y descargar tus últimos recibos."
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 transition"
-                  >
-                    <AlertTriangle className="size-3.5" />
-                    <span>Cancelar suscripción</span>
-                  </button>
+                {isCourtesy ? (
+                  <span className="inline-flex items-center gap-2 rounded-lg border border-purple-200 bg-purple-50 px-4 py-2.5 text-xs font-semibold text-purple-700 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-300">
+                    <ShieldCheck className="size-4" />
+                    <span>Administrado por InhubFlow · Sin cobro</span>
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openBillingPortal(
+                          portalUrl,
+                          "Abriendo el Portal de Facturación oficial de Lemon Squeezy..."
+                        )
+                      }
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#0088e6] transition"
+                    >
+                      <Receipt className="size-3.5" />
+                      <span>Administrar suscripción y facturas</span>
+                      <ExternalLink className="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openBillingPortal(
+                          updatePayUrl,
+                          "Abriendo actualización segura de tarjeta en Lemon Squeezy..."
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition"
+                    >
+                      <CreditCard className="size-3.5" />
+                      <span>Cambiar método de pago</span>
+                    </button>
+                    {effectiveStatus !== "canceled" && !billingInfo?.cancelled && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openBillingPortal(
+                            portalUrl,
+                            "Abriendo portal seguro: ahí podrás confirmar la cancelación y descargar tus últimos recibos."
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 transition"
+                      >
+                        <AlertTriangle className="size-3.5" />
+                        <span>Cancelar suscripción</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>

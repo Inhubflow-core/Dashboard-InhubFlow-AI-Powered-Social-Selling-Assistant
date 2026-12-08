@@ -612,23 +612,32 @@ export default function AdminSubscribersPage() {
 
                       {/* Estado */}
                       <td className="px-5 py-4">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                            u.subscriptionStatus === "active"
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              u.subscriptionStatus === "active"
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                : u.subscriptionStatus === "trial"
+                                ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                            }`}
+                          >
+                            {u.subscriptionStatus === "active"
+                              ? t("statusActive")
                               : u.subscriptionStatus === "trial"
-                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                              : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                          }`}
-                        >
-                          {u.subscriptionStatus === "active"
-                            ? t("statusActive")
-                            : u.subscriptionStatus === "trial"
-                            ? t("statusTrial")
-                            : u.subscriptionStatus === "past_due"
-                            ? t("statusPastDue")
-                            : t("statusCanceled")}
-                        </span>
+                              ? t("statusTrial")
+                              : u.subscriptionStatus === "past_due"
+                              ? t("statusPastDue")
+                              : t("statusCanceled")}
+                          </span>
+                          {u.role !== "super_admin" &&
+                            (u.billingPeriod === "courtesy" ||
+                              (!u.lemonSubscriptionId && u.role === "client_admin")) && (
+                              <span className="inline-flex items-center rounded-full bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-600 dark:text-purple-300">
+                                Cortesía
+                              </span>
+                            )}
+                        </div>
                       </td>
 
                       {/* Fecha */}

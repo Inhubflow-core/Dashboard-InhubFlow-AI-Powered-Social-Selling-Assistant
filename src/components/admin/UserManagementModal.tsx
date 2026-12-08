@@ -407,6 +407,7 @@ export function UserManagementModal({
                     >
                       <option value="monthly">Mensual</option>
                       <option value="yearly">Anual</option>
+                      <option value="courtesy">Cortesía / Partner (Sin cobro)</option>
                     </select>
                   </div>
                   <div>
@@ -439,7 +440,11 @@ export function UserManagementModal({
                     </select>
                   </div>
                   <div>
-                    <label className={labelCls}>Próximo cobro / renovación</label>
+                    <label className={labelCls}>
+                      {billingPeriod === "courtesy"
+                        ? "Vigencia cortesía (opcional)"
+                        : "Próximo cobro / renovación"}
+                    </label>
                     <input
                       type="date"
                       value={nextBillingDate ? nextBillingDate.slice(0, 10) : ""}

@@ -46,7 +46,7 @@ export interface SaaSUser {
   assignedAccountId?: string | null;
   lemonSubscriptionId?: string | null;
   lemonCustomerId?: string | null;
-  billingPeriod?: "monthly" | "yearly" | "annual";
+  billingPeriod?: "monthly" | "yearly" | "annual" | "courtesy";
   phone?: string;
   country?: string;
   taxId?: string;

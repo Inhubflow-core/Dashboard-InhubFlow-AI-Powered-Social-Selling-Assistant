@@ -120,6 +120,12 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const isCourtesy = Boolean(
+      subscriber.role !== "super_admin" &&
+        (subscriber.billingPeriod === "courtesy" ||
+          (!isRealSubId && subscriber.role === "client_admin"))
+    );
+
     return NextResponse.json({
       ok: true,
       billing: {
@@ -127,6 +133,7 @@ export async function GET(req: NextRequest) {
         slotsLimit: subscriber.slotsLimit,
         subscriptionStatus: subscriber.subscriptionStatus,
         billingPeriod: subscriber.billingPeriod || "monthly",
+        isCourtesy,
         nextBillingDate,
         paymentMethodLabel,
         lemonSubscriptionId: subscriber.lemonSubscriptionId || null,
