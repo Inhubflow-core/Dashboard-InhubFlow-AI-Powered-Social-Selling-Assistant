@@ -103,13 +103,10 @@ export default function LeadsDirectoryView({
     return key ? registryMap[key] : undefined;
   };
 
-  const getProtectionBadge = (lead: Lead360Item): { label: string; color: string } => {
+  const getProtectionBadge = (lead: Lead360Item): { label: string; color: string } | null => {
     const entry = getRegistryEntry(lead);
     if (!entry || entry.status === "available") {
-      return {
-        label: "Disponible",
-        color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
-      };
+      return null;
     }
     if (entry.status === "in_campaign") {
       const prod = entry.activeProductKey
@@ -142,10 +139,7 @@ export default function LeadsDirectoryView({
           color: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
         };
       }
-      return {
-        label: "Disponible",
-        color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
-      };
+      return null;
     }
     if (entry.status === "do_not_contact") {
       return {
@@ -153,10 +147,7 @@ export default function LeadsDirectoryView({
         color: "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300",
       };
     }
-    return {
-      label: "Disponible",
-      color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
-    };
+    return null;
   };
 
   const handleToggleDoNotContact = async (lead: Lead360Item) => {
@@ -291,9 +282,12 @@ export default function LeadsDirectoryView({
     }
   };
 
-  const getSequenceBadge = (status: SequenceStatus) => {
+  const getSequenceBadge = (status: SequenceStatus, stage?: CrmStage) => {
     switch (status) {
       case "in_progress":
+        if (stage === "lead_captured") {
+          return { label: "En Espera", color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" };
+        }
         return { label: t("seqInProgress"), color: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300" };
       case "replied":
         return { label: t("seqReplied"), color: "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-400" };
@@ -559,7 +553,7 @@ export default function LeadsDirectoryView({
               </thead>
               <tbody className="divide-y divide-gray-200 text-sm dark:divide-gray-800">
                 {filteredLeads.map((lead) => {
-                  const sequenceBadge = getSequenceBadge(lead.sequenceStatus);
+                  const sequenceBadge = getSequenceBadge(lead.sequenceStatus, lead.stage);
 
                   return (
                     <tr key={lead.id} className="hover:bg-gray-50/50 dark:hover:bg-white/2 transition">
@@ -630,6 +624,7 @@ export default function LeadsDirectoryView({
                           </span>
                           {(() => {
                             const prot = getProtectionBadge(lead);
+                            if (!prot) return null;
                             return (
                               <span
                                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium inline-flex items-center justify-center max-w-[160px] truncate ${prot.color}`}

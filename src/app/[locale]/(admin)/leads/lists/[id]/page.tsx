@@ -172,9 +172,12 @@ export default function DynamicListDetailPage() {
     }
   };
 
-  const getSequenceBadge = (status: SequenceStatus) => {
+  const getSequenceBadge = (status: SequenceStatus, stage?: CrmStage) => {
     switch (status) {
       case "in_progress":
+        if (stage === "lead_captured") {
+          return { label: "En Espera", color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" };
+        }
         return { label: t("seqInProgress"), color: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300" };
       case "replied":
         return { label: t("seqReplied"), color: "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-400" };
@@ -459,7 +462,7 @@ export default function DynamicListDetailPage() {
               </thead>
               <tbody className="divide-y divide-gray-200 text-sm dark:divide-gray-800">
                 {listLeads.map((lead) => {
-                  const sequenceBadge = getSequenceBadge(lead.sequenceStatus);
+                  const sequenceBadge = getSequenceBadge(lead.sequenceStatus, lead.stage);
 
                   return (
                     <tr key={lead.id} className="hover:bg-gray-50/50 dark:hover:bg-white/2 transition">

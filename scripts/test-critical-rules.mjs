@@ -4119,6 +4119,21 @@ assert(
   'UserDropdown muestra SuperAdmin en el header cuando la sesión activa es super_admin'
 );
 
+// --- Leads: Estado "En Espera" antes de iniciar campaña y ocultamiento de etiqueta "Disponible" ---
+const leadsDirUiCode = fs.readFileSync('src/components/leads/LeadsDirectoryView.tsx', 'utf8');
+const leadsListDetailUiCode = fs.readFileSync('src/app/[locale]/(admin)/leads/lists/[id]/page.tsx', 'utf8');
+assert(
+  leadsDirUiCode.includes('stage === "lead_captured"') &&
+    leadsDirUiCode.includes('label: "En Espera"') &&
+    leadsListDetailUiCode.includes('stage === "lead_captured"') &&
+    leadsListDetailUiCode.includes('label: "En Espera"'),
+  'LeadsDirectoryView y Detalle de Lista muestran "En Espera" cuando stage === "lead_captured"'
+);
+assert(
+  !leadsDirUiCode.includes('label: "Disponible"'),
+  'LeadsDirectoryView oculta la etiqueta redundante "Disponible" en getProtectionBadge'
+);
+
 // Limpieza de base de datos de test
 
 db.close();
