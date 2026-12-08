@@ -1,20 +1,13 @@
 "use client";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import React, { useEffect, useState } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import {
   Check,
-  Zap,
-  Building,
-  User,
   ShieldCheck,
   Layers,
-  ArrowRight,
-  Shield,
-  Clock,
-  Sparkles,
-  HelpCircle,
+  ArrowUpRight,
   CreditCard,
   ExternalLink,
   Receipt,
@@ -43,8 +36,147 @@ interface BillingPortalInfo {
   portalMode: "signed_portal" | "store_portal";
 }
 
+const LANDING_PLANS_COPY = {
+  es: {
+    monthly: "Mensual",
+    annual: "Anual",
+    discountBadge: "-20% Descuento",
+    perMonth: "/ mes",
+    annualBilled: (total: number) => `Facturado anualmente ($${total}/año)`,
+    popularBadge: "Opción Recomendada",
+    starter: {
+      name: "Plan Starter",
+      badge: "1 Cuenta",
+      desc: "Ideal para fundadores y profesionales que gestionan su propia marca personal.",
+      slotBold: "1 Cuenta de LinkedIn Conectada",
+      slotDetail: "(1 Slot Dedicado)",
+      prospectsBold: "Hasta 20 prospecciones / día*",
+      prospectsDetail: "(400 al mes • Lun a Vie)",
+    },
+    growth: {
+      name: "Plan Growth",
+      badge: "5 Cuentas",
+      desc: "Para agencias, directores de venta y equipos comerciales en crecimiento.",
+      slotBold: "5 Cuentas de LinkedIn Conectadas",
+      slotDetail: "(1 Admin + 4 Team)",
+      prospectsBold: "Hasta 100 prospecciones / día*",
+      prospectsDetail: "(2.000 al mes • Lun a Vie)",
+    },
+    business: {
+      name: "Plan Business",
+      badge: "10 Cuentas",
+      desc: "Para organizaciones comerciales consolidadas con alto volumen de prospección.",
+      slotBold: "10 Cuentas de LinkedIn Conectadas",
+      slotDetail: "(1 Admin + 9 Team)",
+      prospectsBold: "Hasta 200 prospecciones / día*",
+      prospectsDetail: "(4.000 al mes • Lun a Vie)",
+    },
+    commonFeatures: [
+      { bold: "Posts Virales Ilimitados:", text: "crea contenido para 1 mes en minutos (texto, imagen y carruseles PDF)" },
+      { bold: "Monitores de Señales de Intención Ilimitados", text: "en tiempo real (Nivel 1, 2 y 3)" },
+      { bold: "Secuencias y Campañas de Prospección", text: "con delays inteligentes" },
+      { bold: "Asistente SDR de IA 24/7 Ilimitado", text: "(Respuestas y Calificación)" },
+      { bold: "Smart Inbox Unificado, Pipeline CRM de 8 Etapas", text: "y Exportación CSV" },
+      { bold: "Protección Anti-bloqueos", text: "con ritmos humanizados" },
+    ],
+  },
+  en: {
+    monthly: "Monthly",
+    annual: "Annual",
+    discountBadge: "-20% Off",
+    perMonth: "/ month",
+    annualBilled: (total: number) => `Billed annually ($${total}/year)`,
+    popularBadge: "Recommended",
+    starter: {
+      name: "Starter Plan",
+      badge: "1 Account",
+      desc: "Ideal for founders and professionals building their own personal brand.",
+      slotBold: "1 Connected LinkedIn Account",
+      slotDetail: "(1 Dedicated Slot)",
+      prospectsBold: "Up to 20 prospects / day*",
+      prospectsDetail: "(400/month • Mon–Fri)",
+    },
+    growth: {
+      name: "Growth Plan",
+      badge: "5 Accounts",
+      desc: "For agencies, sales leaders, and growing B2B revenue teams.",
+      slotBold: "5 Connected LinkedIn Accounts",
+      slotDetail: "(1 Admin + 4 Team)",
+      prospectsBold: "Up to 100 prospects / day*",
+      prospectsDetail: "(2,000/month • Mon–Fri)",
+    },
+    business: {
+      name: "Business Plan",
+      badge: "10 Accounts",
+      desc: "For established sales organizations running high-volume outreach.",
+      slotBold: "10 Connected LinkedIn Accounts",
+      slotDetail: "(1 Admin + 9 Team)",
+      prospectsBold: "Up to 200 prospects / day*",
+      prospectsDetail: "(4,000/month • Mon–Fri)",
+    },
+    commonFeatures: [
+      { bold: "Unlimited Viral Posts:", text: "build 1 month of content in minutes (text, images & PDF carousels)" },
+      { bold: "Unlimited Intent Signal Monitors", text: "in real time (Levels 1, 2 & 3)" },
+      { bold: "Prospecting Sequences & Campaigns", text: "with smart delays" },
+      { bold: "Unlimited 24/7 AI SDR Assistant", text: "(Replies & Qualification)" },
+      { bold: "Unified Smart Inbox, 8-Stage CRM Pipeline", text: "& CSV Export" },
+      { bold: "Anti-Ban Protection", text: "with humanized pacing" },
+    ],
+  },
+  "pt-BR": {
+    monthly: "Mensal",
+    annual: "Anual",
+    discountBadge: "-20% Desconto",
+    perMonth: "/ mês",
+    annualBilled: (total: number) => `Faturado anualmente ($${total}/ano)`,
+    popularBadge: "Opção Recomendada",
+    starter: {
+      name: "Plano Starter",
+      badge: "1 Conta",
+      desc: "Ideal para fundadores e profissionais que gerenciam sua própria marca pessoal.",
+      slotBold: "1 Conta do LinkedIn Conectada",
+      slotDetail: "(1 Slot Dedicado)",
+      prospectsBold: "Até 20 prospecções / dia*",
+      prospectsDetail: "(400 por mês • Seg a Sex)",
+    },
+    growth: {
+      name: "Plano Growth",
+      badge: "5 Contas",
+      desc: "Para agências, diretores de venda e equipes comerciais em crescimento.",
+      slotBold: "5 Contas do LinkedIn Conectadas",
+      slotDetail: "(1 Admin + 4 Team)",
+      prospectsBold: "Até 100 prospecções / dia*",
+      prospectsDetail: "(2.000 por mês • Seg a Sex)",
+    },
+    business: {
+      name: "Plano Business",
+      badge: "10 Contas",
+      desc: "Para organizações comerciais consolidadas com alto volume de prospecção.",
+      slotBold: "10 Contas do LinkedIn Conectadas",
+      slotDetail: "(1 Admin + 9 Team)",
+      prospectsBold: "Até 200 prospecções / dia*",
+      prospectsDetail: "(4.000 por mês • Seg a Sex)",
+    },
+    commonFeatures: [
+      { bold: "Posts Virais Ilimitados:", text: "crie conteúdo para 1 mês em minutos (texto, imagem e carrosséis PDF)" },
+      { bold: "Monitores de Sinais de Intenção Ilimitados", text: "em tempo real (Nível 1, 2 e 3)" },
+      { bold: "Sequências e Campanhas de Prospecção", text: "com delays inteligentes" },
+      { bold: "Assistente SDR de IA 24/7 Ilimitado", text: "(Respostas e Qualificação)" },
+      { bold: "Smart Inbox Unificado, Pipeline CRM de 8 Etapas", text: "e Exportação CSV" },
+      { bold: "Proteção Anti-bloqueios", text: "com ritmos humanizados" },
+    ],
+  },
+} as const;
+
 export default function PlansPricingPage() {
   const t = useTranslations("plans");
+  const locale = useLocale();
+  const landingCopy =
+    locale === "en"
+      ? LANDING_PLANS_COPY.en
+      : locale === "pt-BR"
+      ? LANDING_PLANS_COPY["pt-BR"]
+      : LANDING_PLANS_COPY.es;
   const { currentUser, updateUserPlan, capacity, isSuperAdmin } = useAuth();
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
   const [notice, setNotice] = useState<string | null>(null);
@@ -339,152 +471,145 @@ export default function PlansPricingPage() {
           {t("choosePlanDesc")}
         </p>
 
-        {/* Toggle Facturación */}
-        <div className="mt-5 inline-flex items-center rounded-lg border border-gray-300 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800/60">
+        {/* Toggle Facturación (idéntico a Landing Page) */}
+        <div className="mt-6 inline-flex items-center rounded-xl border border-gray-200 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800/60">
           <button
+            type="button"
             onClick={() => setBillingCycle("monthly")}
-            className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
               billingCycle === "monthly"
                 ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
                 : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
             }`}
           >
-            Facturacion Mensual
+            {landingCopy.monthly}
           </button>
           <button
+            type="button"
             onClick={() => setBillingCycle("annual")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
               billingCycle === "annual"
-                ? "bg-[#0099ff] text-white shadow-xs"
+                ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
                 : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
             }`}
           >
-            <span>{t("annualBilling")}</span>
-            <span className="rounded-lg bg-white/20 px-1 py-0.5 text-xs font-bold text-white">
-              {t("save20")}
+            <span>{landingCopy.annual}</span>
+            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+              {landingCopy.discountBadge}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Grid de los 3 Planes */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      {/* Grid de los 3 Planes (réplica visual y textual de la Landing Page) */}
+      <div className="mt-8 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
         {OFFICIAL_PLANS_LIST.map((plan) => {
           const isCurrent = currentUser.planTier === plan.id;
+          const isPopular = plan.id === "growth";
           const price = billingCycle === "annual" ? plan.annualPrice : plan.monthlyPrice;
+          const planCopy =
+            plan.id === "starter"
+              ? landingCopy.starter
+              : plan.id === "growth"
+              ? landingCopy.growth
+              : landingCopy.business;
+
+          const badgeStyle =
+            plan.id === "growth"
+              ? "text-[#0099ff] bg-[#e6f4fe] border border-[#cce9fd] dark:bg-[#0099ff]/15 dark:border-[#0099ff]/30"
+              : plan.id === "business"
+              ? "text-purple-700 bg-purple-50 border border-purple-200 dark:bg-purple-950/40 dark:border-purple-800 dark:text-purple-300"
+              : "text-slate-600 bg-slate-100 dark:bg-gray-800 dark:text-gray-300";
 
           return (
             <div
               key={plan.id}
-              className={`relative flex flex-col rounded-lg border p-6 transition-all ${
-                plan.popular
-                  ? "border-[#0099ff] bg-gradient-to-b from-[#0099ff]/5 to-transparent shadow-lg dark:from-[#0099ff]/10"
-                  : "border-gray-300 bg-white hover:border-gray-300 dark:border-gray-800 dark:bg-gray-800/40"
+              className={`relative flex flex-col justify-between space-y-6 rounded-2xl bg-white p-7 text-left dark:bg-gray-900 ${
+                isPopular
+                  ? "border-2 border-[#0099ff]"
+                  : "border border-slate-200 dark:border-gray-800"
               }`}
             >
-              {plan.popular && (
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#0099ff] px-3.5 py-0.5 text-xs font-bold text-white uppercase tracking-wider">
-                  Recomendado
+              {isPopular && (
+                <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-[#0099ff] px-3.5 py-1 text-[10px] font-bold tracking-wider text-white uppercase">
+                  {landingCopy.popularBadge}
                 </div>
               )}
 
-              <div className="mb-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase">
-                    {plan.name}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {planCopy.name}
+                  </h3>
+                  <span className={`rounded-md px-2.5 py-1 text-[11px] font-bold ${badgeStyle}`}>
+                    {planCopy.badge}
                   </span>
-                  {plan.id === "starter" && <User className="size-4 text-gray-400" />}
-                  {plan.id === "growth" && <Zap className="size-4 text-[#0099ff]" />}
-                  {plan.id === "business" && <Building className="size-4 text-[#0099ff]" />}
                 </div>
-
-                {/* Destacado de Slots */}
-                <div className="mt-3 rounded-lg border border-gray-300 bg-gray-50 p-4 text-center dark:border-gray-800 dark:bg-gray-900/60">
-                  <div className="text-3xl font-extrabold text-[#0099ff]">
-                    {plan.slots} {plan.slots === 1 ? "Cuenta" : "Cuentas"}
-                  </div>
-                  <div className="mt-0.5 text-xs font-medium text-gray-500 dark:text-gray-400">
-                    {plan.slots === 1
-                      ? "1 Slot · Solo Administrador (Monousuario)"
-                      : plan.slots === 5
-                      ? "5 Slots · 1 Admin + hasta 4 miembros Team"
-                      : "10 Slots · 1 Admin + hasta 9 miembros Team"}
-                  </div>
-                </div>
-
-                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400 min-h-[36px]">
-                  {plan.tagline}
+                <p className="min-h-[34px] text-xs text-slate-500 dark:text-gray-400">
+                  {planCopy.desc}
                 </p>
 
-                <div className="mt-4 flex items-baseline gap-1">
-                  <span className="text-4xl font-extrabold text-gray-900 dark:text-white">
+                <div className="pt-1">
+                  <span className="text-4xl font-extrabold text-slate-900 dark:text-white">
                     ${price}
                   </span>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">
-                    / mes
+                  <span className="text-xs font-medium text-slate-500 dark:text-gray-400">
+                    {" "}
+                    {landingCopy.perMonth}
                   </span>
+                  {billingCycle === "annual" && (
+                    <p className="mt-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                      {landingCopy.annualBilled(price * 12)}
+                    </p>
+                  )}
                 </div>
-                {billingCycle === "annual" && (
-                  <div className="mt-1 text-xs text-emerald-600 dark:text-emerald-400">
-                    Facturado anualmente (${price * 12}/ano)
-                  </div>
-                )}
-              </div>
 
-              {/* Lista de Características */}
-              <div className="mb-6 flex-1 space-y-3 border-t border-gray-300 pt-5 dark:border-gray-800">
-                <div className="text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase">
-                  Incluye:
-                </div>
-                {plan.features.map((feat, idx) => (
-                  <div key={idx} className="flex items-start gap-2.5 text-xs">
-                    <div
-                      className={`mt-0.5 rounded-full p-0.5 ${
-                        feat.included
-                          ? feat.highlight
-                            ? "bg-[#0099ff] text-white"
-                            : "bg-[#0099ff]/10 text-[#0099ff]"
-                          : "bg-gray-100 text-gray-400 dark:bg-gray-800"
-                      }`}
-                    >
-                      <Check className="size-3" />
-                    </div>
-                    <span
-                      className={`${
-                        feat.included
-                          ? feat.highlight
-                            ? "font-semibold text-gray-900 dark:text-white"
-                            : "text-gray-600 dark:text-gray-300"
-                          : "text-gray-400 line-through dark:text-gray-600"
-                      }`}
-                    >
-                      {feat.key ? t(feat.key) : feat.text}
+                {/* Botón CTA igual a Landing Page (justo debajo del precio) */}
+                <button
+                  type="button"
+                  disabled={isCurrent}
+                  onClick={() => handleSelectPlan(plan.id)}
+                  className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-xs font-semibold transition ${
+                    isCurrent
+                      ? "cursor-default border border-gray-200 bg-gray-100 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
+                      : isPopular
+                      ? "cursor-pointer bg-[#0099ff] text-white hover:bg-[#0082db]"
+                      : "cursor-pointer border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                  }`}
+                >
+                  {isCurrent ? (
+                    <span>{t("yourCurrentPlan")}</span>
+                  ) : (
+                    <>
+                      <span>{t("switchTo", { name: planCopy.name })}</span>
+                      <ArrowUpRight className="size-3.5" />
+                    </>
+                  )}
+                </button>
+
+                <ul className="space-y-3 border-t border-slate-100 pt-6 text-xs text-slate-700 dark:border-gray-800 dark:text-gray-300">
+                  <li className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 size-4 shrink-0 text-[#0099ff]" />
+                    <span>
+                      <strong>{planCopy.slotBold}</strong> {planCopy.slotDetail}
                     </span>
-                  </div>
-                ))}
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 size-4 shrink-0 text-[#0099ff]" />
+                    <span>
+                      <strong>{planCopy.prospectsBold}</strong> {planCopy.prospectsDetail}
+                    </span>
+                  </li>
+                  {landingCopy.commonFeatures.map((feat, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <Check className="mt-0.5 size-4 shrink-0 text-[#0099ff]" />
+                      <span>
+                        <strong>{feat.bold}</strong> {feat.text}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-
-              {/* Botón de Acción */}
-              <button
-                disabled={isCurrent}
-                onClick={() => handleSelectPlan(plan.id)}
-                className={`flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold transition-all ${
-                  isCurrent
-                    ? "cursor-default border border-gray-200 bg-gray-100 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
-                    : plan.popular
-                    ? "bg-[#0099ff] text-white shadow-md shadow-[#0099ff]/20 hover:bg-[#0088e6]"
-                    : "border border-gray-200 bg-white text-gray-800 hover:border-[#0099ff] hover:text-[#0099ff] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
-                }`}
-              >
-                {isCurrent ? (
-                  t("yourCurrentPlan")
-                ) : (
-                  <>
-                    <span>{t("switchTo", { name: plan.name })}</span>
-                    <ArrowRight className="size-3.5" />
-                  </>
-                )}
-              </button>
             </div>
           );
         })}

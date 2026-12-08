@@ -28,7 +28,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     lemonVariantId: "2088572",
     features: [
       { key: "featSlots1", text: "1 Cuenta de LinkedIn conectada (1 Slot exclusivo de Administrador)", included: true, highlight: true },
-      { key: "featInteractions1", text: "Hasta 20 interacciones comerciales / dia (400 al mes · Lun a Vie)", included: true, highlight: true },
+      { key: "featInteractions1", text: "Hasta 20 prospecciones / día* (400 al mes · Lun a Vie)", included: true, highlight: true },
       ...COMMON_SOCIAL_FEATURES,
     ],
     limits: {
@@ -52,7 +52,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     lemonVariantId: "2088578",
     features: [
       { key: "featSlots5", text: "5 Cuentas de LinkedIn conectadas (1 Admin + hasta 4 miembros Team)", included: true, highlight: true },
-      { key: "featInteractions5", text: "Hasta 100 interacciones comerciales / dia (2.000 al mes · Lun a Vie)", included: true, highlight: true },
+      { key: "featInteractions5", text: "Hasta 100 prospecciones / día* (2.000 al mes · Lun a Vie)", included: true, highlight: true },
       ...COMMON_SOCIAL_FEATURES,
     ],
     limits: {
@@ -75,7 +75,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     lemonVariantId: "2088581",
     features: [
       { key: "featSlots10", text: "10 Cuentas de LinkedIn conectadas (1 Admin + hasta 9 miembros Team)", included: true, highlight: true },
-      { key: "featInteractions10", text: "Hasta 200 interacciones comerciales / dia (4.000 al mes · Lun a Vie)", included: true, highlight: true },
+      { key: "featInteractions10", text: "Hasta 200 prospecciones / día* (4.000 al mes · Lun a Vie)", included: true, highlight: true },
       ...COMMON_SOCIAL_FEATURES,
     ],
     limits: {
