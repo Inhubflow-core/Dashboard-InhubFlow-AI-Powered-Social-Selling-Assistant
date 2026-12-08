@@ -361,7 +361,7 @@ export default function TeamManagementPage() {
               ? t("kpiDescQuotaFull")
               : `${t("kpiDescQuotaAvailable", { count: availableTeamSlots })}${
                   pendingInvites.length > 0
-                    ? ` · ${pendingInvites.length} invitaciones pendientes`
+                    ? ` · ${t("pendingInvitesInline", { count: pendingInvites.length })}`
                     : ""
                 }`}
           </p>
@@ -479,7 +479,9 @@ export default function TeamManagementPage() {
                         {m.accountName}
                       </span>
                     ) : (
-                      <span className="text-gray-400">{t("unassignedSlot")}</span>
+                      <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                        {t("unassignedSlot")}
+                      </span>
                     )}
                   </td>
                   <td className="px-5 py-4">
