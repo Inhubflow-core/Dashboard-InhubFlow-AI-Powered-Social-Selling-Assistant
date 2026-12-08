@@ -1,7 +1,7 @@
 "use client";
 import { useTranslations } from "next-intl";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import {
   Check,
@@ -15,17 +15,68 @@ import {
   Clock,
   Sparkles,
   HelpCircle,
+  CreditCard,
+  ExternalLink,
+  Receipt,
+  AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { OFFICIAL_PLANS_LIST, getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier } from "@/lib/saas/types";
 import SlotsCapacityCard from "@/components/saas/SlotsCapacityCard";
 
+interface BillingPortalInfo {
+  planTier: PlanTier;
+  slotsLimit: number;
+  subscriptionStatus: string;
+  billingPeriod: string;
+  nextBillingDate: string | null;
+  paymentMethodLabel: string | null;
+  lemonSubscriptionId: string | null;
+  lemonCustomerId: string | null;
+  hasLiveSubscription: boolean;
+  cancelled: boolean;
+  endsAt: string | null;
+  customerPortalUrl: string;
+  updatePaymentUrl: string;
+  portalMode: "signed_portal" | "store_portal";
+}
+
 export default function PlansPricingPage() {
   const t = useTranslations("plans");
   const { currentUser, updateUserPlan, capacity, isSuperAdmin } = useAuth();
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
   const [notice, setNotice] = useState<string | null>(null);
+  const [billingInfo, setBillingInfo] = useState<BillingPortalInfo | null>(null);
+  const [loadingBilling, setLoadingBilling] = useState(false);
+
+  useEffect(() => {
+    if (currentUser.role === "member") return;
+    let cancelled = false;
+    setLoadingBilling(true);
+    fetch("/api/saas/billing-portal", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.ok && data.billing) {
+          setBillingInfo(data.billing);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingBilling(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser.id, currentUser.role]);
+
+  const openBillingPortal = (url: string, actionLabel?: string) => {
+    window.open(url, "_blank", "noopener,noreferrer");
+    if (actionLabel) {
+      setNotice(actionLabel);
+      setTimeout(() => setNotice(null), 5000);
+    }
+  };
 
   const handleSelectPlan = async (tier: PlanTier) => {
     const planCfg = getPlanConfig(tier);
@@ -95,6 +146,142 @@ export default function PlansPricingPage() {
 
       {/* Capacidad Actual de Slots */}
       <SlotsCapacityCard />
+
+      {/* Panel de Gestión de Suscripción, Facturas, Método de Pago y Cancelación */}
+      {(() => {
+        const portalUrl =
+          billingInfo?.customerPortalUrl || "https://inhubflow.lemonsqueezy.com/billing";
+        const updatePayUrl = billingInfo?.updatePaymentUrl || portalUrl;
+        const effectiveStatus = billingInfo?.subscriptionStatus || currentUser.subscriptionStatus;
+        const effectivePeriod = billingInfo?.billingPeriod || currentUser.billingPeriod || "monthly";
+        const effectivePlan = getPlanConfig(billingInfo?.planTier || currentUser.planTier);
+        const rawNextDate = billingInfo?.nextBillingDate || currentUser.nextBillingDate || null;
+        const formattedNextDate = rawNextDate
+          ? new Date(rawNextDate).toLocaleDateString("es-ES", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })
+          : null;
+        const statusBadge =
+          effectiveStatus === "canceled" || billingInfo?.cancelled
+            ? { label: "Cancelada", cls: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" }
+            : effectiveStatus === "past_due"
+            ? { label: "Pago pendiente", cls: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300" }
+            : effectiveStatus === "trialing"
+            ? { label: "En prueba", cls: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" }
+            : effectiveStatus === "paused"
+            ? { label: "Pausada", cls: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300" }
+            : { label: "Activa", cls: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" };
+
+        return (
+          <div className="rounded-lg border border-gray-300 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-[#0099ff]/10 text-[#0099ff]">
+                    <Receipt className="size-4.5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base font-semibold text-gray-900 dark:text-white">
+                        Mi Suscripción y Facturación
+                      </h3>
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadge.cls}`}>
+                        {statusBadge.label}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Consulta tus pagos, descarga facturas, actualiza tu tarjeta o cancela tu suscripción cuando lo necesites.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
+                    <span className="block text-[11px] uppercase text-gray-400">Plan actual</span>
+                    <span className="text-xs font-semibold text-gray-900 dark:text-white">
+                      {effectivePlan.name} ({effectivePlan.slots}{" "}
+                      {effectivePlan.slots === 1 ? "Slot" : "Slots"})
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
+                    <span className="block text-[11px] uppercase text-gray-400">Ciclo</span>
+                    <span className="text-xs font-semibold text-gray-900 dark:text-white">
+                      {effectivePeriod === "yearly" || effectivePeriod === "annual"
+                        ? "Facturación Anual"
+                        : "Facturación Mensual"}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
+                    <span className="block text-[11px] uppercase text-gray-400">
+                      {effectiveStatus === "canceled" ? "Vence" : "Próximo cobro"}
+                    </span>
+                    <span className="text-xs font-semibold text-gray-900 dark:text-white">
+                      {loadingBilling
+                        ? "Consultando..."
+                        : formattedNextDate || "Ver en portal"}
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
+                    <span className="block text-[11px] uppercase text-gray-400">Método de pago</span>
+                    <span className="text-xs font-semibold text-gray-900 dark:text-white">
+                      {billingInfo?.paymentMethodLabel ||
+                        currentUser.paymentMethodLabel ||
+                        "Gestionar en portal"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openBillingPortal(
+                      portalUrl,
+                      "Abriendo el Portal de Facturación oficial de Lemon Squeezy..."
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#0088e6] transition"
+                >
+                  <Receipt className="size-3.5" />
+                  <span>Administrar suscripción y facturas</span>
+                  <ExternalLink className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openBillingPortal(
+                      updatePayUrl,
+                      "Abriendo actualización segura de tarjeta en Lemon Squeezy..."
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition"
+                >
+                  <CreditCard className="size-3.5" />
+                  <span>Cambiar método de pago</span>
+                </button>
+                {effectiveStatus !== "canceled" && !billingInfo?.cancelled && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openBillingPortal(
+                        portalUrl,
+                        "Abriendo portal seguro: ahí podrás confirmar la cancelación y descargar tus últimos recibos."
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 transition"
+                  >
+                    <AlertTriangle className="size-3.5" />
+                    <span>Cancelar suscripción</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Notificación temporal */}
       {notice && (

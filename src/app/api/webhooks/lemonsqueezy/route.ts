@@ -100,6 +100,14 @@ export async function POST(req: NextRequest) {
     const subscriptionId = String(attributes.subscription_id || data.id || attributes.order_id || `sub_${Date.now()}`);
     const customerId = attributes.customer_id ? String(attributes.customer_id) : undefined;
     const billingPeriod = String(customData.billing_period || "monthly");
+    const nextBillingDate =
+      (attributes.renews_at || attributes.ends_at || attributes.trial_ends_at || null) as string | null;
+    const rawBrand = String(attributes.card_brand || "").trim();
+    const rawLast4 = String(attributes.card_last_four || "").trim();
+    const paymentMethodLabel =
+      rawBrand && rawLast4
+        ? `${rawBrand.charAt(0).toUpperCase() + rawBrand.slice(1)} •••• ${rawLast4}`
+        : null;
 
     console.log(
       `[LemonSqueezy Webhook] Evento: ${eventName} | Plan: ${planTier} | Slots: ${slots} | Email: ${customerEmail}`
@@ -128,6 +136,8 @@ export async function POST(req: NextRequest) {
         lemonSubscriptionId: subscriptionId,
         lemonCustomerId: customerId,
         billingPeriod,
+        nextBillingDate,
+        paymentMethodLabel,
       });
 
       return NextResponse.json({

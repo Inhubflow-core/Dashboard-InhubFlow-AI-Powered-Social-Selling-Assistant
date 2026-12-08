@@ -4202,6 +4202,26 @@ assert(
   'API /api/auth/activate auto-aprovisiona invitados desde team_invitations_v2 o team_members_v2'
 );
 
+// --- Billing: Portal de Suscripción y Facturación para clientes en Planes y Slots ---
+const billingPortalApiCode = fs.readFileSync('src/app/api/saas/billing-portal/route.ts', 'utf8');
+const plansBillingUiCode = fs.readFileSync('src/app/[locale]/(admin)/plans/page.tsx', 'utf8');
+const lemonWebhookBillingCode = fs.readFileSync('src/app/api/webhooks/lemonsqueezy/route.ts', 'utf8');
+assert(
+  billingPortalApiCode.includes('requireAuth(req)') &&
+    billingPortalApiCode.includes('customer_portal') &&
+    billingPortalApiCode.includes('inhubflow.lemonsqueezy.com/billing'),
+  'API /api/saas/billing-portal autentica al cliente y resuelve portal oficial de Lemon Squeezy'
+);
+assert(
+  plansBillingUiCode.includes('/api/saas/billing-portal') &&
+    plansBillingUiCode.includes('Administrar suscripción y facturas') &&
+    plansBillingUiCode.includes('Cambiar método de pago') &&
+    plansBillingUiCode.includes('Cancelar suscripción') &&
+    lemonWebhookBillingCode.includes('nextBillingDate') &&
+    lemonWebhookBillingCode.includes('paymentMethodLabel'),
+  'Planes & Slots muestra Mi Suscripción y Facturación con acciones y webhook sincroniza renovación/tarjeta'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

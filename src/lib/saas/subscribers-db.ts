@@ -411,6 +411,8 @@ export function upsertSubscriberFromLemonWebhook(params: {
   lemonSubscriptionId: string;
   lemonCustomerId?: string;
   billingPeriod?: string;
+  nextBillingDate?: string | null;
+  paymentMethodLabel?: string | null;
 }): { user: SaaSUser; action: "created" | "updated" } {
   const db = getSocialSellingDb();
   const cleanEmail = params.email.trim().toLowerCase();
@@ -423,7 +425,12 @@ export function upsertSubscriberFromLemonWebhook(params: {
       slotsLimit: params.slotsLimit,
       subscriptionStatus: params.subscriptionStatus,
       lemonSubscriptionId: params.lemonSubscriptionId,
+      lemonCustomerId: params.lemonCustomerId || existingByEmail.lemonCustomerId,
       billingPeriod: params.billingPeriod,
+      ...(params.nextBillingDate !== undefined ? { nextBillingDate: params.nextBillingDate } : {}),
+      ...(params.paymentMethodLabel !== undefined
+        ? { paymentMethodLabel: params.paymentMethodLabel }
+        : {}),
     });
     return { user: updated!, action: "updated" };
   }
@@ -437,7 +444,12 @@ export function upsertSubscriberFromLemonWebhook(params: {
       planTier: params.planTier,
       slotsLimit: params.slotsLimit,
       subscriptionStatus: params.subscriptionStatus,
+      lemonCustomerId: params.lemonCustomerId || bySubRow.lemon_customer_id,
       billingPeriod: params.billingPeriod,
+      ...(params.nextBillingDate !== undefined ? { nextBillingDate: params.nextBillingDate } : {}),
+      ...(params.paymentMethodLabel !== undefined
+        ? { paymentMethodLabel: params.paymentMethodLabel }
+        : {}),
     });
     return { user: updated!, action: "updated" };
   }
@@ -453,6 +465,14 @@ export function upsertSubscriberFromLemonWebhook(params: {
     lemonCustomerId: params.lemonCustomerId,
     billingPeriod: params.billingPeriod,
   });
+
+  if (params.nextBillingDate || params.paymentMethodLabel) {
+    const enriched = updateSaasSubscriber(created.id, {
+      ...(params.nextBillingDate ? { nextBillingDate: params.nextBillingDate } : {}),
+      ...(params.paymentMethodLabel ? { paymentMethodLabel: params.paymentMethodLabel } : {}),
+    });
+    return { user: enriched || created, action: "created" };
+  }
   return { user: created, action: "created" };
 }
 
