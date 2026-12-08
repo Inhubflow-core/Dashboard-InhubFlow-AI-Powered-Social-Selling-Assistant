@@ -117,3 +117,107 @@ export function computeLeadFinderIcpScore(
 
   return Math.round(Math.max(60, Math.min(98, score)));
 }
+
+/**
+ * Reconstruye los criterios de búsqueda originales (cargo, empresa/industria,
+ * ciudad y país) a partir de los metadatos guardados en una lista de Lead Finder.
+ */
+export function inferLeadFinderCriteriaFromList(
+  listMeta:
+    | {
+        name?: string;
+        description?: string;
+        keywords?: string[];
+        searchCriteria?: LeadIcpCriteriaInput;
+      }
+    | null
+    | undefined
+): LeadIcpCriteriaInput {
+  const explicit = listMeta?.searchCriteria;
+  if (
+    explicit &&
+    (explicit.title?.trim() ||
+      explicit.company?.trim() ||
+      explicit.city?.trim() ||
+      explicit.country?.trim())
+  ) {
+    return {
+      title: explicit.title?.trim() || "",
+      company: explicit.company?.trim() || "",
+      city: explicit.city?.trim() || "",
+      country: explicit.country?.trim() || "",
+    };
+  }
+
+  let parts: string[] = [];
+  const desc = (listMeta?.description || "").trim();
+  const descPrefixMatch = desc.match(/Búsqueda inteligente Lead Finder:\s*(.+)$/i);
+  if (descPrefixMatch?.[1]) {
+    parts = descPrefixMatch[1]
+      .split("|")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } else if (listMeta?.name) {
+    const cleanedName = listMeta.name
+      .replace(/^\[Lead Finder\]\s*/i, "")
+      .replace(/\s*\([^)]+\)\s*$/, "")
+      .trim();
+    if (cleanedName && cleanedName !== "Búsqueda Inteligente") {
+      parts = cleanedName
+        .split("·")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+
+  const keywords = (Array.isArray(listMeta?.keywords) ? listMeta.keywords : [])
+    .map((k) => String(k || "").trim())
+    .filter(Boolean);
+  const keywordsLower = new Set(keywords.map((k) => k.toLowerCase()));
+
+  let title = "";
+  let company = "";
+  let city = "";
+  let country = "";
+
+  for (const seg of parts) {
+    if (seg.includes(",")) {
+      const [first, ...rest] = seg.split(",").map((s) => s.trim()).filter(Boolean);
+      if (!city && first) city = first;
+      if (!country && rest.length > 0) country = rest.join(", ");
+      continue;
+    }
+
+    const segLower = seg.toLowerCase();
+    if (!title && ((keywords[0] && segLower === keywords[0].toLowerCase()) || parts.indexOf(seg) === 0)) {
+      title = seg;
+      continue;
+    }
+
+    if (!company && keywordsLower.has(segLower) && segLower !== title.toLowerCase()) {
+      company = seg;
+      continue;
+    }
+
+    if (!city && title) {
+      if (parts.length === 2 && !keywordsLower.has(segLower)) {
+        city = seg;
+      } else if (parts.length >= 3 && !keywordsLower.has(segLower)) {
+        city = seg;
+      } else if (!company) {
+        company = seg;
+      }
+      continue;
+    }
+
+    if (!company) {
+      company = seg;
+    }
+  }
+
+  if (!title && keywords[0]) {
+    title = keywords[0];
+  }
+
+  return { title, company, city, country };
+}

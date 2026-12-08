@@ -4134,6 +4134,24 @@ assert(
   'LeadsDirectoryView oculta la etiqueta redundante "Disponible" en getProtectionBadge'
 );
 
+// --- Leads: Recálculo automático de Score ICP real para leads legacy de Lead Finder ---
+const icpScoreInferenceCode = fs.readFileSync('src/lib/lead-finder/icp-score.ts', 'utf8');
+const recalcScoresCode = fs.readFileSync('src/lib/lead-finder/recalculate-scores.ts', 'utf8');
+const leadsApiRouteCode = fs.readFileSync('src/app/api/leads/route.ts', 'utf8');
+const lfSearchSaveCode = fs.readFileSync('src/app/api/lead-finder/search/route.ts', 'utf8');
+assert(
+  icpScoreInferenceCode.includes('export function inferLeadFinderCriteriaFromList') &&
+    recalcScoresCode.includes('export function recalculateLegacyLeadFinderScores') &&
+    recalcScoresCode.includes('icpScoreVersion: 2'),
+  'Módulo de recálculo ICP exporta inferLeadFinderCriteriaFromList y recalculateLegacyLeadFinderScores idempotente'
+);
+assert(
+  leadsApiRouteCode.includes('recalculateLegacyLeadFinderScores(db, auth.workspaceId)') &&
+    lfSearchSaveCode.includes('searchCriteria: params.searchCriteria') &&
+    lfSearchSaveCode.includes('icpScoreVersion: 2'),
+  'GET /api/leads recalcula automáticamente scores legacy y Lead Finder persiste searchCriteria + icpScoreVersion'
+);
+
 // Limpieza de base de datos de test
 
 db.close();

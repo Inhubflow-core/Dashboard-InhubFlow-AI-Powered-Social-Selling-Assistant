@@ -5,6 +5,7 @@ import {
   stampMemberOwnership,
 } from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import { recalculateLegacyLeadFinderScores } from "@/lib/lead-finder/recalculate-scores";
 import {
   filterProtectedProspects,
   resolveRegistryWorkspaceId,
@@ -60,6 +61,11 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const listId = searchParams.get("listId");
     const db = getSocialSellingDb();
+    try {
+      recalculateLegacyLeadFinderScores(db, auth.workspaceId);
+    } catch (recalcErr) {
+      console.warn("[Leads API GET] Error recalculando scores ICP legacy:", recalcErr);
+    }
     const scope = getMemberScopeContext(db, auth);
 
     const listRows = db

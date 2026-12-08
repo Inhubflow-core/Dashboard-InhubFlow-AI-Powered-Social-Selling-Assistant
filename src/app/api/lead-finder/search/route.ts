@@ -96,6 +96,7 @@ function saveLeadFinderResultsToSqlite(params: {
       list_id = excluded.list_id,
       full_name = excluded.full_name,
       linkedin_url = excluded.linkedin_url,
+      intent_score = excluded.intent_score,
       updated_at = excluded.updated_at,
       metadata_json = excluded.metadata_json
     WHERE crm_leads_360.workspace_id = excluded.workspace_id
@@ -121,7 +122,7 @@ function saveLeadFinderResultsToSqlite(params: {
       "",
       nowIso,
       nowIso,
-      JSON.stringify(listObj)
+      JSON.stringify({ ...listObj, searchCriteria: params.searchCriteria })
     );
 
     for (const { profile: p, icpScore } of scoredProfiles) {
@@ -184,7 +185,7 @@ function saveLeadFinderResultsToSqlite(params: {
         leadObj.language || "es",
         nowIso,
         nowIso,
-        JSON.stringify(leadObj)
+        JSON.stringify({ ...leadObj, icpScoreVersion: 2 })
       );
 
       savedLeads.push(leadObj);
