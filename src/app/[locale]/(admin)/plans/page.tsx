@@ -257,16 +257,16 @@ export default function PlansPricingPage() {
   if (currentUser.role === "member") {
     return (
       <div className="w-full space-y-6">
-        <PageBreadcrumb pageTitle="Planes & Suscripcion" />
+        <PageBreadcrumb pageTitle={t("pageTitle")} />
         <div className="rounded-lg border border-gray-300 bg-white p-8 text-center dark:border-gray-800 dark:bg-white/[0.03]">
           <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-lg bg-[#0099ff]/10 text-[#0099ff]">
             <ShieldCheck className="size-7" />
           </div>
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            Gestion de Planes & Facturacion
+            {t("memberTitle")}
           </h2>
           <p className="mx-auto mt-2 max-w-lg text-sm text-gray-500 dark:text-gray-400">
-            Tu cuenta forma parte del espacio de trabajo gestionado por tu Administrador. Los planes, cupos multislot y la facturacion son administrados directamente por el propietario de la organizacion.
+            {t("memberDesc")}
           </p>
         </div>
       </div>
@@ -275,7 +275,7 @@ export default function PlansPricingPage() {
 
   return (
     <div className="w-full space-y-6">
-      <PageBreadcrumb pageTitle="Planes & Suscripcion" />
+      <PageBreadcrumb pageTitle={t("pageTitle")} />
 
       {/* Capacidad Actual de Slots */}
       <SlotsCapacityCard />
@@ -297,8 +297,9 @@ export default function PlansPricingPage() {
         );
         const effectivePlan = getPlanConfig(billingInfo?.planTier || currentUser.planTier);
         const rawNextDate = billingInfo?.nextBillingDate || currentUser.nextBillingDate || null;
+        const dateLocale = locale === "en" ? "en-US" : locale === "pt-BR" ? "pt-BR" : "es-ES";
         const formattedNextDate = rawNextDate
-          ? new Date(rawNextDate).toLocaleDateString("es-ES", {
+          ? new Date(rawNextDate).toLocaleDateString(dateLocale, {
               day: "2-digit",
               month: "short",
               year: "numeric",
@@ -306,14 +307,14 @@ export default function PlansPricingPage() {
           : null;
         const statusBadge =
           effectiveStatus === "canceled" || billingInfo?.cancelled
-            ? { label: "Cancelada", cls: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" }
+            ? { label: t("statusCanceled"), cls: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300" }
             : effectiveStatus === "past_due"
-            ? { label: "Pago pendiente", cls: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300" }
+            ? { label: t("statusPastDue"), cls: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300" }
             : effectiveStatus === "trialing"
-            ? { label: "En prueba", cls: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" }
+            ? { label: t("statusTrialing"), cls: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" }
             : effectiveStatus === "paused"
-            ? { label: "Pausada", cls: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300" }
-            : { label: "Activa", cls: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" };
+            ? { label: t("statusPaused"), cls: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300" }
+            : { label: t("statusActive"), cls: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300" };
 
         return (
           <div className="rounded-lg border border-gray-300 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
@@ -326,67 +327,65 @@ export default function PlansPricingPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="text-base font-semibold text-gray-900 dark:text-white">
-                        Mi Suscripción y Facturación
+                        {t("billingTitle")}
                       </h3>
                       <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadge.cls}`}>
                         {statusBadge.label}
                       </span>
                       {isCourtesy && (
                         <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700 dark:bg-purple-950/50 dark:text-purple-300">
-                          Cortesía / Partner
+                          {t("courtesyBadge")}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {isCourtesy
-                        ? "Tu cuenta cuenta con acceso de cortesía / partner administrado directamente por InhubFlow (sin cobro recurrente)."
-                        : "Consulta tus pagos, descarga facturas, actualiza tu tarjeta o cancela tu suscripción cuando lo necesites."}
+                      {isCourtesy ? t("billingSubtitleCourtesy") : t("billingSubtitle")}
                     </p>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-4">
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
-                    <span className="block text-[11px] uppercase text-gray-400">Plan actual</span>
+                    <span className="block text-[11px] uppercase text-gray-400">{t("labelCurrentPlan")}</span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
                       {effectivePlan.name} ({effectivePlan.slots}{" "}
                       {effectivePlan.slots === 1 ? "Slot" : "Slots"})
                     </span>
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
-                    <span className="block text-[11px] uppercase text-gray-400">Ciclo</span>
+                    <span className="block text-[11px] uppercase text-gray-400">{t("labelCycle")}</span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
                       {isCourtesy
-                        ? "Cortesía / Partner"
+                        ? t("courtesyBadge")
                         : effectivePeriod === "yearly" || effectivePeriod === "annual"
-                        ? "Facturación Anual"
-                        : "Facturación Mensual"}
+                        ? t("annualBilling")
+                        : t("monthlyBilling")}
                     </span>
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
                     <span className="block text-[11px] uppercase text-gray-400">
                       {isCourtesy
-                        ? "Vigencia"
+                        ? t("labelValidity")
                         : effectiveStatus === "canceled"
-                        ? "Vence"
-                        : "Próximo cobro"}
+                        ? t("labelExpires")
+                        : t("labelNextCharge")}
                     </span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
                       {loadingBilling
-                        ? "Consultando..."
-                        : formattedNextDate || (isCourtesy ? "Sin vencimiento" : "Ver en portal")}
+                        ? t("loadingStatus")
+                        : formattedNextDate || (isCourtesy ? t("noExpiration") : t("viewInPortal"))}
                     </span>
                   </div>
                   <div className="rounded-lg border border-gray-200 bg-gray-50/70 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/40">
                     <span className="block text-[11px] uppercase text-gray-400">
-                      {isCourtesy ? "Facturación" : "Método de pago"}
+                      {isCourtesy ? t("labelBilling") : t("labelPaymentMethod")}
                     </span>
                     <span className="text-xs font-semibold text-gray-900 dark:text-white">
                       {isCourtesy
-                        ? "Sin cobro mensual"
+                        ? t("noMonthlyCharge")
                         : billingInfo?.paymentMethodLabel ||
                           currentUser.paymentMethodLabel ||
-                          "Gestionar en portal"}
+                          t("manageInPortal")}
                     </span>
                   </div>
                 </div>
@@ -396,50 +395,35 @@ export default function PlansPricingPage() {
                 {isCourtesy ? (
                   <span className="inline-flex items-center gap-2 rounded-lg border border-purple-200 bg-purple-50 px-4 py-2.5 text-xs font-semibold text-purple-700 dark:border-purple-900/50 dark:bg-purple-950/30 dark:text-purple-300">
                     <ShieldCheck className="size-4" />
-                    <span>Administrado por InhubFlow · Sin cobro</span>
+                    <span>{t("managedByInhubflow")}</span>
                   </span>
                 ) : (
                   <>
                     <button
                       type="button"
-                      onClick={() =>
-                        openBillingPortal(
-                          portalUrl,
-                          "Abriendo el Portal de Facturación oficial de Lemon Squeezy..."
-                        )
-                      }
+                      onClick={() => openBillingPortal(portalUrl, t("noticeOpenPortal"))}
                       className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#0088e6] transition"
                     >
                       <Receipt className="size-3.5" />
-                      <span>Administrar suscripción y facturas</span>
+                      <span>{t("btnManageBilling")}</span>
                       <ExternalLink className="size-3.5" />
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        openBillingPortal(
-                          updatePayUrl,
-                          "Abriendo actualización segura de tarjeta en Lemon Squeezy..."
-                        )
-                      }
+                      onClick={() => openBillingPortal(updatePayUrl, t("noticeUpdateCard"))}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition"
                     >
                       <CreditCard className="size-3.5" />
-                      <span>Cambiar método de pago</span>
+                      <span>{t("btnUpdatePayment")}</span>
                     </button>
                     {effectiveStatus !== "canceled" && !billingInfo?.cancelled && (
                       <button
                         type="button"
-                        onClick={() =>
-                          openBillingPortal(
-                            portalUrl,
-                            "Abriendo portal seguro: ahí podrás confirmar la cancelación y descargar tus últimos recibos."
-                          )
-                        }
+                        onClick={() => openBillingPortal(portalUrl, t("noticeCancelPortal"))}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 transition"
                       >
                         <AlertTriangle className="size-3.5" />
-                        <span>Cancelar suscripción</span>
+                        <span>{t("btnCancelSubscription")}</span>
                       </button>
                     )}
                   </>

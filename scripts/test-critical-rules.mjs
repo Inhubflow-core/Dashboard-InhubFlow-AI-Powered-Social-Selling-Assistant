@@ -4214,12 +4214,12 @@ assert(
 );
 assert(
   plansBillingUiCode.includes('/api/saas/billing-portal') &&
-    plansBillingUiCode.includes('Administrar suscripción y facturas') &&
-    plansBillingUiCode.includes('Cambiar método de pago') &&
-    plansBillingUiCode.includes('Cancelar suscripción') &&
+    plansBillingUiCode.includes('btnManageBilling') &&
+    plansBillingUiCode.includes('btnUpdatePayment') &&
+    plansBillingUiCode.includes('btnCancelSubscription') &&
     lemonWebhookBillingCode.includes('nextBillingDate') &&
     lemonWebhookBillingCode.includes('paymentMethodLabel'),
-  'Planes & Slots muestra Mi Suscripción y Facturación con acciones y webhook sincroniza renovación/tarjeta'
+  'Planes & Slots muestra Mi Suscripción y Facturación con acciones i18n y webhook sincroniza renovación/tarjeta'
 );
 
 // --- Billing: Cuentas de Cortesía / Partner sin cobro mensual ---
@@ -4227,7 +4227,7 @@ const userModalCourtesyCode = fs.readFileSync('src/components/admin/UserManageme
 assert(
   userModalCourtesyCode.includes('<option value="courtesy">') &&
     billingPortalApiCode.includes('isCourtesy') &&
-    plansBillingUiCode.includes('Cortesía / Partner'),
+    plansBillingUiCode.includes('courtesyBadge'),
   'Cuentas de Cortesía / Partner soportadas en UserManagementModal, billing-portal y Planes & Slots'
 );
 
