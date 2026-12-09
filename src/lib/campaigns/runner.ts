@@ -1571,7 +1571,7 @@ export async function executeLinearSequenceStepForLead(params: {
         success: true,
         newState: {
           ...leadState,
-          hasAcceptedInvite: true,
+          hasAcceptedInvite: isDry ? true : Boolean(leadState.hasAcceptedInvite),
           state: isDone ? "completed" : "in_progress",
           history: [...leadState.history, currentStep.id],
         },

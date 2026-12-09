@@ -3,7 +3,7 @@ import { getSocialSellingDb } from "@/lib/persistence/db";
 import type { CreatedPost } from "@/lib/viral-posts/types";
 import { NextRequest, NextResponse } from "next/server";
 
-const MAX_DATA_URL_LENGTH = 200 * 1024;
+const MAX_DATA_URL_LENGTH = 6 * 1024 * 1024;
 
 function stripLargeDataUrls(value: unknown): unknown {
   if (typeof value === "string") {

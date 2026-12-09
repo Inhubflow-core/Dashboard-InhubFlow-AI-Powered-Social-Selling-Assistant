@@ -271,7 +271,9 @@ export function getDashboardAnalytics(forceSsr = false): DashboardAnalytics {
   const queuedPosts = posts.filter(
     (p) => p.status === "scheduled" || p.status === "draft"
   ).length;
-  const connectedAccounts = accounts.filter((a) => a.status === "OK").length;
+  const connectedAccounts = accounts.filter((a) =>
+    ["OK", "CONNECTED", "ACTIVE", "RUNNING"].includes(String(a.status || "").toUpperCase())
+  ).length;
 
   // 2. Distribución por Nivel de Señal (datos reales, 0 si está vacío)
   const level1Count = leads.filter((l: any) => l.signalLevel === "level_1").length;

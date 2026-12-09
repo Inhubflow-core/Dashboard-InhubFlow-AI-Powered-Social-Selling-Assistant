@@ -13,6 +13,10 @@ export interface SchedulablePost {
   carouselPdfUrl?: string;
   coverImage?: string;
   mediaUrl?: string;
+  leadMagnetKeyword?: string;
+  autoDmEnabled?: boolean;
+  autoDmMessage?: string;
+  autoLikeComment?: boolean;
 }
 
 export interface ScheduledDispatchResult {
@@ -124,7 +128,7 @@ function buildPostAttachments(post: SchedulablePost) {
   }
 
   const imageSrc = post.coverImage || post.mediaUrl;
-  if (imageSrc && imageSrc.startsWith("data:")) {
+  if (imageSrc && (imageSrc.startsWith("data:") || imageSrc.startsWith("http://") || imageSrc.startsWith("https://"))) {
     return [
       {
         content: imageSrc,
@@ -199,6 +203,10 @@ export async function executeScheduledDispatch(
         carouselPdfUrl: metadata.carouselPdfUrl,
         coverImage: metadata.coverImage,
         mediaUrl: metadata.mediaUrl,
+        leadMagnetKeyword: row.lead_magnet_keyword || metadata.leadMagnetKeyword,
+        autoDmEnabled: Boolean(row.auto_dm_enabled ?? metadata.autoDmEnabled),
+        autoDmMessage: row.auto_dm_message || metadata.autoDmMessage,
+        autoLikeComment: Boolean(row.auto_like_comment ?? metadata.autoLikeComment),
         _metadata: metadata,
       });
     }
@@ -322,6 +330,43 @@ export async function executeScheduledDispatch(
 
         updatePublishedStmt.run(publishedAt, linkedinPostId, postUrl, post.id);
         published.push({ id: post.id, linkedinPostId, publishedAt, workspaceId: postWs });
+
+        // Activar monitor Signal Radar Nivel 1 en SQLite si el post tiene Lead Magnet / Auto-DM
+        try {
+          if (post.leadMagnetKeyword || post.autoDmEnabled) {
+            const monitorId = `sig-l1-${post.id}`;
+            const monitorMeta = {
+              id: monitorId,
+              level: "level_1",
+              postId: post.id,
+              linkedinPostId,
+              postTitle: post.title || "Post Programado",
+              postUrl: postUrl || "",
+              keyword: post.leadMagnetKeyword || "SISTEMA",
+              autoDmEnabled: Boolean(post.autoDmEnabled),
+              autoDmMessage: post.autoDmMessage || "",
+              autoLikeComment: Boolean(post.autoLikeComment),
+              status: "active",
+            };
+            db.prepare(
+              `INSERT INTO signal_monitors (id, workspace_id, level, title, status, leads_count, created_at, updated_at, metadata_json)
+               VALUES (?, ?, 'level_1', ?, 'active', 0, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 status = 'active',
+                 updated_at = excluded.updated_at,
+                 metadata_json = excluded.metadata_json`
+            ).run(
+              monitorId,
+              postWs,
+              post.title || "Post Programado",
+              publishedAt,
+              publishedAt,
+              JSON.stringify(monitorMeta)
+            );
+          }
+        } catch (sigErr) {
+          console.warn(`[Run Scheduled Posts] Error activando monitor Nivel 1 para ${post.id}:`, sigErr);
+        }
         try {
           createNotification(db, {
             workspaceId: postWs,

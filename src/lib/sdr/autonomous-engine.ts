@@ -560,11 +560,9 @@ export async function processInboundMessageWithSdr(params: {
     const s = String(h.sender || "").toLowerCase();
     return s === "me" || s === "sdr_ai" || s === "outbound";
   }).length;
-  if (sdrTurns >= maxTurns && countTrailingAutoTurns(history) >= 0) {
-    if (sdrTurns >= maxTurns) {
-      requiresHuman = true;
-      reasonCode = "max_auto_turns_reached";
-    }
+  if (sdrTurns >= maxTurns) {
+    requiresHuman = true;
+    reasonCode = "max_auto_turns_reached";
   }
 
   const db = getSocialSellingDb();
@@ -629,27 +627,32 @@ export async function processInboundMessageWithSdr(params: {
       text: decision.replyDraft,
     });
 
-    appendLog("executed");
+    if (dispatchRes.sentToLinkedIn || unipile.isSandboxMode()) {
+      appendLog("executed");
 
-    createNotification(db, {
-      workspaceId: ws,
-      targetAccountId: params.accountId,
-      category: "inbox_message",
-      severity: decision.suggestedPipelineStage === "meeting_booked" ? "success" : "info",
-      title:
-        decision.suggestedPipelineStage === "meeting_booked"
-          ? `Reunión/Objetivo avanzado con ${params.senderName}`
-          : `SDR IA respondió a ${params.senderName}`,
-      message: decision.replyDraft.slice(0, 140),
-      actionUrl: `/inbox?leadName=${encodeURIComponent(params.senderName)}`,
-      entityKey: `sdr-auto:${threadId}:${inboundText.slice(0, 24)}`,
-    });
+      createNotification(db, {
+        workspaceId: ws,
+        targetAccountId: params.accountId,
+        category: "inbox_message",
+        severity: decision.suggestedPipelineStage === "meeting_booked" ? "success" : "info",
+        title:
+          decision.suggestedPipelineStage === "meeting_booked"
+            ? `Reunión/Objetivo avanzado con ${params.senderName}`
+            : `SDR IA respondió a ${params.senderName}`,
+        message: decision.replyDraft.slice(0, 140),
+        actionUrl: `/inbox?leadName=${encodeURIComponent(params.senderName)}`,
+        entityKey: `sdr-auto:${threadId}:${inboundText.slice(0, 24)}`,
+      });
 
-    return {
-      handled: true,
-      status: "executed",
-      sentToLinkedIn: dispatchRes.sentToLinkedIn,
-    };
+      return {
+        handled: true,
+        status: "executed",
+        sentToLinkedIn: dispatchRes.sentToLinkedIn,
+      };
+    }
+
+    // Si Unipile falló o faltó chatId, no mentir marcando executed: encolar para aprobación manual
+    reasonCode = dispatchRes.error || "linkedin_dispatch_failed";
   }
 
   // Modo Copiloto / Aprobación o Handoff obligatorio

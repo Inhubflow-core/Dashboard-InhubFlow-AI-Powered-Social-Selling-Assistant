@@ -458,6 +458,139 @@ function handleProductionAcceptedInvitation(
   });
 }
 
+function handleProductionCommentReceived(
+  workspaceId: string,
+  payload: UnipileWebhookPayload,
+  nowIso: string
+) {
+  const db = getSocialSellingDb();
+  const data = getObject(payload.data);
+  const sender = getObject(payload.sender || data.sender);
+  const commentText = getString(payload.message, data.text, data.message);
+  if (!commentText) return;
+
+  const authorName =
+    getString(sender.attendee_name, sender.name, data.sender_name) || "Comentarista LinkedIn";
+  const authorHeadline =
+    getString(sender.headline as string, data.headline) || "Profesional B2B";
+  const authorId = getString(sender.attendee_provider_id, sender.provider_id, data.sender_id);
+  const profileUrl = getString(
+    sender.attendee_profile_url,
+    sender.profile_url,
+    data.sender_profile_url
+  );
+  const postId = getString(payload.post_id, data.post_id);
+
+  // Verificar si el post en viral_posts tiene keyword personalizada
+  let customKeyword = "";
+  let postTitle = getString(payload.post_title as string) || "Publicación LinkedIn";
+  if (postId) {
+    try {
+      const postRow = db
+        .prepare(
+          "SELECT title, lead_magnet_keyword FROM viral_posts WHERE workspace_id = ? AND (linkedin_post_id = ? OR id = ?) LIMIT 1"
+        )
+        .get(workspaceId, postId, postId) as
+        | { title?: string; lead_magnet_keyword?: string }
+        | undefined;
+      if (postRow) {
+        if (postRow.title) postTitle = postRow.title;
+        if (postRow.lead_magnet_keyword) customKeyword = postRow.lead_magnet_keyword.trim();
+      }
+    } catch {}
+  }
+
+  const matchedKeyword = customKeyword
+    ? commentText.toLowerCase().includes(customKeyword.toLowerCase())
+    : /(SISTEMA|INFO|GUIA|QUIERO|INTERESA)/i.test(commentText);
+
+  if (!matchedKeyword) return;
+
+  const existing = findLeadRowInWorkspace(workspaceId, {
+    providerId: authorId,
+    profileUrl,
+    name: authorName,
+  });
+
+  if (existing) {
+    let meta: Record<string, any> = {};
+    try {
+      meta = existing.metadata_json ? JSON.parse(existing.metadata_json) : {};
+    } catch {}
+    const timeline = Array.isArray(meta.timeline) ? meta.timeline : [];
+    timeline.unshift({
+      id: `tl-${Date.now()}`,
+      timestamp: nowIso,
+      title: `Comentó keyword en post (${customKeyword || "Signal Radar"})`,
+      detail: commentText.slice(0, 180),
+      type: "signal",
+    });
+    meta.timeline = timeline;
+    meta.lastActivityAt = nowIso;
+    if (authorId && !meta.providerId) meta.providerId = authorId;
+    db.prepare("UPDATE crm_leads_360 SET updated_at = ?, metadata_json = ? WHERE id = ? AND workspace_id = ?").run(
+      nowIso,
+      JSON.stringify(meta),
+      existing.id,
+      workspaceId
+    );
+  } else {
+    const leadId = `lead-sig-${randomUUID()}`;
+    const meta = {
+      id: leadId,
+      fullName: authorName,
+      title: authorHeadline,
+      headline: authorHeadline,
+      linkedinUrl: profileUrl || "",
+      providerId: authorId || undefined,
+      signalLevel: "level_1",
+      signalSource: `Post: ${postTitle}`,
+      commentText: commentText.slice(0, 300),
+      keywordMatched: customKeyword || "SISTEMA",
+      stage: "lead_captured",
+      sequenceStatus: "pending",
+      intentScore: 88,
+      createdAt: nowIso,
+      timeline: [
+        {
+          id: `tl-${Date.now()}`,
+          timestamp: nowIso,
+          title: `Captado por comentario (${customKeyword || "Signal Radar"})`,
+          detail: commentText.slice(0, 180),
+          type: "signal",
+        },
+      ],
+    };
+    db.prepare(
+      `INSERT INTO crm_leads_360 (
+        id, workspace_id, full_name, linkedin_url, stage, sequence_status, intent_score, language, created_at, updated_at, metadata_json
+      ) VALUES (?, ?, ?, ?, 'lead_captured', 'pending', 88, 'es', ?, ?, ?)`
+    ).run(leadId, workspaceId, authorName, profileUrl || null, nowIso, nowIso, JSON.stringify(meta));
+  }
+
+  const pKey = canonicalPersonKey(profileUrl, authorId, existing?.id);
+  if (pKey) {
+    const registryWs = resolveRegistryWorkspaceId(db, workspaceId);
+    markProspectStatus(db, registryWs, {
+      personKey: pKey,
+      fullName: authorName,
+      linkedinUrl: profileUrl || undefined,
+      providerId: authorId || undefined,
+      status: "in_pipeline",
+    });
+  }
+
+  createNotification(db, {
+    workspaceId,
+    category: "lead_signal",
+    severity: "high",
+    title: `Lead captado en post: ${authorName}`,
+    message: `"${commentText.slice(0, 110)}"`,
+    actionUrl: "/leads",
+    entityKey: `comment:${postId || "post"}:${authorId || authorName}`,
+  });
+}
+
 export function persistUnipileEvent(payload: UnipileWebhookPayload, result: JsonRecord) {
   const db = getSocialSellingDb();
   const event = getString(payload.event) || "unknown";
@@ -589,6 +722,8 @@ export function persistUnipileEvent(payload: UnipileWebhookPayload, result: Json
     handleProductionInboundMessage(workspaceId, payload, nowIso);
   } else if (eventType === "invitation_accepted" || eventType === "new_relation") {
     handleProductionAcceptedInvitation(workspaceId, payload, nowIso);
+  } else if (eventType === "comment_received" || eventType === "new_comment_received") {
+    handleProductionCommentReceived(workspaceId, payload, nowIso);
   }
 
   return { persisted: true, duplicate: false, workspaceId };

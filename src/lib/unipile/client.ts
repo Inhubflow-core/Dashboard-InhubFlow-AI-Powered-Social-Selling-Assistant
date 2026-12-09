@@ -798,21 +798,31 @@ export class UnipileClient {
         let mimeType = attachment.mime_type || attachment.content_type || 'image/png';
         const filename = attachment.filename || `attachment_${index}.png`;
 
-        if (typeof attachment.content === 'string') {
-          const match = attachment.content.match(/^data:([^;]+);base64,(.+)$/);
+        const rawStr =
+          typeof attachment.content === 'string'
+            ? attachment.content
+            : typeof attachment.file === 'string'
+              ? attachment.file
+              : null;
+
+        if (rawStr !== null) {
+          const match = rawStr.match(/^data:([^;]+);base64,(.+)$/);
           if (match) {
             mimeType = match[1] || mimeType;
             buf = Buffer.from(match[2], 'base64');
+          } else if (rawStr.startsWith('http://') || rawStr.startsWith('https://')) {
+            try {
+              const dlRes = await fetch(rawStr, { signal: AbortSignal.timeout(10000) });
+              if (dlRes.ok) {
+                const ct = dlRes.headers.get('content-type');
+                if (ct) mimeType = ct.split(';')[0].trim() || mimeType;
+                buf = Buffer.from(await dlRes.arrayBuffer());
+              }
+            } catch (dlErr) {
+              console.warn('[Unipile] Error descargando adjunto URL:', dlErr);
+            }
           } else {
-            buf = Buffer.from(attachment.content, 'base64');
-          }
-        } else if (typeof attachment.file === 'string') {
-          const match = attachment.file.match(/^data:([^;]+);base64,(.+)$/);
-          if (match) {
-            mimeType = match[1] || mimeType;
-            buf = Buffer.from(match[2], 'base64');
-          } else {
-            buf = Buffer.from(attachment.file, 'base64');
+            buf = Buffer.from(rawStr, 'base64');
           }
         } else if (typeof Buffer !== 'undefined' && Buffer.isBuffer(attachment.file)) {
           buf = attachment.file;
