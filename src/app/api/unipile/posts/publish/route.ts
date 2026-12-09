@@ -1,6 +1,6 @@
 import { requireAuth } from "@/lib/auth/session";
 import { unipile } from "@/lib/unipile/client";
-import { getStoredAccounts } from "@/lib/unipile/store";
+import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import { NextResponse } from "next/server";
 
 export async function POST(req: Request) {
@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     const { text, attachments } = body;
-    let requestedAccountId = body.account_id;
+    const requestedAccountId = typeof body.account_id === "string" ? body.account_id : undefined;
 
     if (!text || typeof text !== "string" || !text.trim()) {
       return NextResponse.json(
@@ -19,47 +19,16 @@ export async function POST(req: Request) {
       );
     }
 
-    // 1. Obtener estado en vivo de las cuentas en Unipile
-    let liveAccounts: any[] = [];
-    try {
-      const res = await unipile.listAccounts();
-      liveAccounts = res.items || [];
-    } catch (err) {
-      console.warn("[Publish Post] Error consultando cuentas Unipile:", err);
-    }
-
-    const isAccountHealthy = (acc: any) => {
-      if (!acc) return false;
-      if (acc.status === "OK" || acc.status === "CONNECTED") return true;
-      if (Array.isArray(acc.sources) && acc.sources.some((s: any) => s.status === "OK")) return true;
-      return false;
-    };
-
-    const cleanUnipileId = (id?: string) => (id || "").replace(/^acc-li-/, "");
-
-    let targetAccountId = cleanUnipileId(requestedAccountId);
-    let selectedAccountObj = liveAccounts.find((a) => cleanUnipileId(a.id) === targetAccountId);
-
-    if (!selectedAccountObj || !isAccountHealthy(selectedAccountObj)) {
-      const healthyLive = liveAccounts.find(isAccountHealthy);
-      if (healthyLive) {
-        targetAccountId = cleanUnipileId(healthyLive.id);
-        selectedAccountObj = healthyLive;
-      }
-    }
-
-    if (!targetAccountId) {
-      const stored = getStoredAccounts();
-      const healthyStored = stored.find((a) => a.status === "OK");
-      if (healthyStored) targetAccountId = cleanUnipileId(healthyStored.unipileAccountId || healthyStored.id);
-    }
-
-    if (!targetAccountId) {
+    const resolved = resolveWorkspaceUnipileAccountId(auth, requestedAccountId, {
+      allowScannerFallback: false,
+    });
+    if (!resolved.ok || !resolved.accountId) {
       return NextResponse.json(
-        { error: "No hay una cuenta de LinkedIn conectada y activa (OK) para publicar." },
-        { status: 400 }
+        { error: resolved.error || "No hay una cuenta de LinkedIn conectada y activa (OK) para publicar." },
+        { status: resolved.forbidden ? 403 : 400 }
       );
     }
+    const targetAccountId = resolved.accountId;
 
     // Despachar publicación a LinkedIn a través de Unipile
     const result = await unipile.createPost({
@@ -74,7 +43,7 @@ export async function POST(req: Request) {
       success: true,
       postId,
       accountId: targetAccountId,
-      accountName: selectedAccountObj?.name || "Lumefy",
+      accountName: "LinkedIn",
       publishedAt: new Date().toISOString(),
       message: "Publicación emitida exitosamente en LinkedIn.",
     });

@@ -1374,11 +1374,9 @@ export async function executeExtendedAgentTool(
       }
 
       const now = new Date().toISOString();
-      db.prepare("UPDATE crm_lead_lists SET assigned_campaign = ?, updated_at = ? WHERE id = ?").run(
-        campMatch.id,
-        now,
-        listMatch.id
-      );
+      db.prepare(
+        "UPDATE crm_lead_lists SET assigned_campaign = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+      ).run(campMatch.id, now, listMatch.id, wsId);
 
       let meta: Record<string, unknown> = {};
       try {
@@ -1386,11 +1384,9 @@ export async function executeExtendedAgentTool(
       } catch {}
       meta.linkedListId = listMatch.id;
       meta.linkedListName = listMatch.name;
-      db.prepare("UPDATE linear_campaigns SET metadata_json = ?, updated_at = ? WHERE id = ?").run(
-        JSON.stringify(meta),
-        now,
-        campMatch.id
-      );
+      db.prepare(
+        "UPDATE linear_campaigns SET metadata_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+      ).run(JSON.stringify(meta), now, campMatch.id, wsId);
 
       return {
         result: {

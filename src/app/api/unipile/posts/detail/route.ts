@@ -1,7 +1,7 @@
 import { requireAuth } from "@/lib/auth/session";
 import { unipile } from "@/lib/unipile/client";
 import { extractUnipilePostMedia } from "@/lib/unipile/post-media";
-import { getStoredAccounts } from "@/lib/unipile/store";
+import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import { NextRequest, NextResponse } from "next/server";
 
 const isAccountHealthy = (acc: any) => {
@@ -35,25 +35,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "postId requerido" }, { status: 400 });
     }
 
-    let targetAccountId = process.env.UNIPILE_SCANNER_ACCOUNT_ID?.trim() || requestedAccountId;
-
-    try {
-      const res = await unipile.listAccounts();
-      const liveAccounts = res.items || [];
-      const selected = liveAccounts.find((a) => a.id === targetAccountId);
-      if (!selected || !isAccountHealthy(selected)) {
-        const healthy = liveAccounts.find(isAccountHealthy);
-        if (healthy) targetAccountId = healthy.id;
-      }
-    } catch {
-      // Fallback a cuentas locales abajo
+    const resolvedAcc = resolveWorkspaceUnipileAccountId(auth, requestedAccountId || undefined, {
+      allowScannerFallback: true,
+    });
+    if (resolvedAcc.forbidden) {
+      return NextResponse.json(
+        { success: false, error: resolvedAcc.error || "Acceso denegado a la cuenta." },
+        { status: 403 }
+      );
     }
-
-    if (!targetAccountId) {
-      const stored = getStoredAccounts();
-      const healthyStored = stored.find((a) => a.status === "OK");
-      if (healthyStored) targetAccountId = healthyStored.id;
-    }
+    const targetAccountId = resolvedAcc.accountId || "";
 
     if (!targetAccountId) {
       return NextResponse.json(

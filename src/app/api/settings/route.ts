@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
 import { requireAdminOrSuperAdmin, requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
@@ -180,9 +182,10 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      let parsedUrl: URL;
       try {
-        const parsed = new URL(targetUrl);
-        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        parsedUrl = new URL(targetUrl);
+        if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
           return NextResponse.json(
             { ok: false, error: "La URL del webhook debe iniciar con http:// o https://" },
             { status: 400 }
@@ -190,6 +193,67 @@ export async function POST(req: NextRequest) {
         }
       } catch {
         return NextResponse.json({ ok: false, error: "URL de webhook inválida." }, { status: 400 });
+      }
+
+      const isPrivateOrLoopbackIp = (ip: string): boolean => {
+        const cleanIp = ip.toLowerCase().trim();
+        if (cleanIp.startsWith("::ffff:")) {
+          return isPrivateOrLoopbackIp(cleanIp.slice(7));
+        }
+        if (net.isIPv4(cleanIp)) {
+          const [a, b] = cleanIp.split(".").map(Number);
+          if (a === 10 || a === 127 || a === 0) return true;
+          if (a === 169 && b === 254) return true;
+          if (a === 172 && b >= 16 && b <= 31) return true;
+          if (a === 192 && b === 168) return true;
+          if (a === 100 && b >= 64 && b <= 127) return true;
+          return false;
+        }
+        if (net.isIPv6(cleanIp)) {
+          if (cleanIp === "::1" || cleanIp === "::") return true;
+          if (cleanIp.startsWith("fc") || cleanIp.startsWith("fd") || cleanIp.startsWith("fe80")) {
+            return true;
+          }
+          return false;
+        }
+        return true;
+      };
+
+      const hostname = parsedUrl.hostname.toLowerCase();
+      if (
+        hostname === "localhost" ||
+        hostname.endsWith(".local") ||
+        hostname.endsWith(".internal") ||
+        hostname.endsWith(".localhost")
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "No se permiten direcciones internas o locales para webhooks." },
+          { status: 400 }
+        );
+      }
+
+      if (net.isIP(hostname)) {
+        if (isPrivateOrLoopbackIp(hostname)) {
+          return NextResponse.json(
+            { ok: false, error: "No se permiten IPs privadas o de loopback para webhooks." },
+            { status: 400 }
+          );
+        }
+      } else {
+        try {
+          const resolved = await dns.lookup(hostname, { all: true });
+          if (!resolved.length || resolved.some((entry) => isPrivateOrLoopbackIp(entry.address))) {
+            return NextResponse.json(
+              { ok: false, error: "El dominio del webhook resuelve a una red privada no permitida." },
+              { status: 400 }
+            );
+          }
+        } catch {
+          return NextResponse.json(
+            { ok: false, error: "No se pudo resolver el dominio del webhook." },
+            { status: 400 }
+          );
+        }
       }
 
       const pingRes = await fetch(targetUrl, {
@@ -200,6 +264,7 @@ export async function POST(req: NextRequest) {
           workspaceId,
           timestamp: new Date().toISOString(),
         }),
+        redirect: "error",
         signal: AbortSignal.timeout(5000),
       });
 

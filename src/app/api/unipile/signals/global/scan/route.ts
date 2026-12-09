@@ -1,6 +1,7 @@
 import { requireAuth } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import { unipile } from "@/lib/unipile/client";
+import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import {
   filterProtectedProspects,
@@ -1011,20 +1012,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Auto-descubrir cuenta saludable de LinkedIn si la provista está desconectada o vacía
-    try {
-      const list = await unipile.listAccounts();
-      const linkedinAccounts = (list.items || []).filter(
-        (a: any) => String(a.type || a.provider || "").toUpperCase() === "LINKEDIN"
+    const resolvedAcc = resolveWorkspaceUnipileAccountId(auth, accountId || undefined, {
+      allowScannerFallback: true,
+    });
+    if (resolvedAcc.forbidden) {
+      return NextResponse.json(
+        { items: [], error: resolvedAcc.error || "Acceso denegado a la cuenta." },
+        { status: 403 }
       );
-      const healthyAccounts = linkedinAccounts.filter(isAccountHealthy);
-      const isHealthy = accountId && healthyAccounts.some((a: any) => a.id === accountId);
-      if (!isHealthy && healthyAccounts.length > 0) {
-        accountId = healthyAccounts[0].id;
-      }
-    } catch (err) {
-      console.warn("[GlobalScan] Error verificando cuentas de LinkedIn en Unipile:", err);
     }
+    accountId = resolvedAcc.accountId || "";
 
     if (!accountId) {
       return NextResponse.json(

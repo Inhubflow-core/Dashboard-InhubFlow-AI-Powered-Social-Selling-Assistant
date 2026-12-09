@@ -44,7 +44,8 @@ export async function POST(req: NextRequest) {
     }
 
     const search = typeof body.search === "string" ? body.search.trim() : "";
-    const userId = typeof body.userId === "string" ? body.userId.trim() : undefined;
+    const requestedUserId = typeof body.userId === "string" ? body.userId.trim() : undefined;
+    const userId = auth.isSuperAdmin && requestedUserId ? requestedUserId : auth.effectiveUser.id;
     const userEmail = typeof body.userEmail === "string" ? body.userEmail.trim() : undefined;
     const userName = typeof body.userName === "string" ? body.userName.trim() : undefined;
     const visibilityState =

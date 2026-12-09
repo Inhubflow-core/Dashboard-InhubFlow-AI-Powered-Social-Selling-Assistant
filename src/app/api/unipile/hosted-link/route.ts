@@ -3,6 +3,7 @@ import { getSocialSellingDb } from '@/lib/persistence/db';
 import { checkNewAccountSlotAvailable } from '@/lib/saas/limits';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
+import { verifyAccountOwnershipInWorkspace } from '@/lib/unipile/workspace-account';
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -30,6 +31,16 @@ export async function POST(req: NextRequest) {
       reconnectAccountId.startsWith('acc_') &&
       !reconnectAccountId.startsWith('demo-') &&
       !reconnectAccountId.startsWith('up_acc_');
+
+    if (isV2Acc && typeof reconnectAccountId === 'string') {
+      const ownership = verifyAccountOwnershipInWorkspace(auth, reconnectAccountId);
+      if (!ownership.ok) {
+        return NextResponse.json(
+          { ok: false, error: ownership.error || 'No tienes permiso para reconectar esta cuenta.' },
+          { status: 403 }
+        );
+      }
+    }
 
     if (!isV2Acc) {
       const slotCheck = checkNewAccountSlotAvailable(

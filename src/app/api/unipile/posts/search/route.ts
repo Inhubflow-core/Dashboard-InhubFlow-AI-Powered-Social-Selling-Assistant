@@ -1,7 +1,7 @@
 import { requireAuth } from "@/lib/auth/session";
 import { unipile } from "@/lib/unipile/client";
 import { extractUnipilePostMedia } from "@/lib/unipile/post-media";
-import { getStoredAccounts } from "@/lib/unipile/store";
+import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import { TARGET_COUNTRIES, type CountryPrimaryLang } from "@/lib/viral-posts/countries";
 import {
   isExcludedCorporateAuthor,
@@ -446,26 +446,21 @@ export async function POST(req: Request) {
       return false;
     };
 
+    const resolvedAcc = resolveWorkspaceUnipileAccountId(auth, requestedAccountId || undefined, {
+      allowScannerFallback: true,
+    });
+    if (resolvedAcc.forbidden) {
+      return {
+        status: 403,
+        body: {
+          error: resolvedAcc.error || "Acceso denegado a la cuenta.",
+          items: [],
+        },
+      };
+    }
     const dedicatedScannerId = process.env.UNIPILE_SCANNER_ACCOUNT_ID?.trim() || "";
-    const isDedicatedScanner = Boolean(dedicatedScannerId);
-    let targetAccountId = dedicatedScannerId || requestedAccountId;
-    let selectedAccountObj = liveAccounts.find((a) => a.id === targetAccountId);
-
-    // Si la cuenta solicitada no existe en Unipile o no está saludable, buscar una alternativa saludable
-    if (!selectedAccountObj || !isAccountHealthy(selectedAccountObj)) {
-      const healthyLive = liveAccounts.find(isAccountHealthy);
-      if (healthyLive) {
-        targetAccountId = healthyLive.id;
-        selectedAccountObj = healthyLive;
-      }
-    }
-
-    // Fallback secundario con cuentas almacenadas localmente
-    if (!targetAccountId) {
-      const stored = getStoredAccounts();
-      const healthyStored = stored.find((a) => a.status === "OK");
-      if (healthyStored) targetAccountId = healthyStored.id;
-    }
+    const isDedicatedScanner = Boolean(resolvedAcc.isScannerFallback && dedicatedScannerId);
+    const targetAccountId = resolvedAcc.accountId || "";
 
     if (!targetAccountId) {
       return {
@@ -533,7 +528,7 @@ export async function POST(req: Request) {
           keywords,
           targetMarket,
           accountId: targetAccountId || "local-dev-account",
-          accountName: selectedAccountObj?.name || "Cuenta Local (InhubFlow Demo)",
+          accountName: liveAccounts.find((a) => a.id === targetAccountId)?.name || "Cuenta Local (InhubFlow Demo)",
           totalFound: nicheItems.length,
           filteredCyrillicCount: 0,
           filteredJobsCount: 0,
@@ -1026,7 +1021,7 @@ export async function POST(req: Request) {
           keywords,
           targetMarket,
           accountId: targetAccountId,
-          accountName: selectedAccountObj?.name || "LinkedIn Account",
+          accountName: liveAccounts.find((a) => a.id === targetAccountId)?.name || "LinkedIn Account",
           totalFound: normalized.length,
           filteredCyrillicCount: normalized.length - nonRussianPosts.length,
           filteredJobsCount,

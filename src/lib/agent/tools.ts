@@ -826,8 +826,8 @@ export async function executeAgentTool(
       } catch {}
       meta.status = targetStatus;
       db.prepare(
-        "UPDATE linear_campaigns SET status = ?, updated_at = ?, metadata_json = ? WHERE id = ?"
-      ).run(targetStatus, new Date().toISOString(), JSON.stringify(meta), match.id);
+        "UPDATE linear_campaigns SET status = ?, updated_at = ?, metadata_json = ? WHERE id = ? AND workspace_id = ?"
+      ).run(targetStatus, new Date().toISOString(), JSON.stringify(meta), match.id, ctx.workspaceId);
       const updated = getCampaignsScoped(ctx.workspaceId);
       return {
         result: { ok: true, campaign: { ...match, status: targetStatus } },
@@ -891,10 +891,11 @@ export async function executeAgentTool(
       if (!match) {
         return { result: { ok: false, error: `No se encontró monitor "${args.signalIdOrTitle}".`, available: all } };
       }
-      db.prepare("UPDATE signal_monitors SET status = ?, updated_at = ? WHERE id = ?").run(
+      db.prepare("UPDATE signal_monitors SET status = ?, updated_at = ? WHERE id = ? AND workspace_id = ?").run(
         targetStatus,
         new Date().toISOString(),
-        match.id
+        match.id,
+        ctx.workspaceId
       );
       const updated = getSignalsScoped(ctx.workspaceId);
       return {
@@ -1035,7 +1036,11 @@ export async function executeAgentTool(
       if (!match) {
         return { result: { ok: false, error: `No encontré ningún lead que coincida con "${args.leadIdOrName}".` } };
       }
-      db.prepare("UPDATE crm_leads_360 SET stage = ? WHERE id = ?").run(newStage, match.id);
+      db.prepare("UPDATE crm_leads_360 SET stage = ? WHERE id = ? AND workspace_id = ?").run(
+        newStage,
+        match.id,
+        ctx.workspaceId
+      );
       return {
         result: {
           ok: true,

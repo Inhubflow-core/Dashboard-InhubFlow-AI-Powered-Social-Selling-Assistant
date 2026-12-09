@@ -1,6 +1,7 @@
 ﻿import { requireAuth } from '@/lib/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
+import { resolveWorkspaceUnipileAccountId } from '@/lib/unipile/workspace-account';
 
 export interface CompetitorSearchResult {
   id: string;
@@ -55,36 +56,18 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ items: [] });
     }
 
-    // 1. Limpieza rigurosa de accountId (remover prefijos internos acc-li-)
-    let cleanAccountId = (accountId || '').replace(/^acc-li-/, '').trim();
-
-    // 2. Si Unipile está configurado, verificar el estado de la cuenta provista o autodescubrir la cuenta con status OK
-    if (unipile.isConfigured()) {
-      try {
-        const list = await unipile.listAccounts();
-        const linkedinAccounts = (list.items || []).filter(
-          (a: any) => String(a.type || a.provider || '').toUpperCase() === 'LINKEDIN'
-        );
-        const healthyAccounts = linkedinAccounts.filter(isAccountHealthy);
-
-        // Si la cuenta solicitada está activa y conectada, la usamos; de lo contrario, seleccionamos automáticamente la activa en OK
-        const isRequestedHealthy = cleanAccountId && healthyAccounts.some((a: any) => a.id === cleanAccountId);
-        if (!isRequestedHealthy) {
-          if (healthyAccounts.length > 0) {
-            cleanAccountId = healthyAccounts[0].id;
-          } else if (linkedinAccounts.length > 0) {
-            cleanAccountId = linkedinAccounts[0].id;
-          }
-        }
-      } catch (e) {
-        console.warn('[CompetitorsSearch] Error verificando cuentas Unipile:', e);
-      }
-    }
-
-    // Nunca ofrecer resultados ficticios como si provinieran de LinkedIn.
     if (!unipile.isConfigured()) {
       return NextResponse.json({ items: [], source: 'unavailable', reason: 'unipile_not_configured' });
     }
+
+    const resolvedAcc = resolveWorkspaceUnipileAccountId(auth, accountId || undefined, {
+      allowScannerFallback: true,
+    });
+    if (resolvedAcc.forbidden) {
+      return NextResponse.json({ error: resolvedAcc.error || 'Acceso denegado a la cuenta.' }, { status: 403 });
+    }
+    const cleanAccountId = resolvedAcc.accountId || '';
+
     if (!cleanAccountId) {
       return NextResponse.json({ items: [], source: 'unavailable', reason: 'linkedin_account_not_connected' });
     }

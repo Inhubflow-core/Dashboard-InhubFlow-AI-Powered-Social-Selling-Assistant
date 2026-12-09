@@ -15,6 +15,7 @@ import { getStoredWorkflow } from "@/lib/campaigns/store";
 import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { unipile } from "@/lib/unipile/client";
+import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import {
   acquireStepLock,
   canonicalPersonKey,
@@ -217,28 +218,26 @@ export async function POST(req: NextRequest) {
       chatId: body.chatId,
     };
 
-    let resolvedAccountId =
-      typeof body.accountId === "string" && body.accountId.trim()
-        ? body.accountId.replace(/^acc-li-/, "").trim()
-        : "";
-
-    if (!resolvedAccountId && !body.dryRun && unipile.isConfigured()) {
-      try {
-        const accRes = await unipile.listAccounts();
-        const healthyAcc = (accRes.items || []).find(
-          (a: any) =>
-            (a.type === "LINKEDIN" || a.provider === "LINKEDIN") &&
-            (a.status === "OK" ||
-              a.status === "CONNECTED" ||
-              (Array.isArray(a.sources) &&
-                a.sources.some((s: any) => s.status === "OK" || s.status === "CONNECTED")))
+    let resolvedAccountId = "";
+    if (!body.dryRun) {
+      if (!auth.isCron) {
+        const resolvedAcc = resolveWorkspaceUnipileAccountId(
+          auth,
+          typeof body.accountId === "string" ? body.accountId : undefined,
+          { allowScannerFallback: false }
         );
-        if (healthyAcc) {
-          resolvedAccountId = healthyAcc.id;
+        if (resolvedAcc.forbidden) {
+          return NextResponse.json(
+            { ok: false, error: resolvedAcc.error || "No tienes permiso para operar esta cuenta." },
+            { status: 403 }
+          );
         }
-      } catch (err) {
-        console.warn("[api/campaigns/run] Error resolviendo cuenta Unipile:", err);
+        resolvedAccountId = resolvedAcc.accountId || "";
+      } else if (typeof body.accountId === "string" && body.accountId.trim()) {
+        resolvedAccountId = body.accountId.replace(/^acc-li-/, "").trim();
       }
+    } else if (typeof body.accountId === "string") {
+      resolvedAccountId = body.accountId.replace(/^acc-li-/, "").trim();
     }
 
     if (!resolvedAccountId) {

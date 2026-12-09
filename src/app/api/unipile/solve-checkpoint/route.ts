@@ -2,6 +2,7 @@ import { requireAuth } from '@/lib/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 import { invalidateAccountsCache } from '@/lib/unipile/accounts-cache';
+import { verifyAccountOwnershipInWorkspace } from '@/lib/unipile/workspace-account';
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -15,6 +16,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Por favor proporciona el codigo de verificacion y el identificador de la cuenta." },
         { status: 400 }
+      );
+    }
+
+    const ownership = verifyAccountOwnershipInWorkspace(auth, String(remoteAccountId));
+    if (!ownership.ok) {
+      return NextResponse.json(
+        { error: ownership.error || "No tienes permiso para operar esta cuenta." },
+        { status: 403 }
       );
     }
 

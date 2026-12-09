@@ -1,6 +1,7 @@
 import { requireAuth } from '@/lib/auth/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
+import { resolveWorkspaceUnipileAccountId } from '@/lib/unipile/workspace-account';
 import { getSocialSellingDb } from '@/lib/persistence/db';
 import {
   filterProtectedProspects,
@@ -49,30 +50,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'postId es obligatorio' }, { status: 400 });
     }
 
-    let cleanAccountId = String(accountId || '').replace(/^acc-li-/, '').trim() || undefined;
-
-    if (unipile.isConfigured() && (!cleanAccountId || cleanAccountId.startsWith('acc-li-'))) {
-      try {
-        const list = await unipile.listAccounts();
-        const healthyAcc = (list.items || []).find((a: any) =>
-          (a.type === 'LINKEDIN' || a.provider === 'LINKEDIN') &&
-          (a.status === 'OK' || a.status === 'CONNECTED' || (Array.isArray(a.sources) && a.sources.some((s: any) => s.status === 'OK' || s.status === 'CONNECTED')))
-        );
-        if (healthyAcc) {
-          cleanAccountId = healthyAcc.id;
-        }
-      } catch (e) {
-        console.warn("[Unipile] Error al resolver cuenta activa en POST signals:", e);
-      }
+    const resolved = resolveWorkspaceUnipileAccountId(
+      auth,
+      typeof accountId === 'string' ? accountId : undefined,
+      { allowScannerFallback: false }
+    );
+    if (!resolved.ok || !resolved.accountId) {
+      return NextResponse.json(
+        { error: resolved.error || 'No se encontro una cuenta activa de LinkedIn conectada' },
+        { status: resolved.forbidden ? 403 : 400 }
+      );
     }
-
-    if (!cleanAccountId && unipile.isSandboxMode()) {
-      cleanAccountId = 'sandbox-account';
-    }
-
-    if (!cleanAccountId) {
-      return NextResponse.json({ error: 'No se encontro una cuenta activa de LinkedIn conectada' }, { status: 400 });
-    }
+    const cleanAccountId = resolved.accountId;
 
     const postId = extractLinkedInActivityUrn(rawPostId);
 
@@ -121,7 +110,6 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const rawPostId = searchParams.get('postId');
-    let cleanAccountId = (searchParams.get('accountId') || '').replace(/^acc-li-/, '').trim() || undefined;
     const rawLimit = Number(searchParams.get('limit'));
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 100;
 
@@ -129,21 +117,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Especifica el postId' }, { status: 400 });
     }
 
-    // Auto-descubrir cuenta saludable de LinkedIn si la provista está desconectada, vacía o con prefijo
-    if (unipile.isConfigured()) {
-      try {
-        const list = await unipile.listAccounts();
-        const healthyAcc = (list.items || []).find((a: any) =>
-          (a.type === 'LINKEDIN' || a.provider === 'LINKEDIN') &&
-          (a.status === 'OK' || a.status === 'CONNECTED' || (Array.isArray(a.sources) && a.sources.some((s: any) => s.status === 'OK' || s.status === 'CONNECTED')))
-        );
-        if (healthyAcc && (!cleanAccountId || !(list.items || []).some((a: any) => a.id === cleanAccountId))) {
-          cleanAccountId = healthyAcc.id;
-        }
-      } catch (e) {
-        console.warn("[Unipile] Error al resolver cuenta activa en signals:", e);
-      }
+    const resolved = resolveWorkspaceUnipileAccountId(auth, searchParams.get('accountId'), {
+      allowScannerFallback: true,
+    });
+    if (!resolved.ok || !resolved.accountId) {
+      return NextResponse.json(
+        { error: resolved.error || 'No se encontro una cuenta activa de LinkedIn conectada' },
+        { status: resolved.forbidden ? 403 : 400 }
+      );
     }
+    const cleanAccountId = resolved.accountId;
 
     const postId = extractLinkedInActivityUrn(rawPostId);
 

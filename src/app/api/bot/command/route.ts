@@ -7,6 +7,7 @@ import {
   getLatestPostOfPerson,
   resolveActiveLinkedInAccount,
   searchLinkedInPeopleForVerification,
+  toSdrScopedKey,
   type ApprovalActionPayload,
   type GeminiTurn,
   type VerifiedPersonCandidate,
@@ -66,7 +67,8 @@ function t(locale: BotLocale, es: string, en: string, pt: string): string {
   return es;
 }
 
-function getPlatformSummary() {
+function getPlatformSummary(workspaceId: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   const count = (sql: string, params: unknown[] = []) => {
     try {
@@ -77,29 +79,29 @@ function getPlatformSummary() {
     }
   };
 
-  const totalLeads = count("SELECT COUNT(*) as c FROM crm_leads_360");
-  const qualifiedLeads = count("SELECT COUNT(*) as c FROM crm_leads_360 WHERE intent_score >= 80");
-  const viralPostsDraft = count("SELECT COUNT(*) as c FROM viral_posts WHERE status = 'draft'");
-  const viralPostsScheduled = count("SELECT COUNT(*) as c FROM viral_posts WHERE status = 'scheduled'");
-  const viralPostsPublished = count("SELECT COUNT(*) as c FROM viral_posts WHERE status = 'published'");
-  const activeMonitors = count("SELECT COUNT(*) as c FROM signal_monitors WHERE status = 'active'");
-  const totalMonitors = count("SELECT COUNT(*) as c FROM signal_monitors");
-  const activeCampaigns = count("SELECT COUNT(*) as c FROM linear_campaigns WHERE status = 'active'");
-  const totalCampaigns = count("SELECT COUNT(*) as c FROM linear_campaigns");
+  const totalLeads = count("SELECT COUNT(*) as c FROM crm_leads_360 WHERE workspace_id = ?", [ws]);
+  const qualifiedLeads = count("SELECT COUNT(*) as c FROM crm_leads_360 WHERE workspace_id = ? AND intent_score >= 80", [ws]);
+  const viralPostsDraft = count("SELECT COUNT(*) as c FROM viral_posts WHERE workspace_id = ? AND status = 'draft'", [ws]);
+  const viralPostsScheduled = count("SELECT COUNT(*) as c FROM viral_posts WHERE workspace_id = ? AND status = 'scheduled'", [ws]);
+  const viralPostsPublished = count("SELECT COUNT(*) as c FROM viral_posts WHERE workspace_id = ? AND status = 'published'", [ws]);
+  const activeMonitors = count("SELECT COUNT(*) as c FROM signal_monitors WHERE workspace_id = ? AND status = 'active'", [ws]);
+  const totalMonitors = count("SELECT COUNT(*) as c FROM signal_monitors WHERE workspace_id = ?", [ws]);
+  const activeCampaigns = count("SELECT COUNT(*) as c FROM linear_campaigns WHERE workspace_id = ? AND status = 'active'", [ws]);
+  const totalCampaigns = count("SELECT COUNT(*) as c FROM linear_campaigns WHERE workspace_id = ?", [ws]);
 
   let accountsCount = 0;
   let activeAccounts = 0;
   try {
-    const accs = db.prepare("SELECT status FROM linkedin_accounts_v2").all() as Array<{ status: string }>;
+    const accs = db
+      .prepare("SELECT status FROM linkedin_accounts_v2 WHERE workspace_id = ?")
+      .all(ws) as Array<{ status: string }>;
     accountsCount = accs.length;
     activeAccounts = accs.filter(
       (a) => a.status === "OK" || a.status === "CONNECTED" || a.status === "active"
     ).length;
   } catch {
-    accountsCount = count("SELECT COUNT(*) as c FROM linkedin_accounts");
-    activeAccounts = count(
-      "SELECT COUNT(*) as c FROM linkedin_accounts WHERE status = 'OK' OR status = 'CONNECTED'"
-    );
+    accountsCount = 0;
+    activeAccounts = 0;
   }
 
   const today = new Date().toISOString().split("T")[0];
@@ -108,9 +110,13 @@ function getPlatformSummary() {
   try {
     const pacing = db
       .prepare(
-        "SELECT SUM(dms_sent) as d, SUM(invitations_sent) as i FROM campaign_daily_pacing_v2 WHERE action_date = ?"
+        `SELECT SUM(p.dms_sent) as d, SUM(p.invitations_sent) as i
+         FROM campaign_daily_pacing_v2 p
+         INNER JOIN linkedin_accounts_v2 a
+           ON a.workspace_id = ? AND (a.id = p.account_id OR a.unipile_account_id = p.account_id)
+         WHERE p.action_date = ?`
       )
-      .get(today) as { d?: number; i?: number } | undefined;
+      .get(ws, today) as { d?: number; i?: number } | undefined;
     todayDms = Number(pacing?.d || 0);
     todayInvites = Number(pacing?.i || 0);
   } catch {}
@@ -125,10 +131,13 @@ function getPlatformSummary() {
   };
 }
 
-function getCampaignsList() {
+function getCampaignsList(workspaceId: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
-    const rows = db.prepare("SELECT * FROM linear_campaigns ORDER BY code ASC LIMIT 10").all() as Array<{
+    const rows = db
+      .prepare("SELECT * FROM linear_campaigns WHERE workspace_id = ? ORDER BY code ASC LIMIT 10")
+      .all(ws) as Array<{
       id: string;
       name: string;
       code: string;
@@ -153,12 +162,14 @@ function getCampaignsList() {
   }
 }
 
-function toggleCampaignStatus(campaignId: string, targetStatus: "active" | "paused") {
+function toggleCampaignStatus(workspaceId: string, campaignId: string, targetStatus: "active" | "paused") {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
     const row = db
-      .prepare("SELECT metadata_json FROM linear_campaigns WHERE id = ?")
-      .get(campaignId) as { metadata_json?: string } | undefined;
+      .prepare("SELECT metadata_json FROM linear_campaigns WHERE id = ? AND workspace_id = ?")
+      .get(campaignId, ws) as { metadata_json?: string } | undefined;
+    if (!row) return false;
     let meta: Record<string, unknown> = {};
     if (row?.metadata_json) {
       try {
@@ -168,18 +179,21 @@ function toggleCampaignStatus(campaignId: string, targetStatus: "active" | "paus
     meta.status = targetStatus;
     const now = new Date().toISOString();
     db.prepare(
-      "UPDATE linear_campaigns SET status = ?, updated_at = ?, metadata_json = ? WHERE id = ?"
-    ).run(targetStatus, now, JSON.stringify(meta), campaignId);
+      "UPDATE linear_campaigns SET status = ?, updated_at = ?, metadata_json = ? WHERE id = ? AND workspace_id = ?"
+    ).run(targetStatus, now, JSON.stringify(meta), campaignId, ws);
     return true;
   } catch {
     return false;
   }
 }
 
-function getRecentLeads() {
+function getRecentLeads(workspaceId: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
-    const rows = db.prepare("SELECT * FROM crm_leads_360 ORDER BY created_at DESC LIMIT 12").all() as Array<{
+    const rows = db
+      .prepare("SELECT * FROM crm_leads_360 WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 12")
+      .all(ws) as Array<{
       id: string;
       full_name: string;
       stage: string;
@@ -221,14 +235,15 @@ interface StoredViralPostSummary {
   targetAccountId?: string;
 }
 
-function getViralPostsList(limit = 15): StoredViralPostSummary[] {
+function getViralPostsList(workspaceId: string, limit = 15): StoredViralPostSummary[] {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
     const rows = db
       .prepare(
-        "SELECT * FROM viral_posts ORDER BY COALESCE(published_at, scheduled_at, created_at) DESC LIMIT ?"
+        "SELECT * FROM viral_posts WHERE workspace_id = ? ORDER BY COALESCE(published_at, scheduled_at, created_at) DESC LIMIT ?"
       )
-      .all(limit) as Array<Record<string, any>>;
+      .all(ws, limit) as Array<Record<string, any>>;
 
     return rows.map((r) => {
       let meta: Record<string, unknown> = {};
@@ -272,7 +287,8 @@ function getViralPostsList(limit = 15): StoredViralPostSummary[] {
   }
 }
 
-async function resolveMissingPostUrl(post: StoredViralPostSummary): Promise<string | undefined> {
+async function resolveMissingPostUrl(workspaceId: string, post: StoredViralPostSummary): Promise<string | undefined> {
+  const ws = (workspaceId || "default").trim() || "default";
   if (post.postUrl && post.postUrl.startsWith("http")) return post.postUrl;
   const rawId = post.linkedinPostId;
   if (!rawId || rawId.startsWith("up_post_") || rawId.startsWith("post_sim_")) {
@@ -281,7 +297,7 @@ async function resolveMissingPostUrl(post: StoredViralPostSummary): Promise<stri
 
   let resolvedUrl = "";
   try {
-    const { accountId } = await resolveActiveLinkedInAccount();
+    const { accountId } = await resolveActiveLinkedInAccount(ws);
     if (accountId && unipile.isConfigured() && !unipile.isSandboxMode()) {
       const livePost = await unipile.getPost(rawId, post.targetAccountId || accountId);
       if (livePost) {
@@ -306,19 +322,26 @@ async function resolveMissingPostUrl(post: StoredViralPostSummary): Promise<stri
   if (resolvedUrl) {
     try {
       const db = getSocialSellingDb();
-      db.prepare("UPDATE viral_posts SET post_url = ? WHERE id = ?").run(resolvedUrl, post.id);
+      db.prepare("UPDATE viral_posts SET post_url = ? WHERE id = ? AND workspace_id = ?").run(
+        resolvedUrl,
+        post.id,
+        ws
+      );
     } catch {}
     return resolvedUrl;
   }
   return undefined;
 }
 
-function getSignalMonitorsList() {
+function getSignalMonitorsList(workspaceId: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
     const rows = db
-      .prepare("SELECT id, level, title, status, leads_count, updated_at FROM signal_monitors ORDER BY updated_at DESC LIMIT 10")
-      .all() as Array<{
+      .prepare(
+        "SELECT id, level, title, status, leads_count, updated_at FROM signal_monitors WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 10"
+      )
+      .all(ws) as Array<{
       id: string;
       level: string;
       title: string;
@@ -338,33 +361,34 @@ function getSignalMonitorsList() {
   }
 }
 
-function toggleSignalMonitorStatus(signalId: string, targetStatus: "active" | "paused") {
+function toggleSignalMonitorStatus(workspaceId: string, signalId: string, targetStatus: "active" | "paused") {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
     const now = new Date().toISOString();
-    db.prepare("UPDATE signal_monitors SET status = ?, updated_at = ? WHERE id = ?").run(
-      targetStatus,
-      now,
-      signalId
-    );
-    return true;
+    const res = db
+      .prepare("UPDATE signal_monitors SET status = ?, updated_at = ? WHERE id = ? AND workspace_id = ?")
+      .run(targetStatus, now, signalId, ws);
+    return res.changes > 0;
   } catch {
     return false;
   }
 }
 
-function createSignalMonitor(title: string, level = "level_3") {
+function createSignalMonitor(workspaceId: string, title: string, level = "level_3") {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   const id = `sig-bot-${Date.now()}`;
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO signal_monitors (id, level, title, status, leads_count, created_at, updated_at, metadata_json)
-     VALUES (?, ?, ?, 'active', 0, ?, ?, ?)`
-  ).run(id, level, title, now, now, JSON.stringify({ source: "inhub_bot" }));
+    `INSERT INTO signal_monitors (id, workspace_id, level, title, status, leads_count, created_at, updated_at, metadata_json)
+     VALUES (?, ?, ?, ?, 'active', 0, ?, ?, ?)`
+  ).run(id, ws, level, title, now, now, JSON.stringify({ source: "inhub_bot" }));
   return { id, level, title, status: "active", leadsCount: 0 };
 }
 
-function createLinearCampaignInDb(name: string, icebreaker: string) {
+function createLinearCampaignInDb(workspaceId: string, name: string, icebreaker: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   const id = `camp-bot-${Date.now()}`;
   const now = new Date().toISOString();
@@ -378,18 +402,21 @@ function createLinearCampaignInDb(name: string, icebreaker: string) {
     leadsCount: 0,
   };
   db.prepare(
-    `INSERT INTO linear_campaigns (id, name, code, status, created_at, updated_at, metadata_json)
-     VALUES (?, ?, ?, 'active', ?, ?, ?)`
-  ).run(id, name, code, now, now, JSON.stringify(metadata));
+    `INSERT INTO linear_campaigns (id, workspace_id, name, code, status, created_at, updated_at, metadata_json)
+     VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`
+  ).run(id, ws, name, code, now, now, JSON.stringify(metadata));
   return { id, name, code, status: "active", leadsCount: 0 };
 }
 
-function getInboxOverview() {
+function getInboxOverview(workspaceId: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
     const rows = db
-      .prepare("SELECT id, lead_name, crm_stage_id, unread, updated_at, metadata_json FROM inbox_conversations_v2 ORDER BY updated_at DESC LIMIT 6")
-      .all() as Array<{
+      .prepare(
+        "SELECT id, lead_name, crm_stage_id, unread, updated_at, metadata_json FROM inbox_conversations_v2 WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 6"
+      )
+      .all(ws) as Array<{
       id: string;
       lead_name: string;
       crm_stage_id?: string;
@@ -398,16 +425,19 @@ function getInboxOverview() {
       metadata_json?: string;
     }>;
 
-    const totalRow = db.prepare("SELECT COUNT(*) as c FROM inbox_conversations_v2").get() as { c: number } | undefined;
+    const totalRow = db
+      .prepare("SELECT COUNT(*) as c FROM inbox_conversations_v2 WHERE workspace_id = ?")
+      .get(ws) as { c: number } | undefined;
     const unreadRow = db
-      .prepare("SELECT COUNT(*) as c FROM inbox_conversations_v2 WHERE unread > 0")
-      .get() as { c: number } | undefined;
+      .prepare("SELECT COUNT(*) as c FROM inbox_conversations_v2 WHERE workspace_id = ? AND unread > 0")
+      .get(ws) as { c: number } | undefined;
 
     let pendingSdrDrafts = 0;
     try {
+      const pendingKey = toSdrScopedKey(ws, "pending");
       const pendingRow = db
-        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
-        .get() as { payload_json: string } | undefined;
+        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+        .get(pendingKey, ws) as { payload_json: string } | undefined;
       if (pendingRow?.payload_json) {
         const list = JSON.parse(pendingRow.payload_json);
         if (Array.isArray(list)) {
@@ -442,15 +472,16 @@ function getInboxOverview() {
   }
 }
 
-function getPipelineOverview() {
+function getPipelineOverview(workspaceId: string) {
+  const ws = (workspaceId || "default").trim() || "default";
   const db = getSocialSellingDb();
   try {
     const stageRows = db
-      .prepare("SELECT stage, COUNT(*) as count FROM crm_leads_360 GROUP BY stage ORDER BY count DESC")
-      .all() as Array<{ stage: string; count: number }>;
+      .prepare("SELECT stage, COUNT(*) as count FROM crm_leads_360 WHERE workspace_id = ? GROUP BY stage ORDER BY count DESC")
+      .all(ws) as Array<{ stage: string; count: number }>;
     const topRows = db
-      .prepare("SELECT id, full_name, stage, intent_score, metadata_json FROM crm_leads_360 ORDER BY intent_score DESC, created_at DESC LIMIT 5")
-      .all() as Array<{
+      .prepare("SELECT id, full_name, stage, intent_score, metadata_json FROM crm_leads_360 WHERE workspace_id = ? ORDER BY intent_score DESC, created_at DESC LIMIT 5")
+      .all(ws) as Array<{
       id: string;
       full_name: string;
       stage: string;
@@ -844,10 +875,11 @@ export async function POST(req: NextRequest) {
 
     if (action === "toggle_campaign" && payload?.campaignId && payload?.status) {
       const ok = toggleCampaignStatus(
+        auth.workspaceId,
         String(payload.campaignId),
         payload.status === "active" ? "active" : "paused"
       );
-      const campaigns = getCampaignsList();
+      const campaigns = getCampaignsList(auth.workspaceId);
       const isActivating = payload.status === "active";
       const campName = String(payload.campaignName || payload.campaignId);
       const statusText = isActivating
@@ -876,10 +908,11 @@ export async function POST(req: NextRequest) {
 
     if (action === "toggle_signal" && payload?.signalId && payload?.status) {
       const ok = toggleSignalMonitorStatus(
+        auth.workspaceId,
         String(payload.signalId),
         payload.status === "active" ? "active" : "paused"
       );
-      const signals = getSignalMonitorsList();
+      const signals = getSignalMonitorsList(auth.workspaceId);
       const isActivating = payload.status === "active";
       const sigTitle = String(payload.signalTitle || payload.signalId);
       const statusText = isActivating
@@ -907,7 +940,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "create_signal") {
-      const kb = getApprovedKnowledgeContext();
+      const kb = getApprovedKnowledgeContext(auth.workspaceId);
       const title =
         String(payload?.title || "").trim() ||
         t(
@@ -916,8 +949,8 @@ export async function POST(req: NextRequest) {
           `Intent Radar · ${kb.companyName || "B2B Social Selling"}`,
           `Radar de intenção · ${kb.companyName || "Social Selling B2B"}`
         );
-      createSignalMonitor(title, "level_3");
-      const signals = getSignalMonitorsList();
+      createSignalMonitor(auth.workspaceId, title, "level_3");
+      const signals = getSignalMonitorsList(auth.workspaceId);
       return NextResponse.json({
         ok: true,
         reply: t(
@@ -1344,7 +1377,12 @@ export async function POST(req: NextRequest) {
         scheduleIso = d.toISOString();
       }
 
-      const execRes = await executeApprovedAction(pendingApp, wantSchedule ? scheduleIso : undefined, locale);
+      const execRes = await executeApprovedAction(
+        pendingApp,
+        wantSchedule ? scheduleIso : undefined,
+        locale,
+        auth.workspaceId
+      );
       const isPostAction = pendingApp.type === "post" && execRes.ok;
       const details = (execRes.details || {}) as Record<string, unknown>;
       const postCardData = isPostAction
@@ -1423,7 +1461,7 @@ export async function POST(req: NextRequest) {
           lower
         ))
     ) {
-      const snap = getPlatformSummary();
+      const snap = getPlatformSummary(auth.workspaceId);
       const accountsOk = snap.accounts.active > 0;
       const reply = t(
         locale,
@@ -1482,7 +1520,7 @@ export async function POST(req: NextRequest) {
           lower
         ))
     ) {
-      const campaigns = getCampaignsList();
+      const campaigns = getCampaignsList(auth.workspaceId);
       const activeCount = campaigns.filter((c) => c.status === "active").length;
       return NextResponse.json({
         ok: true,
@@ -1520,7 +1558,7 @@ export async function POST(req: NextRequest) {
           lower
         ))
     ) {
-      const signals = getSignalMonitorsList();
+      const signals = getSignalMonitorsList(auth.workspaceId);
       const activeCount = signals.filter((s) => s.status === "active").length;
       return NextResponse.json({
         ok: true,
@@ -1563,7 +1601,7 @@ export async function POST(req: NextRequest) {
         lower
       )
     ) {
-      const kb = getApprovedKnowledgeContext();
+      const kb = getApprovedKnowledgeContext(auth.workspaceId);
       const company = kb.companyName || "InhubFlow";
       const aiDraft = await callGeminiMultimodal({
         preferFast: true,
@@ -1626,7 +1664,7 @@ export async function POST(req: NextRequest) {
       !isStrategicQuestion &&
       /^(revisar|ver|abrir)? ?(el |o )?(smart )?inbox[!?.]*$/i.test(lower)
     ) {
-      const inbox = getInboxOverview();
+      const inbox = getInboxOverview(auth.workspaceId);
       return NextResponse.json({
         ok: true,
         reply: t(
@@ -1653,7 +1691,7 @@ export async function POST(req: NextRequest) {
       /^(revisar|ver|abrir)? ?(el |o )?pipeline( crm)?[!?.]*$/i.test(lower) ||
       /^review crm pipeline[!?.]*$/i.test(lower)
     ) {
-      const pipeline = getPipelineOverview();
+      const pipeline = getPipelineOverview(auth.workspaceId);
       return NextResponse.json({
         ok: true,
         reply: t(
@@ -1681,7 +1719,7 @@ export async function POST(req: NextRequest) {
         lower
       )
     ) {
-      const leads = getRecentLeads();
+      const leads = getRecentLeads(auth.workspaceId);
       return NextResponse.json({
         ok: true,
         reply:
@@ -1717,7 +1755,7 @@ export async function POST(req: NextRequest) {
         lower
       )
     ) {
-      const snap = getPlatformSummary();
+      const snap = getPlatformSummary(auth.workspaceId);
       const isConnected = snap.accounts.active > 0;
       return NextResponse.json({
         ok: true,
@@ -1751,14 +1789,14 @@ export async function POST(req: NextRequest) {
         lower
       )
     ) {
-      const posts = getViralPostsList(12);
+      const posts = getViralPostsList(auth.workspaceId, 12);
       const publishedPosts = posts.filter((p) => p.status === "published");
       const scheduledPosts = posts.filter((p) => p.status === "scheduled");
       const draftPosts = posts.filter((p) => p.status === "draft");
 
       const latestPublished = publishedPosts[0];
       if (latestPublished && !latestPublished.postUrl) {
-        latestPublished.postUrl = await resolveMissingPostUrl(latestPublished);
+        latestPublished.postUrl = await resolveMissingPostUrl(auth.workspaceId, latestPublished);
       }
 
       const askingForLink = /\b(link|enlace|url|linkedin|ver)\b/i.test(lower);
@@ -1837,18 +1875,18 @@ export async function POST(req: NextRequest) {
       }
 
       const isLive = ageSeconds !== null && ageSeconds <= 180;
-      const snap = getPlatformSummary();
+      const snap = getPlatformSummary(auth.workspaceId);
       const contextCards: BotActionCard[] = [];
       if (presence.moduleKey === "accounts") {
         contextCards.push({ type: "accounts", data: snap.accounts });
       } else if (presence.moduleKey.startsWith("signals")) {
-        contextCards.push({ type: "signals", data: { signals: getSignalMonitorsList() } });
+        contextCards.push({ type: "signals", data: { signals: getSignalMonitorsList(auth.workspaceId) } });
       } else if (presence.moduleKey === "campaigns") {
-        contextCards.push({ type: "campaigns", data: { campaigns: getCampaignsList() } });
+        contextCards.push({ type: "campaigns", data: { campaigns: getCampaignsList(auth.workspaceId) } });
       } else if (presence.moduleKey === "inbox") {
-        contextCards.push({ type: "inbox", data: getInboxOverview() });
+        contextCards.push({ type: "inbox", data: getInboxOverview(auth.workspaceId) });
       } else if (presence.moduleKey === "pipeline") {
-        contextCards.push({ type: "pipeline", data: getPipelineOverview() });
+        contextCards.push({ type: "pipeline", data: getPipelineOverview(auth.workspaceId) });
       }
 
       return NextResponse.json({
@@ -1874,7 +1912,7 @@ export async function POST(req: NextRequest) {
     // =========================================================================
     // 3. FLUJO MULTIMODAL CON FOTO / IMAGEN
     // =========================================================================
-    const kb = getApprovedKnowledgeContext();
+    const kb = getApprovedKnowledgeContext(auth.workspaceId);
 
     if (imageBase64 && imageMimeType) {
       const isImageFile = imageMimeType.toLowerCase().startsWith("image/");
@@ -2003,7 +2041,7 @@ export async function POST(req: NextRequest) {
       let referencePostsText = "";
 
       if (classified.searchViralFirst) {
-        const { accountId } = await resolveActiveLinkedInAccount();
+        const { accountId } = await resolveActiveLinkedInAccount(auth.workspaceId);
         let viralItems: Array<{ text?: string; reaction_counter?: number; comment_counter?: number }> = [];
 
         if (accountId && unipile.isConfigured()) {
@@ -2094,14 +2132,14 @@ export async function POST(req: NextRequest) {
     // =========================================================================
     // 5. CONVERSACIÓN GENERAL / ESTRATEGIA CON GEMINI + CONOCIMIENTO TOTAL EN VIVO
     // =========================================================================
-    const snap = getPlatformSummary();
-    const campaignsList = getCampaignsList();
-    const topLeads = getRecentLeads();
-    const postsList = getViralPostsList(12);
-    const signalsList = getSignalMonitorsList();
-    const inboxOverview = getInboxOverview();
-    const pipelineOverview = getPipelineOverview();
-    const activeAccount = await resolveActiveLinkedInAccount();
+    const snap = getPlatformSummary(auth.workspaceId);
+    const campaignsList = getCampaignsList(auth.workspaceId);
+    const topLeads = getRecentLeads(auth.workspaceId);
+    const postsList = getViralPostsList(auth.workspaceId, 12);
+    const signalsList = getSignalMonitorsList(auth.workspaceId);
+    const inboxOverview = getInboxOverview(auth.workspaceId);
+    const pipelineOverview = getPipelineOverview(auth.workspaceId);
+    const activeAccount = await resolveActiveLinkedInAccount(auth.workspaceId);
     const accountDetails = await getLinkedInAccountsDetails();
     const { presence, ageSeconds, ageLabel } = getDashboardPresence(dashboardUserId);
     const turns = buildHistoryTurns(history);

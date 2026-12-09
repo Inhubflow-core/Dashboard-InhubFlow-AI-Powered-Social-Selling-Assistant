@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
 import type { UnipileProxyConfig } from '@/lib/unipile/types';
 import { invalidateAccountsCache } from '@/lib/unipile/accounts-cache';
+import { verifyAccountOwnershipInWorkspace } from '@/lib/unipile/workspace-account';
 
 function parseProxyString(raw?: string): UnipileProxyConfig | undefined {
   if (!raw || !raw.trim()) return undefined;
@@ -95,6 +96,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           { error: "Por favor proporciona tu correo y contraseña de LinkedIn." },
           { status: 400 }
+        );
+      }
+    }
+
+    if (reconnectAccountId && typeof reconnectAccountId === "string") {
+      const ownership = verifyAccountOwnershipInWorkspace(auth, reconnectAccountId);
+      if (!ownership.ok) {
+        return NextResponse.json(
+          { error: ownership.error || "No tienes permiso para reconectar esta cuenta." },
+          { status: 403 }
         );
       }
     }
