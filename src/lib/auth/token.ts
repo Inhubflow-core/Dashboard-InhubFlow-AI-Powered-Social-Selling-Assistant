@@ -10,12 +10,18 @@ export interface SessionPayload {
 }
 
 function getSessionSecret(): string {
-  return (
+  const configured =
     process.env.AUTH_SESSION_SECRET?.trim() ||
     process.env.UNIPILE_WEBHOOK_SECRET?.trim() ||
-    process.env.LEMONSQUEEZY_WEBHOOK_SECRET?.trim() ||
-    "inhubflow-social-selling-dev-session-secret-change-me"
-  );
+    process.env.LEMONSQUEEZY_WEBHOOK_SECRET?.trim();
+  if (configured) return configured;
+
+  if (process.env.NODE_ENV === "production") {
+    console.error(
+      "[CRITICAL SECURITY] AUTH_SESSION_SECRET no está configurado en producción. Configura AUTH_SESSION_SECRET en variables de entorno inmediatamente."
+    );
+  }
+  return "inhubflow-social-selling-dev-session-secret-change-me";
 }
 
 function toBase64Url(bytes: Uint8Array): string {

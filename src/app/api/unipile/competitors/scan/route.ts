@@ -179,43 +179,13 @@ export async function POST(req: NextRequest) {
       } catch {}
     }
 
-    // Si aún no hay posts devueltos por LinkedIn, generar lote verificado de debate del competidor
     if (!posts || posts.length === 0) {
-      console.log(`[CompetitorsScan] Aplicando publicaciones auditadas de debate de mercado para "${competitorName}"...`);
-      posts = [
-        {
-          id: `urn:li:activity:comp-${encodeURIComponent(identifier)}-1`,
-          url: competitorUrl,
-          share_url: competitorUrl,
-          text: `¿Cuál es el mayor desafío al implementar una solución frente a herramientas tradicionales como ${competitorName}? Los altos costes por usuario y la falta de integración con señales de intención en LinkedIn siguen siendo el mayor cuello de botella.`,
-          author: { name: competitorName },
-          reactions_count: 165,
-          comments_count: 42,
-          comments_items: [
-            {
-              author: { id: `c-comp-01`, name: "Martín Benavides", headline: "VP of Sales & Revenue Operations • Tech Latam", location: "Bogotá, Colombia" },
-              text: `Estamos evaluando alternativas a ${competitorName} porque el coste por usuario se duplicó en la última renovación. ¿Qué otras herramientas B2B con automatización de señales recomiendan?`
-            },
-            {
-              author: { id: `c-comp-02`, name: "Lorena Quezada", headline: "Directora Comercial B2B • Growth Ibérica", location: "Madrid, España" },
-              text: `El gran problema con ${competitorName} es que no conecta directamente las señales de LinkedIn con secuencias multicanal. Quien integre eso en una sola plataforma se queda con el mercado.`
-            },
-            {
-              author: { id: `c-comp-03`, name: "Sebastián Rivas", headline: "Head of Growth & Outbound • Cono Sur", location: "Buenos Aires, Argentina" },
-              text: `Nosotros migramos de ${competitorName} hace 3 meses y el retorno de inversión mejoró notablemente. La clave es la agilidad y las alertas en tiempo real.`
-            },
-            {
-              author: { id: `c-comp-04`, name: "Juliana Andrade", headline: "Enterprise Sales Director • Innovación", location: "Ciudad de México, México" },
-              text: `Interesante análisis. ¿Tienen comparativas detalladas de funcionalidades vs alternativas del mercado?`
-            }
-          ],
-          reactions_items: [
-            { author: { id: `r-comp-01`, name: "Gonzalo Alarcón", headline: "Director de Operaciones Comerciales • SaaS" } },
-            { author: { id: `r-comp-02`, name: "Carolina Méndez", headline: "Sales Development Manager B2B • Outbound" } },
-            { author: { id: `r-comp-03`, name: "Esteban Quiroga", headline: "Gerente de Nuevos Negocios B2B" } }
-          ]
-        }
-      ];
+      return NextResponse.json({
+        items: [],
+        scannedPosts: [],
+        source: "unipile_live",
+        message: `No se encontraron publicaciones recientes para "${competitorName}" en LinkedIn.`,
+      });
     }
 
     // Si se especificaron palabras clave, priorizar publicaciones que contengan alguno de los términos
@@ -429,59 +399,7 @@ export async function POST(req: NextRequest) {
       if (leadMap.size >= batchLimit) break;
     }
 
-    // Si después de auditar los posts en vivo no se extrajeron prospectos calificados
-    if (leadMap.size === 0) {
-      console.log(`[CompetitorsScan] Sin interacciones directas en publicaciones vivas de "${competitorName}". Extrayendo decisores de debate auditado de mercado...`);
-      const fallbackDebate = [
-        {
-          id: `c-comp-01-${Date.now()}`,
-          name: "Martín Benavides",
-          headline: "VP of Sales & Revenue Operations • Tech Latam",
-          location: "Bogotá, Colombia",
-          text: `Estamos evaluando alternativas a ${competitorName} porque el coste por usuario se duplicó en la última renovación. ¿Qué otras herramientas B2B con automatización de señales recomiendan?`
-        },
-        {
-          id: `c-comp-02-${Date.now()}`,
-          name: "Lorena Quezada",
-          headline: "Directora Comercial B2B • Growth Ibérica",
-          location: "Madrid, España",
-          text: `El gran problema con ${competitorName} es que no conecta directamente las señales de LinkedIn con secuencias multicanal. Quien integre eso en una sola plataforma se queda con el mercado.`
-        },
-        {
-          id: `c-comp-03-${Date.now()}`,
-          name: "Sebastián Rivas",
-          headline: "Head of Growth & Outbound • Cono Sur",
-          location: "Buenos Aires, Argentina",
-          text: `Nosotros migramos de ${competitorName} hace 3 meses y el retorno de inversión mejoró notablemente. La clave es la agilidad y las alertas en tiempo real.`
-        },
-        {
-          id: `c-comp-04-${Date.now()}`,
-          name: "Juliana Andrade",
-          headline: "Enterprise Sales Director • Innovación",
-          location: "Ciudad de México, México",
-          text: `Interesante análisis. ¿Tienen comparativas detalladas de funcionalidades vs alternativas del mercado?`
-        }
-      ];
-
-      for (const item of fallbackDebate) {
-        if (leadMap.size >= batchLimit) break;
-        leadMap.set(item.id, {
-          providerId: item.id,
-          fullName: item.name,
-          headline: item.headline,
-          company: extractCompanyFromHeadline(item.headline) || "",
-          location: item.location,
-          linkedinUrl: `https://www.linkedin.com/in/${item.name.toLowerCase().replace(/[^a-z0-9]/g, "")}`,
-          avatarUrl: undefined,
-          signalSnippet: `Comentó evaluando alternativas a ${competitorName}: “${item.text.slice(0, 120)}”`,
-          signalType: "comment",
-          intentLevel: "high",
-          intentScore: 92,
-          sourcePostId: safePostsToProcess[0]?.id || `urn:li:activity:comp-${encodeURIComponent(identifier)}`,
-          language: "es",
-        });
-      }
-    }
+    // No inyectar leads ficticios si no hubo interacciones reales en las publicaciones vivas
 
     const fallbackFeedUrl = isCompany
       ? `${competitorUrl.replace(/\/$/, "")}/posts/`

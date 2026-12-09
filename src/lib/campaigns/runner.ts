@@ -6,7 +6,38 @@ import { translateOutreachMessage } from "@/lib/ai/outreach-translator";
 import { generateSmartPostComment } from "@/lib/ai/post-comment-generator";
 import { generateSmartConnectionNote } from "@/lib/ai/connection-note-generator";
 import { getActiveAccountId } from "@/lib/unipile/store";
+import { getSocialSellingDb } from "@/lib/persistence/db";
 import { getEffectiveDailyLimit } from "./weekly-pacing";
+
+function resolveAccountDailyLimit(
+  accountId: string,
+  kind: "visits" | "connections" | "messages",
+  campaignDefault: number
+): number {
+  if (typeof window !== "undefined" || !accountId) return campaignDefault;
+  try {
+    const cleanId = accountId.replace(/^acc-li-/, "").trim();
+    const db = getSocialSellingDb();
+    const row = db
+      .prepare(
+        "SELECT payload_json FROM linkedin_accounts_v2 WHERE unipile_account_id = ? OR id = ? OR id = ? LIMIT 1"
+      )
+      .get(cleanId, accountId, `acc-li-${cleanId}`) as { payload_json?: string } | undefined;
+    if (!row?.payload_json) return campaignDefault;
+    const meta = JSON.parse(row.payload_json) as Record<string, any>;
+    const rawLimit =
+      kind === "visits"
+        ? meta.dailyVisitLimit ?? meta.daily_visit_limit ?? meta.dailyLimits?.maxVisitsPerDay
+        : kind === "connections"
+          ? meta.dailyConnectionLimit ?? meta.daily_connection_limit ?? meta.dailyLimits?.maxConnectionsPerDay
+          : meta.dailyMessageLimit ?? meta.daily_message_limit ?? meta.dailyLimits?.maxMessagesPerDay;
+    const parsed = Number(rawLimit);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.min(campaignDefault, parsed);
+    }
+  } catch {}
+  return campaignDefault;
+}
 
 export interface CampaignExecutionLog {
   id: string;
@@ -1103,7 +1134,11 @@ export async function executeLinearSequenceStepForLead(params: {
         const maxVisits = getEffectiveDailyLimit({
           accountId,
           actionType: "visits",
-          baseDailyLimit: campaign.dailyLimits?.maxVisitsPerDay ?? 20,
+          baseDailyLimit: resolveAccountDailyLimit(
+            accountId,
+            "visits",
+            campaign.dailyLimits?.maxVisitsPerDay ?? 20
+          ),
           randomizeWeekly: campaign.randomizeWeeklyPacing !== false,
         });
         if (pacing.profilesVisited >= maxVisits) {
@@ -1457,7 +1492,11 @@ export async function executeLinearSequenceStepForLead(params: {
         const maxConnections = getEffectiveDailyLimit({
           accountId,
           actionType: "connections",
-          baseDailyLimit: campaign.dailyLimits?.maxConnectionsPerDay ?? 20,
+          baseDailyLimit: resolveAccountDailyLimit(
+            accountId,
+            "connections",
+            campaign.dailyLimits?.maxConnectionsPerDay ?? 20
+          ),
           randomizeWeekly: campaign.randomizeWeeklyPacing !== false,
         });
         if (pacing.invitationsSent >= maxConnections) {
@@ -1605,7 +1644,11 @@ export async function executeLinearSequenceStepForLead(params: {
         const maxMessages = getEffectiveDailyLimit({
           accountId,
           actionType: "messages",
-          baseDailyLimit: campaign.dailyLimits?.maxMessagesPerDay ?? 20,
+          baseDailyLimit: resolveAccountDailyLimit(
+            accountId,
+            "messages",
+            campaign.dailyLimits?.maxMessagesPerDay ?? 20
+          ),
           randomizeWeekly: campaign.randomizeWeeklyPacing !== false,
         });
         if (pacing.dmsSent >= maxMessages) {

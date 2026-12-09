@@ -82,9 +82,9 @@ export async function POST(req: NextRequest) {
     const attributes = data?.attributes || {};
 
     const customerEmail = (
-      customData.admin_email ||
       attributes.user_email ||
       data?.customer?.email ||
+      customData.admin_email ||
       ""
     )
       .trim()

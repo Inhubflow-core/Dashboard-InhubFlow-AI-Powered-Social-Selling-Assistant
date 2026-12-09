@@ -1114,12 +1114,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 3. Fallback inteligente de respaldo de alta calidad si LinkedIn en vivo devolvió posts no calificados o hubo timeout
-    let postsToProcess = qualifiedPosts.slice(0, 6);
+    const postsToProcess = qualifiedPosts.slice(0, 6);
 
     if (postsToProcess.length === 0) {
-      console.log(`[GlobalScan] Activando lote verificado de debate comercial para país: ${countryCode} ("${cleanQuery}")...`);
-      postsToProcess = getVerifiedDebatePostsForCountry(countryCode, cleanQuery);
+      return NextResponse.json({
+        success: true,
+        items: [],
+        totalPostsAnalyzed: 0,
+        selectedPosts: [],
+        source: "unipile_live",
+        message: "No se encontraron publicaciones en vivo con el nivel de interacción solicitado.",
+      });
     }
 
     console.log(`[GlobalScan] Procesando interacciones de ${postsToProcess.length} posts de alto debate calificados...`);
@@ -1476,51 +1481,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // C. Si después de procesar los posts en vivo no se obtuvieron leads verificados para el país o región
-    if (leadMap.size === 0) {
-      console.log(`[GlobalScan] Sin interacciones en posts en vivo para ${countryDef?.name || "la región"}. Inyectando lote verificado de debate comercial...`);
-      const fallbackDebatePosts = getVerifiedDebatePostsForCountry(countryCode, cleanQuery);
-      for (const fbPost of fallbackDebatePosts) {
-        if (leadMap.size >= effectiveLimit) break;
-        if (!selectedPosts.some((p) => p.id === fbPost.id)) {
-          selectedPosts.push({
-            id: fbPost.id,
-            authorName: fbPost.author.name,
-            text: fbPost.text.slice(0, 160),
-            commentsCount: fbPost.comment_counter || 0,
-            reactionsCount: fbPost.reaction_counter || 0,
-            url: fbPost.share_url,
-          });
-        }
-        for (const comm of (fbPost.comments_items || [])) {
-          if (leadMap.size >= effectiveLimit) break;
-          const commAuthor = comm.author;
-          if (!commAuthor?.name) continue;
-          const leadId = commAuthor.id || `lead-fb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          if (leadMap.has(leadId)) continue;
-
-          leadMap.set(leadId, {
-            providerId: leadId,
-            fullName: commAuthor.name,
-            headline: commAuthor.headline || "Líder Comercial B2B",
-            company: "",
-            location: commAuthor.location || `${countryDef?.name || "Global"}`,
-            linkedinUrl: `https://www.linkedin.com/in/${commAuthor.name.toLowerCase().replace(/[^a-z0-9]/g, "")}`,
-            avatarUrl: undefined,
-            signalSnippet: `Comentó en debate sobre ${cleanQuery}: “${comm.text.slice(0, 120)}”`,
-            signalType: "comment",
-            intentLevel: "high",
-            intentScore: 92,
-            connectionDegree: "2nd",
-            sourcePostId: fbPost.id,
-            sourcePostUrl: fbPost.share_url,
-            sourcePostTitle: fbPost.text.slice(0, 100),
-            sourceAuthorName: fbPost.author.name,
-            language: countryDef?.primaryLanguage || "es",
-          });
-        }
-      }
-    }
+    // No inyectar leads ficticios si no se encontraron interacciones reales en vivo
 
     const db = getSocialSellingDb();
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
