@@ -609,6 +609,60 @@ export function addMultipleStoredSignalLeads(newLeads: SignalLeadItem[]): Signal
   return added;
 }
 
+export async function hydrateSignalMonitorsFromDb(): Promise<boolean> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return false;
+  try {
+    const res = await fetch("/api/signals/monitors", { cache: "no-store" });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data?.ok || !Array.isArray(data.monitors)) return false;
+
+    const l1: Level1Monitor[] = [];
+    const l2: Level2CompetitorMonitor[] = [];
+    const l3Groups: Level3GroupMonitor[] = [];
+    const l4: Level4GlobalMonitor[] = [];
+
+    for (const m of data.monitors as Array<Record<string, any>>) {
+      if (!m || typeof m.id !== "string") continue;
+      if (m.level === "level_1") {
+        l1.push(m as unknown as Level1Monitor);
+      } else if (m.level === "level_2") {
+        l2.push(m as unknown as Level2CompetitorMonitor);
+      } else if (m.level === "level_3_groups") {
+        l3Groups.push(m as unknown as Level3GroupMonitor);
+      } else if (m.level === "level_4" || m.level === "level_3") {
+        l4.push(m as unknown as Level4GlobalMonitor);
+      }
+    }
+
+    let changed = false;
+    if (l1.length > 0) {
+      localStorage.setItem(L1_KEY, JSON.stringify(l1));
+      window.dispatchEvent(new Event(L1_MONITORS_CHANGE_EVENT));
+      changed = true;
+    }
+    if (l2.length > 0) {
+      localStorage.setItem(L2_KEY, JSON.stringify(l2));
+      window.dispatchEvent(new CustomEvent(L2_MONITORS_CHANGE_EVENT));
+      changed = true;
+    }
+    if (l3Groups.length > 0) {
+      localStorage.setItem(L3_GROUPS_KEY, JSON.stringify(l3Groups));
+      window.dispatchEvent(new CustomEvent(L3_GROUP_MONITORS_CHANGE_EVENT));
+      changed = true;
+    }
+    if (l4.length > 0) {
+      localStorage.setItem(L4_KEY, JSON.stringify(l4));
+      window.dispatchEvent(new CustomEvent(L4_GLOBAL_MONITORS_CHANGE_EVENT));
+      changed = true;
+    }
+
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
 export function useSignalRadar() {
   const [l1Monitors, setL1Monitors] = useState<Level1Monitor[]>([]);
   const [l2Monitors, setL2Monitors] = useState<Level2CompetitorMonitor[]>([]);
@@ -633,6 +687,7 @@ export function useSignalRadar() {
 
     syncAll();
     setIsLoaded(true);
+    void hydrateSignalMonitorsFromDb();
 
     window.addEventListener(L1_MONITORS_CHANGE_EVENT, syncL1);
     window.addEventListener(L2_MONITORS_CHANGE_EVENT, syncL2);

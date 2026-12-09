@@ -444,6 +444,8 @@ export async function dispatchSdrReplyToLinkedIn(params: {
     messages.push({
       id: `msg-sdr-${Date.now()}`,
       sender: "me",
+      senderId: "sdr_ai",
+      senderName: "InhubFlow SDR IA",
       isSender: true,
       text,
       timestamp: nowIso,
@@ -451,6 +453,7 @@ export async function dispatchSdrReplyToLinkedIn(params: {
     meta.messages = messages;
     meta.lastMessage = text;
     meta.lastMessageAt = nowIso;
+    meta.lastMessageTime = nowIso;
     meta.unread = false;
     if (resolvedChatId) meta.unipileChatId = resolvedChatId;
 

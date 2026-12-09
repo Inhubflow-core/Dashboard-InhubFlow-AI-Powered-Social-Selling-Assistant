@@ -237,52 +237,36 @@ export async function syncCreatedPostsWithServer(): Promise<CreatedPost[] | null
     const serverPosts: CreatedPost[] = Array.isArray(data.posts) ? data.posts : [];
     const localPosts = getStoredCreatedPosts();
 
-    const mergedMap = new Map<string, CreatedPost>();
+    // Preservar adjuntos locales pesados (>200KB) solo para posts que existen en el workspace del servidor
+    const localById = new Map<string, CreatedPost>();
     for (const lp of localPosts) {
-      if (lp?.id) mergedMap.set(lp.id, lp);
-    }
-    let updatedFromServer = false;
-    for (const sp of serverPosts) {
-      if (!sp?.id) continue;
-      const prev = mergedMap.get(sp.id);
-      if (!prev) {
-        mergedMap.set(sp.id, sp);
-        updatedFromServer = true;
-      } else if (
-        (prev.status !== sp.status && sp.status === "published") ||
-        (!prev.postUrl && sp.postUrl) ||
-        (!prev.linkedinPostId && sp.linkedinPostId)
-      ) {
-        mergedMap.set(sp.id, { ...prev, ...sp });
-        updatedFromServer = true;
-      }
+      if (lp?.id) localById.set(lp.id, lp);
     }
 
-    const mergedList = Array.from(mergedMap.values()).sort((a, b) =>
-      String(b.scheduledAt || b.publishedAt || b.createdAt || "").localeCompare(
-        String(a.scheduledAt || a.publishedAt || a.createdAt || "")
-      )
-    );
+    const hydratedList: CreatedPost[] = serverPosts
+      .filter((sp) => Boolean(sp?.id))
+      .map((sp) => {
+        const local = localById.get(sp.id);
+        if (!local) return sp;
+        return {
+          ...sp,
+          mediaUrl: sp.mediaUrl || local.mediaUrl,
+          carouselPdfUrl: sp.carouselPdfUrl || local.carouselPdfUrl,
+          carouselSlides: sp.carouselSlides?.length ? sp.carouselSlides : local.carouselSlides,
+        };
+      })
+      .sort((a, b) =>
+        String(b.scheduledAt || b.publishedAt || b.createdAt || "").localeCompare(
+          String(a.scheduledAt || a.publishedAt || a.createdAt || "")
+        )
+      );
 
-    const serverIds = new Set(serverPosts.map((p) => p.id));
-    const missingInServer = mergedList.filter((p) => !serverIds.has(p.id));
+    try {
+      localStorage.setItem(CREATED_POSTS_KEY, JSON.stringify(hydratedList));
+    } catch {}
+    window.dispatchEvent(new Event(CREATED_POSTS_CHANGE_EVENT));
 
-    if (updatedFromServer) {
-      try {
-        localStorage.setItem(CREATED_POSTS_KEY, JSON.stringify(mergedList));
-      } catch {}
-      window.dispatchEvent(new Event(CREATED_POSTS_CHANGE_EVENT));
-    }
-
-    if (missingInServer.length > 0) {
-      fetch("/api/viral-posts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ posts: missingInServer }),
-      }).catch(() => {});
-    }
-
-    return mergedList;
+    return hydratedList;
   } catch {
     return null;
   }

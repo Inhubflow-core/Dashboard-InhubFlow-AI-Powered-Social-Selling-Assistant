@@ -384,21 +384,45 @@ export default function CampaignsPage() {
 
     applyListParam(lists, stored);
 
-    fetch("/api/leads", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!data?.ok) return;
-        if (Array.isArray(data.lists)) {
-          localStorage.setItem("inhubflow_leads_lists", JSON.stringify(data.lists));
-          setLeadLists(data.lists);
-          applyListParam(data.lists, getStoredLinearCampaigns());
-        }
-        if (Array.isArray(data.leads)) {
-          localStorage.setItem("inhubflow_leads_360", JSON.stringify(data.leads));
-          setAllLeads(data.leads);
-        }
-      })
-      .catch(() => {});
+    const hydrateFromServer = () => {
+      fetch("/api/campaigns", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data?.ok || !Array.isArray(data.campaigns)) return;
+          if (data.campaigns.length > 0) {
+            localStorage.setItem("inhubflow_linear_campaigns", JSON.stringify(data.campaigns));
+            setCampaigns(data.campaigns);
+            applyListParam(getStoredLeadLists(), data.campaigns);
+          }
+        })
+        .catch(() => {});
+
+      fetch("/api/leads", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data?.ok) return;
+          if (Array.isArray(data.lists)) {
+            localStorage.setItem("inhubflow_leads_lists", JSON.stringify(data.lists));
+            setLeadLists(data.lists);
+            applyListParam(data.lists, getStoredLinearCampaigns());
+          }
+          if (Array.isArray(data.leads)) {
+            localStorage.setItem("inhubflow_leads_360", JSON.stringify(data.leads));
+            setAllLeads(data.leads);
+          }
+        })
+        .catch(() => {});
+    };
+
+    hydrateFromServer();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        hydrateFromServer();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, []);
 
   // Cerrar popover al hacer clic fuera

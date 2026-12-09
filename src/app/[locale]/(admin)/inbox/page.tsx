@@ -6,6 +6,7 @@ import { Link } from "@/i18n/navigation";
 import {
   addIncomingMessageToConversation,
   getInboxConversations,
+  hydrateInboxFromDb,
   INBOX_CHANGE_EVENT,
   markConversationAsRead,
   openOrCreateConversationForLead,
@@ -40,7 +41,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getStoredSdrConfig, setSdrMode } from "@/lib/sdr/store";
+import { getStoredSdrConfig, hydrateSdrStateFromDb, setSdrMode } from "@/lib/sdr/store";
 import type { SdrMode } from "@/lib/sdr/types";
 import { useTranslations } from "next-intl";
 
@@ -99,11 +100,36 @@ export default function InboxPage() {
     const syncInbox = () => {
       setConversations(getInboxConversations());
     };
+
+    void hydrateInboxFromDb().then((hydrated) => {
+      if (hydrated && hydrated.length > 0 && typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const leadParam = (params.get("leadName") || params.get("leadId") || "").trim().toLowerCase();
+        if (leadParam) {
+          const found = hydrated.find(
+            (c) => c.leadId.toLowerCase() === leadParam || c.leadName.toLowerCase().includes(leadParam)
+          );
+          if (found) setActiveConvId(found.id);
+        }
+      }
+    });
+    void hydrateSdrStateFromDb().then(() => {
+      setLocalSdrMode(getStoredSdrConfig().mode);
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void hydrateInboxFromDb();
+      }
+    };
+
     window.addEventListener(INBOX_CHANGE_EVENT, syncInbox);
     window.addEventListener("storage", syncInbox);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener(INBOX_CHANGE_EVENT, syncInbox);
       window.removeEventListener("storage", syncInbox);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 

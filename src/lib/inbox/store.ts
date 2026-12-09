@@ -155,8 +155,7 @@ export function getInboxConversations(): ChatConversation[] {
       (c: ChatConversation) =>
         c &&
         !/^conv-[1-3]$/.test(c.id) &&
-        c.leadName !== "Contacto de LinkedIn" &&
-        c.company !== "Empresa B2B"
+        c.leadName !== "Contacto de LinkedIn"
     );
 
     if (clean.length === 0) {
@@ -190,6 +189,71 @@ export function saveInboxConversations(conversations: ChatConversation[]): void 
     }
   } catch {
     // ignore
+  }
+}
+
+export async function hydrateInboxFromDb(): Promise<ChatConversation[] | null> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return null;
+  try {
+    const res = await fetch("/api/inbox", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.ok || !Array.isArray(data.conversations)) return null;
+
+    const normalized: ChatConversation[] = data.conversations
+      .filter((c: any) => c && typeof c.id === "string" && c.leadName !== "Contacto de LinkedIn")
+      .map((c: any) => {
+        const leadName = String(c.leadName || "Prospecto").trim();
+        const initials =
+          c.avatarInitials ||
+          leadName
+            .split(/\s+/)
+            .map((p: string) => p[0] || "")
+            .join("")
+            .slice(0, 2)
+            .toUpperCase() ||
+          "PR";
+        const rawMessages = Array.isArray(c.messages) ? c.messages : [];
+        const messages: ChatMessage[] = rawMessages.map((m: any, idx: number) => {
+          const senderTag = String(m?.sender || m?.senderId || "").toLowerCase();
+          const isSender =
+            typeof m?.isSender === "boolean"
+              ? m.isSender
+              : senderTag === "me" || senderTag === "sdr_ai" || senderTag === "outbound";
+          return {
+            id: String(m?.id || `msg-${c.id}-${idx}`),
+            senderId: String(m?.senderId || (isSender ? "me" : "lead")),
+            senderName: String(m?.senderName || (isSender ? "InhubFlow" : leadName)),
+            isSender,
+            text: String(m?.text || m?.body || ""),
+            timestamp: String(m?.timestamp || m?.sentAt || c.lastMessageAt || "Reciente"),
+          };
+        });
+        const lastMsg = messages[messages.length - 1];
+        return {
+          ...c,
+          id: String(c.id),
+          leadId: String(c.leadId || ""),
+          leadName,
+          leadTitle: String(c.leadTitle || "Profesional B2B"),
+          company: String(c.company || ""),
+          avatarInitials: initials,
+          campaignSource: String(c.campaignSource || "LinkedIn"),
+          crmStage: String(c.crmStage || "4. Conversacion Activa / Interesado"),
+          crmStageId: String(c.crmStageId || "interested"),
+          unread: Boolean(c.unread),
+          lastMessage: String(c.lastMessage || lastMsg?.text || ""),
+          lastMessageTime: String(c.lastMessageTime || c.lastMessageAt || lastMsg?.timestamp || "Reciente"),
+          aiSuggestions: Array.isArray(c.aiSuggestions) ? c.aiSuggestions : [],
+          messages,
+        } as ChatConversation;
+      });
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    window.dispatchEvent(new CustomEvent(INBOX_CHANGE_EVENT));
+    return normalized;
+  } catch {
+    return null;
   }
 }
 

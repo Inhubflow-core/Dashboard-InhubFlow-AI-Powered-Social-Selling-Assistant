@@ -262,6 +262,9 @@ function handleProductionInboundMessage(
   const incomingMsgObj = {
     id: messageId,
     sender: "lead",
+    senderId: "lead",
+    senderName,
+    isSender: false,
     text: body,
     timestamp: sentAt,
   };
@@ -298,17 +301,37 @@ function handleProductionInboundMessage(
   } else if (body) {
     const newConvId = chatId ? `conv-${chatId}` : `conv-${randomUUID()}`;
     const inboundAccId = getString(payload.account_id, data.account_id);
+    const initials =
+      senderName
+        .split(/\s+/)
+        .map((p) => p[0] || "")
+        .join("")
+        .slice(0, 2)
+        .toUpperCase() || "LI";
+    let matchedMeta: Record<string, any> = {};
+    if (matchedLead?.metadata_json) {
+      try {
+        matchedMeta = JSON.parse(matchedLead.metadata_json);
+      } catch {}
+    }
     const newConvMeta = {
       id: newConvId,
       leadId: matchedLead?.id || "",
       leadName: senderName,
+      leadTitle: String(matchedMeta.headline || matchedMeta.title || "Profesional B2B"),
+      company: String(matchedMeta.company || ""),
+      avatarInitials: initials,
+      campaignSource: String(matchedMeta.listName || matchedMeta.activeCampaignName || "LinkedIn Inbound"),
       unipileChatId: chatId || undefined,
       ...(inboundAccId ? { accountId: inboundAccId } : {}),
+      crmStage: "4. Conversacion Activa / Interesado",
       crmStageId: "active_conversation",
       unread: true,
       lastMessage: body,
       lastMessageAt: sentAt,
+      lastMessageTime: sentAt,
       linkedinUrl: profileUrl || undefined,
+      aiSuggestions: [],
       messages: [incomingMsgObj],
     };
 

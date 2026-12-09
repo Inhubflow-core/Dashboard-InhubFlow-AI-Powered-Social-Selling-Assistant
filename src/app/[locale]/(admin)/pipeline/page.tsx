@@ -71,22 +71,14 @@ export default function PipelinePage() {
     setDeals(localDeals);
 
     let cancelled = false;
-    fetch("/api/pipeline")
+    fetch("/api/pipeline", { cache: "no-store" })
       .then((res) => res.json())
       .then((data) => {
         if (cancelled || !data?.ok || !Array.isArray(data.deals)) return;
-        if (data.deals.length > 0 && localDeals.length === 0) {
-          try {
-            localStorage.setItem("inhubflow_pipeline_deals", JSON.stringify(data.deals));
-          } catch {}
-          setDeals(getPipelineDeals());
-        } else if (data.deals.length === 0 && localDeals.length > 0) {
-          fetch("/api/pipeline", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ deals: localDeals }),
-          }).catch(() => {});
-        }
+        try {
+          localStorage.setItem("inhubflow_pipeline_deals", JSON.stringify(data.deals));
+        } catch {}
+        setDeals(getPipelineDeals());
       })
       .catch(() => {});
 
