@@ -66,6 +66,7 @@ import {
   addStoredDecisionLog,
   getStoredPromotionGates,
   getSdrStats,
+  hydrateSdrStateFromDb,
 } from "@/lib/sdr/store";
 import { INITIAL_KNOWLEDGE_SOURCES } from "@/lib/sdr/knowledge-data";
 import { runSdrDecision, SdrSimulationOutput } from "@/lib/sdr/simulation-engine";
@@ -144,11 +145,19 @@ export default function SdrAgentPage() {
 
   useEffect(() => {
     refreshData();
+    void hydrateSdrStateFromDb();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void hydrateSdrStateFromDb();
+      }
+    };
     window.addEventListener(SDR_CHANGE_EVENT, refreshData);
     window.addEventListener("storage", refreshData);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener(SDR_CHANGE_EVENT, refreshData);
       window.removeEventListener("storage", refreshData);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [currentUser]);
 

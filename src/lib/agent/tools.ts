@@ -1068,9 +1068,10 @@ export async function executeAgentTool(
 
         let pendingSdrDrafts = 0;
         try {
+          const pendingKey = toSdrScopedKey(ctx.workspaceId, "pending");
           const pendingRow = db
-            .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = 'pending'")
-            .get() as { payload_json: string } | undefined;
+            .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
+            .get(pendingKey, ctx.workspaceId) as { payload_json: string } | undefined;
           if (pendingRow?.payload_json) {
             const list = JSON.parse(pendingRow.payload_json);
             if (Array.isArray(list)) {

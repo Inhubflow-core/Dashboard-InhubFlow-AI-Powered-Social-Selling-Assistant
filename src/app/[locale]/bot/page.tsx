@@ -29,7 +29,6 @@ import {
   SlidersHorizontal,
   Send,
   Volume2,
-  VolumeX,
   RotateCcw,
   Sparkles,
   BarChart3,
@@ -819,7 +818,6 @@ export default function InhubBotAppPage() {
   const [isListening, setIsListening] = useState(false);
   const [isHoldingMic, setIsHoldingMic] = useState(false);
   const [holdHint, setHoldHint] = useState<string | null>(null);
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
   const [isBotSpeaking, setIsBotSpeaking] = useState(false);
   const [isVoiceMenuOpen, setIsVoiceMenuOpen] = useState(false);
@@ -1022,7 +1020,6 @@ export default function InhubBotAppPage() {
     }
     liveModeRef.current = true;
     setLiveMode(true);
-    setVoiceEnabled(true);
     stopAllSpeech();
     startLiveListening();
   }, [startLiveListening, stopAllSpeech, stopVoiceSession, unlockMobileAudio]);
@@ -1164,7 +1161,6 @@ export default function InhubBotAppPage() {
       stopAllSpeech();
       setSelectedVoiceUri(voiceId);
       selectedNeuralVoiceRef.current = voiceId;
-      setVoiceEnabled(true);
       try {
         if (voiceId) {
           window.localStorage.setItem(`inhub_bot_neural_voice_${locale}`, voiceId);
@@ -1265,7 +1261,7 @@ export default function InhubBotAppPage() {
 
   const speakText = useCallback(
     (text: string, forceSpeak = false) => {
-      if (!forceSpeak && !voiceEnabled && !liveModeRef.current) return;
+      if (!forceSpeak && !liveModeRef.current) return;
       const clean = cleanTextForSpeech(text);
       if (!clean) {
         if (liveModeRef.current && !isSendingRef.current) {
@@ -1305,7 +1301,7 @@ export default function InhubBotAppPage() {
         }
       });
     },
-    [voiceEnabled, speechLang, startLiveListening, speakTextViaNeural]
+    [speechLang, startLiveListening, speakTextViaNeural]
   );
 
   const handleSend = useCallback(
@@ -1449,7 +1445,7 @@ export default function InhubBotAppPage() {
           return [...prev, botMsg];
         });
 
-        if (data.spokenText && (voiceEnabled || liveModeRef.current)) {
+        if (data.spokenText && liveModeRef.current) {
           speakText(String(data.spokenText));
         } else {
           setTimeout(() => setEmotion("idle"), 2200);
@@ -1630,7 +1626,7 @@ export default function InhubBotAppPage() {
         setIsSending(false);
       }
     },
-    [activeSessionId, inputValue, pendingAttachment, speakText, voiceEnabled, locale, ui.quickActions, ui.genericError, ui.connectionError, stopVoiceSession, startLiveListening]
+    [activeSessionId, inputValue, pendingAttachment, speakText, locale, ui.quickActions, ui.genericError, ui.connectionError, stopVoiceSession, startLiveListening]
   );
 
   handleSendRef.current = handleSend;
@@ -2404,27 +2400,6 @@ export default function InhubBotAppPage() {
             aria-label={ui.voicePickerTitle}
           >
             <SlidersHorizontal className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              const next = !voiceEnabled;
-              if (next) {
-                unlockMobileAudio();
-              } else {
-                stopAllSpeech();
-              }
-              setVoiceEnabled(next);
-            }}
-            className={`flex items-center justify-center w-9 h-9 rounded-xl transition border cursor-pointer ${
-              voiceEnabled
-                ? "bg-[#0099ff] text-white shadow-lg shadow-[#0099ff]/20 border-[#0099ff]/50"
-                : isLight
-                  ? "bg-slate-100 text-slate-600 hover:text-slate-900 hover:bg-slate-200 border-slate-200"
-                  : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border-white/8"
-            }`}
-            title={voiceEnabled ? ui.voiceDisableTitle : ui.voiceEnableTitle}
-          >
-            {voiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
           <button
             onClick={handleClearChat}
@@ -3853,7 +3828,6 @@ export default function InhubBotAppPage() {
                           type="button"
                           onClick={() => {
                             unlockMobileAudio();
-                            setVoiceEnabled(true);
                             speakText(m.text, true);
                           }}
                           className="p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"

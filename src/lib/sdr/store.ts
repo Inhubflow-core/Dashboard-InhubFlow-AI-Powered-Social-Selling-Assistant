@@ -32,7 +32,7 @@ export const DEFAULT_SDR_CONFIG: SdrAgentConfig = {
   id: "sdr-default",
   name: "InhubFlow Virtual SDR",
   mode: "approval", // Modo supervisión con aprobación humana por defecto
-  model: "gemini-3.6-flash",
+  model: "gemini-3-flash-preview",
   confidenceThreshold: 0.85,
   maxAutoTurns: 3,
   handoffEmail: "inhubflow@gmail.com",
@@ -420,4 +420,41 @@ export function deleteKnowledgeSource(sourceId: string): KnowledgeSource[] {
   const updated = sources.filter((s) => s.id !== sourceId);
   saveStoredKnowledgeSources(updated);
   return updated;
+}
+
+export async function hydrateSdrStateFromDb(): Promise<boolean> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return false;
+  try {
+    const res = await fetch("/api/sdr", { cache: "no-store" });
+    if (!res.ok) return false;
+    const json = await res.json();
+    if (!json?.ok || !json.state || typeof json.state !== "object") return false;
+
+    const st = json.state as Record<string, unknown>;
+    let changed = false;
+
+    if (st.config && typeof st.config === "object") {
+      localStorage.setItem(SDR_CONFIG_KEY, JSON.stringify({ ...DEFAULT_SDR_CONFIG, ...(st.config as object) }));
+      changed = true;
+    }
+    if (Array.isArray(st.knowledge)) {
+      localStorage.setItem(SDR_KNOWLEDGE_KEY, JSON.stringify(st.knowledge));
+      changed = true;
+    }
+    if (Array.isArray(st.pending)) {
+      localStorage.setItem(SDR_PENDING_KEY, JSON.stringify(st.pending));
+      changed = true;
+    }
+    if (Array.isArray(st.logs)) {
+      localStorage.setItem(SDR_LOGS_KEY, JSON.stringify(st.logs));
+      changed = true;
+    }
+
+    if (changed) {
+      window.dispatchEvent(new CustomEvent(SDR_CHANGE_EVENT));
+    }
+    return changed;
+  } catch {
+    return false;
+  }
 }

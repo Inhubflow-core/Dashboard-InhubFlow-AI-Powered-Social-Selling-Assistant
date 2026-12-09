@@ -8,6 +8,13 @@ import type { BotLocale } from "@/lib/bot/i18n";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { getPlanConfig } from "@/lib/saas/plans";
 import { getSaasSubscriberById } from "@/lib/saas/subscribers-db";
+import {
+  dispatchSdrReplyToLinkedIn,
+  readSdrStateKey,
+  writeSdrStateKey,
+} from "@/lib/sdr/autonomous-engine";
+import { DEFAULT_SDR_CONFIG } from "@/lib/sdr/store";
+import type { KnowledgeSource, SdrAgentConfig, SdrDecisionLog } from "@/lib/sdr/types";
 import { unipile } from "@/lib/unipile/client";
 import type { AgentToolContext, AgentToolExecutionResult } from "./tools";
 
@@ -111,6 +118,26 @@ export const EXTENDED_TOOL_LABELS: Record<string, { es: string; en: string; pt: 
     es: "Guardando prospecto en CRM e inscribiéndolo en la campaña...",
     en: "Saving prospect to CRM and enrolling in campaign...",
     pt: "Salvando prospect no CRM e inscrevendo na campanha...",
+  },
+  update_sdr_config: {
+    es: "Actualizando configuración y objetivo de conversión del SDR IA...",
+    en: "Updating AI SDR settings and conversion goal...",
+    pt: "Atualizando configuração e meta de conversão do SDR IA...",
+  },
+  delete_knowledge_document: {
+    es: "Eliminando documento de tu Base de Conocimiento...",
+    en: "Removing document from your Knowledge Base...",
+    pt: "Removendo documento da sua Base de Conhecimento...",
+  },
+  audit_my_linkedin_profile: {
+    es: "Auditando tu perfil real de LinkedIn y publicaciones recientes...",
+    en: "Auditing your live LinkedIn profile and recent posts...",
+    pt: "Auditando seu perfil real do LinkedIn e publicações recentes...",
+  },
+  list_notifications: {
+    es: "Consultando tus alertas y notificaciones recientes...",
+    en: "Checking your recent alerts and notifications...",
+    pt: "Consultando seus alertas e notificações recentes...",
   },
 };
 
@@ -428,13 +455,13 @@ export const EXTENDED_GEMINI_DECLARATIONS = [
   {
     name: "set_sdr_mode",
     description:
-      "Cambia el modo de operación del Asistente SDR IA entre 'copilot' (borradores para aprobación en 1 clic) y 'autopilot' (respuesta automática 24/7).",
+      "Cambia el modo de operación del Asistente SDR IA entre 'copilot' (borradores para aprobación en 1 clic), 'auto' (piloto automático 24/7), 'shadow' (observación silenciosa) o 'off' (pausado).",
     parameters: {
       type: "OBJECT",
       properties: {
         mode: {
           type: "STRING",
-          description: "Modo deseado: 'copilot' o 'autopilot'.",
+          description: "Modo deseado: 'copilot', 'auto', 'shadow' o 'off'.",
         },
       },
       required: ["mode"],
@@ -701,6 +728,64 @@ export const EXTENDED_GEMINI_DECLARATIONS = [
       required: ["personName", "campaignNameOrId"],
     },
   },
+  {
+    name: "update_sdr_config",
+    description:
+      "Actualiza la configuración operativa del Asistente SDR IA: objetivo final de conversión ('send_landing_demo', 'schedule_meeting' o 'custom_link'), URL destino/agenda, pitch CTA, umbral de confianza, máximo de turnos autónomos, email de handoff o instrucciones.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        conversionGoalType: {
+          type: "STRING",
+          description: "'send_landing_demo' (enviar link landing/video), 'schedule_meeting' (agendar reunión con link propio o DM) o 'custom_link'.",
+        },
+        targetUrl: { type: "STRING", description: "URL de destino (landing, video o enlace)." },
+        bookingLink: { type: "STRING", description: "URL del calendario propio del cliente (Cal.com, Calendly, etc.)." },
+        targetUrlTitle: { type: "STRING", description: "Título descriptivo del enlace." },
+        ctaPitchText: { type: "STRING", description: "Frase previa al enlace CTA." },
+        confidenceThreshold: { type: "NUMBER", description: "Umbral mínimo de confianza entre 0.5 y 0.99 (ej. 0.85)." },
+        maxAutoTurns: { type: "NUMBER", description: "Máximo de turnos automáticos consecutivos (ej. 3)." },
+        handoffEmail: { type: "STRING", description: "Email para recibir alertas urgentes de handoff." },
+        companyContext: { type: "STRING", description: "Resumen oficial de la empresa." },
+        customInstructions: { type: "STRING", description: "Reglas personalizadas para el SDR IA." },
+      },
+    },
+  },
+  {
+    name: "delete_knowledge_document",
+    description:
+      "Elimina un documento de la Base de Conocimiento (RAG) del Asistente SDR IA por su ID o título.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        docIdOrTitle: {
+          type: "STRING",
+          description: "ID exacto o título parcial del documento a eliminar.",
+        },
+      },
+      required: ["docIdOrTitle"],
+    },
+  },
+  {
+    name: "audit_my_linkedin_profile",
+    description:
+      "Lee los datos reales de la cuenta de LinkedIn activa del usuario (titular, perfil público vía Unipile si está disponible, y sus últimas publicaciones registradas) para realizar una auditoría experta de marca personal y posicionamiento.",
+    parameters: { type: "OBJECT", properties: {} },
+  },
+  {
+    name: "list_notifications",
+    description:
+      "Consulta las notificaciones y alertas más recientes del workspace (borradores SDR pendientes, handoffs urgentes, mensajes del inbox y alertas de cuenta).",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        onlyUnread: {
+          type: "BOOLEAN",
+          description: "Opcional: si es true, filtra solo las notificaciones no leídas.",
+        },
+      },
+    },
+  },
 ];
 
 export async function executeExtendedAgentTool(
@@ -907,6 +992,39 @@ export async function executeExtendedAgentTool(
          WHERE sdr_state_v2.workspace_id = excluded.workspace_id`
       ).run(pendingKey, wsId, new Date().toISOString(), JSON.stringify(list));
 
+      let sentToLinkedIn = false;
+      let dispatchError: string | undefined;
+
+      if (decision === "approved" && finalReply) {
+        const dispatch = await dispatchSdrReplyToLinkedIn({
+          workspaceId: wsId,
+          accountId: typeof target.accountId === "string" ? target.accountId : undefined,
+          chatId: typeof target.threadId === "string" ? target.threadId : undefined,
+          leadName: String(target.prospectName || target.leadName || "Prospecto"),
+          text: finalReply,
+        });
+        sentToLinkedIn = dispatch.sentToLinkedIn;
+        dispatchError = dispatch.error;
+
+        // Registrar en logs de decisiones SDR
+        const logs = readSdrStateKey<SdrDecisionLog[]>(wsId, "logs", []);
+        const newLog: SdrDecisionLog = {
+          id: `log-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          prospectName: String(target.prospectName || target.leadName || "Prospecto"),
+          accountId: String(target.accountId || "acc-main"),
+          inboundText: String(target.lastInboundMessage || target.inboundMessage || ""),
+          intent: target.intent || "interested",
+          confidence: Number(target.confidence || 0.92),
+          riskLevel: target.riskLevel || "low",
+          action: target.intent === "meeting_request" ? "offer_slots" : "answer",
+          tokensUsed: 380,
+          latencyMs: 180,
+          status: "executed",
+        };
+        writeSdrStateKey(wsId, "logs", [newLog, ...(Array.isArray(logs) ? logs : [])].slice(0, 50));
+      }
+
       return {
         result: {
           ok: true,
@@ -914,41 +1032,45 @@ export async function executeExtendedAgentTool(
           draftId: target.id,
           leadName: target.leadName || target.prospectName,
           finalReply,
+          sentToLinkedIn,
+          dispatchError,
         },
         emotion: decision === "approved" ? "happy" : "idle",
       };
     }
 
     case "set_sdr_mode": {
-      const mode = args.mode === "autopilot" ? "autopilot" : "copilot";
-      const cfgKey = toSdrScopedKey(wsId, "config");
-      const row = db
-        .prepare("SELECT payload_json FROM sdr_state_v2 WHERE key = ? AND workspace_id = ?")
-        .get(cfgKey, wsId) as { payload_json?: string } | undefined;
-      let config: Record<string, unknown> = {};
-      if (row?.payload_json) {
-        try {
-          config = JSON.parse(row.payload_json);
-        } catch {}
-      }
-      config.mode = mode === "autopilot" ? "auto" : "copilot";
-      config.operatingMode = mode;
-      config.autopilotEnabled = mode === "autopilot";
-      db.prepare(
-        `INSERT INTO sdr_state_v2 (key, workspace_id, updated_at, payload_json)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at, payload_json = excluded.payload_json
-         WHERE sdr_state_v2.workspace_id = excluded.workspace_id`
-      ).run(cfgKey, wsId, new Date().toISOString(), JSON.stringify(config));
+      const rawMode = String(args.mode || "copilot").toLowerCase().trim();
+      const normalizedMode: SdrAgentConfig["mode"] =
+        rawMode === "autopilot" || rawMode === "auto"
+          ? "auto"
+          : rawMode === "shadow"
+            ? "shadow"
+            : rawMode === "off" || rawMode === "paused"
+              ? "off"
+              : "copilot";
+
+      const existingCfg = readSdrStateKey<Partial<SdrAgentConfig>>(wsId, "config", {});
+      const updatedCfg = {
+        ...DEFAULT_SDR_CONFIG,
+        ...existingCfg,
+        mode: normalizedMode,
+      };
+      writeSdrStateKey(wsId, "config", updatedCfg);
+
+      const modeNotes: Record<SdrAgentConfig["mode"], string> = {
+        auto: "Asistente SDR IA cambiado a Piloto Automático (respuestas autónomas 24/7).",
+        copilot: "Asistente SDR IA cambiado a Modo Copiloto (borradores para aprobación en 1 clic).",
+        approval: "Asistente SDR IA cambiado a Modo Supervisión.",
+        shadow: "Asistente SDR IA cambiado a Modo Sombra (evalúa y audita sin enviar mensajes).",
+        off: "Asistente SDR IA pausado (no procesará ni responderá mensajes).",
+      };
 
       return {
         result: {
           ok: true,
-          mode,
-          note:
-            mode === "autopilot"
-              ? "Asistente SDR IA cambiado a Piloto Automático (respuestas 24/7)."
-              : "Asistente SDR IA cambiado a Modo Copiloto (borradores para aprobación en 1 clic).",
+          mode: normalizedMode,
+          note: modeNotes[normalizedMode],
         },
         emotion: "happy",
       };
@@ -1701,6 +1823,205 @@ export async function executeExtendedAgentTool(
         },
         cards: immediateApproval ? [{ type: "approval", data: { approval: immediateApproval } }] : undefined,
         emotion: "excited",
+      };
+    }
+
+    case "update_sdr_config": {
+      const existing = readSdrStateKey<Partial<SdrAgentConfig>>(wsId, "config", {});
+      const next: SdrAgentConfig = {
+        ...DEFAULT_SDR_CONFIG,
+        ...existing,
+      };
+
+      if (
+        args.conversionGoalType === "send_landing_demo" ||
+        args.conversionGoalType === "schedule_meeting" ||
+        args.conversionGoalType === "custom_link"
+      ) {
+        next.conversionGoalType = args.conversionGoalType;
+      }
+      if (typeof args.targetUrl === "string" && args.targetUrl.trim()) {
+        next.targetUrl = args.targetUrl.trim();
+      }
+      if (typeof args.bookingLink === "string" && args.bookingLink.trim()) {
+        next.bookingLink = args.bookingLink.trim();
+      }
+      if (typeof args.targetUrlTitle === "string" && args.targetUrlTitle.trim()) {
+        next.targetUrlTitle = args.targetUrlTitle.trim();
+      }
+      if (typeof args.ctaPitchText === "string" && args.ctaPitchText.trim()) {
+        next.ctaPitchText = args.ctaPitchText.trim();
+      }
+      if (typeof args.confidenceThreshold === "number" && Number.isFinite(args.confidenceThreshold)) {
+        next.confidenceThreshold = Math.max(0.5, Math.min(0.99, args.confidenceThreshold));
+      }
+      if (typeof args.maxAutoTurns === "number" && Number.isFinite(args.maxAutoTurns)) {
+        next.maxAutoTurns = Math.max(1, Math.min(10, Math.round(args.maxAutoTurns)));
+      }
+      if (typeof args.handoffEmail === "string" && args.handoffEmail.includes("@")) {
+        next.handoffEmail = args.handoffEmail.trim();
+      }
+      if (typeof args.companyContext === "string" && args.companyContext.trim()) {
+        next.companyContext = args.companyContext.trim();
+      }
+      if (typeof args.customInstructions === "string" && args.customInstructions.trim()) {
+        next.customInstructions = args.customInstructions.trim();
+      }
+
+      writeSdrStateKey(wsId, "config", next);
+      return {
+        result: {
+          ok: true,
+          config: {
+            mode: next.mode,
+            conversionGoalType: next.conversionGoalType,
+            targetUrl: next.targetUrl,
+            bookingLink: next.bookingLink,
+            confidenceThreshold: next.confidenceThreshold,
+            maxAutoTurns: next.maxAutoTurns,
+            handoffEmail: next.handoffEmail,
+          },
+        },
+        emotion: "happy",
+      };
+    }
+
+    case "delete_knowledge_document": {
+      const q = String(args.docIdOrTitle || "").trim().toLowerCase();
+      if (!q) return { result: { ok: false, error: "Indica el ID o título del documento a eliminar." } };
+      const docs = readSdrStateKey<KnowledgeSource[]>(wsId, "knowledge", []);
+      const safeDocs = Array.isArray(docs) ? docs : [];
+      const target = safeDocs.find(
+        (d) =>
+          String(d.id || "").toLowerCase() === q ||
+          String(d.title || "").toLowerCase().includes(q)
+      );
+      if (!target) {
+        return {
+          result: {
+            ok: false,
+            error: `No encontré ningún documento en tu Base de Conocimiento que coincida con "${args.docIdOrTitle}".`,
+          },
+        };
+      }
+      const updated = safeDocs.filter((d) => d.id !== target.id);
+      writeSdrStateKey(wsId, "knowledge", updated);
+      return {
+        result: {
+          ok: true,
+          deleted: { id: target.id, title: target.title, category: target.category },
+          remainingCount: updated.length,
+        },
+        emotion: "talking",
+      };
+    }
+
+    case "audit_my_linkedin_profile": {
+      const active = await resolveActiveLinkedInAccount(wsId);
+      const accountRow = active.accountId
+        ? (db
+            .prepare(
+              "SELECT id, name, status, payload_json FROM linkedin_accounts_v2 WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 1"
+            )
+            .get(wsId) as { id: string; name: string; status: string; payload_json?: string } | undefined)
+        : undefined;
+
+      let accMeta: Record<string, unknown> = {};
+      if (accountRow?.payload_json) {
+        try {
+          accMeta = JSON.parse(accountRow.payload_json);
+        } catch {}
+      }
+
+      let liveProfile: Record<string, unknown> | null = null;
+      const publicId =
+        typeof accMeta.publicIdentifier === "string"
+          ? accMeta.publicIdentifier
+          : typeof accMeta.username === "string"
+            ? accMeta.username
+            : "";
+
+      if (active.accountId && publicId && unipile.isConfigured() && !unipile.isSandboxMode()) {
+        try {
+          const prof = await unipile.resolveProfile(publicId, active.accountId);
+          liveProfile = {
+            name: [prof.first_name, prof.last_name].filter(Boolean).join(" ").trim() || active.accountName,
+            headline: prof.headline || null,
+            location: prof.location || null,
+            summary: (prof as unknown as Record<string, unknown>).summary || null,
+            followers: (prof as unknown as Record<string, unknown>).follower_count || null,
+            connections: (prof as unknown as Record<string, unknown>).connections_count || null,
+          };
+        } catch {}
+      }
+
+      const recentPosts = db
+        .prepare(
+          "SELECT title, format, status, published_at, scheduled_at, content FROM viral_posts WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 6"
+        )
+        .all(wsId) as Array<{
+        title: string;
+        format: string;
+        status: string;
+        published_at?: string;
+        scheduled_at?: string;
+        content: string;
+      }>;
+
+      return {
+        result: {
+          ok: true,
+          accountConnected: Boolean(active.accountId),
+          accountName: active.accountName,
+          liveProfile: liveProfile || {
+            name: active.accountName,
+            headline: accMeta.headline || null,
+            note: "Perfil extendido no disponible directamente vía API; usa estos datos + la Base de Conocimiento y últimas publicaciones para auditar.",
+          },
+          recentPosts: recentPosts.map((p) => ({
+            title: p.title,
+            format: p.format,
+            status: p.status,
+            preview: String(p.content || "").slice(0, 220),
+          })),
+        },
+        emotion: "thinking",
+      };
+    }
+
+    case "list_notifications": {
+      const onlyUnread = Boolean(args.onlyUnread);
+      const sql = onlyUnread
+        ? "SELECT id, category, severity, title, message, action_url, is_read, created_at FROM workspace_notifications_v1 WHERE workspace_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 15"
+        : "SELECT id, category, severity, title, message, action_url, is_read, created_at FROM workspace_notifications_v1 WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 15";
+
+      const rows = db.prepare(sql).all(wsId) as Array<{
+        id: string;
+        category: string;
+        severity: string;
+        title: string;
+        message: string;
+        action_url?: string;
+        is_read: number;
+        created_at: string;
+      }>;
+
+      return {
+        result: {
+          count: rows.length,
+          unreadCount: rows.filter((r) => !r.is_read).length,
+          notifications: rows.map((r) => ({
+            id: r.id,
+            category: r.category,
+            severity: r.severity,
+            title: r.title,
+            message: r.message,
+            actionUrl: r.action_url,
+            isRead: Boolean(r.is_read),
+            createdAt: r.created_at,
+          })),
+        },
+        emotion: "talking",
       };
     }
 

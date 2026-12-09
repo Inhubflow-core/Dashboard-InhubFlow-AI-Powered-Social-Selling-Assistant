@@ -10,6 +10,7 @@ import {
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
 import { createNotification } from "@/lib/notifications/service";
+import { processInboundMessageWithSdr } from "@/lib/sdr/autonomous-engine";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -324,6 +325,47 @@ function handleProductionInboundMessage(
       nowIso,
       JSON.stringify(newConvMeta)
     );
+  }
+
+  // 3. Disparar motor SDR IA autónomo / copiloto en segundo plano (sin bloquear HTTP 200 de Unipile)
+  if (body) {
+    let leadMeta: Record<string, any> = {};
+    if (matchedLead?.metadata_json) {
+      try {
+        leadMeta = JSON.parse(matchedLead.metadata_json);
+      } catch {}
+    }
+
+    let historyTurns: Array<{ sender: string; text: string; timestamp?: string }> = [];
+    if (existingConv) {
+      try {
+        const existingMeta = JSON.parse(existingConv.metadata_json);
+        if (Array.isArray(existingMeta.messages)) {
+          historyTurns = existingMeta.messages.slice(-10).map((m: any) => ({
+            sender: String(m?.sender || "lead"),
+            text: String(m?.text || m?.body || ""),
+            timestamp: typeof m?.timestamp === "string" ? m.timestamp : undefined,
+          }));
+        }
+      } catch {}
+    } else {
+      historyTurns = [{ sender: "lead", text: body, timestamp: sentAt }];
+    }
+
+    const inboundAccId = getString(payload.account_id, data.account_id);
+    void processInboundMessageWithSdr({
+      workspaceId,
+      accountId: inboundAccId || undefined,
+      chatId: chatId || undefined,
+      conversationId: existingConv?.id || (chatId ? `conv-${chatId}` : undefined),
+      leadId: matchedLead?.id,
+      senderName: matchedLead?.full_name || senderName,
+      senderHeadline: typeof leadMeta.headline === "string" ? leadMeta.headline : undefined,
+      senderCompany: typeof leadMeta.company === "string" ? leadMeta.company : undefined,
+      senderLocation: typeof leadMeta.location === "string" ? leadMeta.location : undefined,
+      inboundText: body,
+      conversationHistory: historyTurns,
+    }).catch((err) => console.warn("[Webhook SDR] Error procesando mensaje entrante:", err));
   }
 }
 
