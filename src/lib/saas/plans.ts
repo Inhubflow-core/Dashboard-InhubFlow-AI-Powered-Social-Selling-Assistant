@@ -23,7 +23,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     tagline: "Para fundadores, consultores y creadores independientes",
     slots: 1,
     monthlyPrice: 40,
-    annualPrice: 32,
+    annualPrice: 40,
     lemonCheckoutUrl: "",
     lemonVariantId: "",
     features: [
@@ -46,7 +46,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     tagline: "Para agencias en expansion y equipos de ventas B2B",
     slots: 5,
     monthlyPrice: 180,
-    annualPrice: 144,
+    annualPrice: 180,
     popular: true,
     lemonCheckoutUrl: "",
     lemonVariantId: "",
@@ -70,7 +70,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     tagline: "Para empresas consolidadas y agencias de generacion de demanda",
     slots: 10,
     monthlyPrice: 320,
-    annualPrice: 256,
+    annualPrice: 320,
     lemonCheckoutUrl: "",
     lemonVariantId: "",
     features: [
