@@ -24,8 +24,8 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     slots: 1,
     monthlyPrice: 40,
     annualPrice: 32,
-    lemonCheckoutUrl: "https://inhubflow.lemonsqueezy.com/checkout/buy/1c4e9363-186e-40e7-a74e-f9d89117ba3a",
-    lemonVariantId: "2088572",
+    lemonCheckoutUrl: "",
+    lemonVariantId: "",
     features: [
       { key: "featSlots1", text: "1 Cuenta de LinkedIn conectada (1 Slot exclusivo de Administrador)", included: true, highlight: true },
       { key: "featInteractions1", text: "Hasta 20 prospecciones / día* (400 al mes · Lun a Vie)", included: true, highlight: true },
@@ -48,8 +48,8 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     monthlyPrice: 180,
     annualPrice: 144,
     popular: true,
-    lemonCheckoutUrl: "https://inhubflow.lemonsqueezy.com/checkout/buy/46fd950f-5631-4e6c-bd2e-a15da16d97cc",
-    lemonVariantId: "2088578",
+    lemonCheckoutUrl: "",
+    lemonVariantId: "",
     features: [
       { key: "featSlots5", text: "5 Cuentas de LinkedIn conectadas (1 Admin + hasta 4 miembros Team)", included: true, highlight: true },
       { key: "featInteractions5", text: "Hasta 100 prospecciones / día* (2.000 al mes · Lun a Vie)", included: true, highlight: true },
@@ -71,8 +71,8 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
     slots: 10,
     monthlyPrice: 320,
     annualPrice: 256,
-    lemonCheckoutUrl: "https://inhubflow.lemonsqueezy.com/checkout/buy/3ea48412-43ed-4330-97c5-c06073d1d00d",
-    lemonVariantId: "2088581",
+    lemonCheckoutUrl: "",
+    lemonVariantId: "",
     features: [
       { key: "featSlots10", text: "10 Cuentas de LinkedIn conectadas (1 Admin + hasta 9 miembros Team)", included: true, highlight: true },
       { key: "featInteractions10", text: "Hasta 200 prospecciones / día* (4.000 al mes · Lun a Vie)", included: true, highlight: true },
