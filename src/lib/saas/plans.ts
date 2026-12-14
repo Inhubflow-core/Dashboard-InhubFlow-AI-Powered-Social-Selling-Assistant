@@ -4,7 +4,7 @@ const COMMON_SOCIAL_FEATURES: PlanFeature[] = [
   { key: "featViralPosts", text: "Posts Virales Ilimitados: crea contenido para 1 mes en minutos (texto, imagen y carruseles PDF)", included: true, highlight: true },
   { key: "featSignals", text: "Monitores de Senales de Intencion Ilimitados en tiempo real (Nivel 1, 2 y 3)", included: true, highlight: true },
   { key: "featCampaigns", text: "Secuencias y Campanas de Prospeccion con delays inteligentes", included: true },
-  { key: "featSdr", text: "Asistente SDR de IA 24/7 Ilimitado (Respuestas y Calificacion)", included: true },
+  { key: "featSdr", text: "Asistente SDR asistido por IA Ilimitado (Horario laboral · Respuestas y Calificacion)", included: true },
   { key: "featInboxCrm", text: "Smart Inbox Unificado, Pipeline CRM de 8 Etapas y Exportacion CSV", included: true },
   { key: "featProtection", text: "Proteccion Anti-bloqueos: Ritmos humanizados y rotacion inteligente", included: true },
 ];
