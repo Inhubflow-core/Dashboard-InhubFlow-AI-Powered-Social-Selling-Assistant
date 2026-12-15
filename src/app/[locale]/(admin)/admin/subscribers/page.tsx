@@ -24,6 +24,10 @@ import {
   Key,
   Mail,
   Zap,
+  DollarSign,
+  Download,
+  Ban,
+  PlayCircle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -280,6 +284,79 @@ export default function AdminSubscribersPage() {
     }
   };
 
+  const handleToggleSuspend = async (user: SaaSUser) => {
+    const isCanceled = user.subscriptionStatus === "canceled";
+    const nextStatus: SubscriptionStatus = isCanceled ? "active" : "canceled";
+    const confirmMsg = isCanceled
+      ? `¿Reactivar la suscripción de ${user.email}?`
+      : `¿Suspender la suscripción de ${user.email}? El cliente verá un aviso de bloqueo hasta reactivarse.`;
+    if (!confirm(confirmMsg)) return;
+
+    try {
+      const res = await fetch("/api/saas/subscribers", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: user.id,
+          subscriptionStatus: nextStatus,
+        }),
+      });
+      if (!res.ok) throw new Error("No se pudo actualizar el estado.");
+      await loadData();
+      refreshUserData();
+      setNotice(
+        isCanceled
+          ? `Suscripción reactivada para ${user.email}.`
+          : `Suscripción suspendida para ${user.email}.`
+      );
+      setTimeout(() => setNotice(null), 3500);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Error cambiando estado.");
+      setTimeout(() => setNotice(null), 3500);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      "ID",
+      "Nombre",
+      "Email",
+      "Empresa",
+      "Plan",
+      "Slots",
+      "Estado",
+      "Ciclo",
+      "Pasarela",
+      "Alta",
+    ];
+    const escapeCsv = (val: unknown) => {
+      const str = String(val ?? "").replace(/"/g, '""');
+      return `"${str}"`;
+    };
+    const rows = filteredUsers.map((u) => [
+      u.id,
+      u.name,
+      u.email,
+      u.companyName || "",
+      u.planTier,
+      u.slotsLimit,
+      u.subscriptionStatus,
+      u.billingPeriod || "monthly",
+      u.billingProvider || "manual",
+      u.createdAt,
+    ]);
+    const csv = [headers.map(escapeCsv).join(","), ...rows.map((r) => r.map(escapeCsv).join(","))].join(
+      "\n"
+    );
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `inhubflow-suscriptores-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleDelete = async (id: string, email: string) => {
     if (confirm(t("confirmDelete", { email }))) {
       try {
@@ -401,7 +478,26 @@ export default function AdminSubscribersPage() {
       </div>
 
       {/* Métricas Globales del SaaS */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {/* MRR Estimado */}
+        <div className="rounded-lg border border-emerald-500/30 bg-white p-5 shadow-theme-xs dark:border-emerald-900/40 dark:bg-gray-900">
+          <div className="flex items-center justify-between">
+            <span className="text-xs leading-5 font-normal tracking-normal text-gray-400 uppercase">
+              MRR Estimado
+            </span>
+            <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500">
+              <DollarSign className="size-4.5" />
+            </div>
+          </div>
+          <div className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
+            ${stats.estimatedMrrUsd ?? 0}
+            <span className="ml-1 text-xs font-medium text-gray-400">/mes</span>
+          </div>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {stats.pastDueCount || 0} vencidos · {stats.trialCount || 0} trial · {stats.courtesyCount || 0} cortesía
+          </p>
+        </div>
+
         {/* Total Clientes */}
         <div className="rounded-lg border border-gray-300 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
           <div className="flex items-center justify-between">
@@ -558,6 +654,15 @@ export default function AdminSubscribersPage() {
               <option value="past_due">{t("statusPastDue")}</option>
               <option value="canceled">{t("statusCanceled")}</option>
             </select>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 cursor-pointer"
+            >
+              <Download className="size-3.5" />
+              <span>Exportar CSV</span>
+            </button>
           </div>
         </div>
       </div>
@@ -744,6 +849,30 @@ export default function AdminSubscribersPage() {
                               className="rounded-lg p-1.5 text-gray-500 hover:bg-[#0099ff]/10 hover:text-[#0099ff] disabled:opacity-50 dark:text-gray-400 cursor-pointer"
                             >
                               <Mail className="size-4" />
+                            </button>
+                          )}
+
+                          {/* Suspender / Reactivar suscripción */}
+                          {!isSuper && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSuspend(u)}
+                              title={
+                                u.subscriptionStatus === "canceled"
+                                  ? "Reactivar suscripción"
+                                  : "Suspender suscripción"
+                              }
+                              className={`rounded-lg p-1.5 cursor-pointer ${
+                                u.subscriptionStatus === "canceled"
+                                  ? "text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
+                                  : "text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+                              }`}
+                            >
+                              {u.subscriptionStatus === "canceled" ? (
+                                <PlayCircle className="size-4" />
+                              ) : (
+                                <Ban className="size-4" />
+                              )}
                             </button>
                           )}
 

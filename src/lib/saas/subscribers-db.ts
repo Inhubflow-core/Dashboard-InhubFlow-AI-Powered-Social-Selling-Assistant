@@ -25,6 +25,11 @@ interface SubscriberRow {
   billing_name?: string | null;
   billing_address?: string | null;
   payment_method_label?: string | null;
+  payment_method_exp?: string | null;
+  billing_provider?: string | null;
+  provider_customer_id?: string | null;
+  provider_subscription_id?: string | null;
+  cancel_at_period_end?: number | null;
   next_billing_date?: string | null;
   admin_notes?: string | null;
   created_at: string;
@@ -51,8 +56,12 @@ function mapRowToUser(row: SubscriberRow): SaaSUser {
     subscriptionStatus: row.subscription_status,
     avatarUrl: sanitizeAvatarUrl(row.avatar_url),
     assignedAccountId: row.assigned_account_id,
-    lemonSubscriptionId: row.lemon_subscription_id,
-    lemonCustomerId: row.lemon_customer_id,
+    lemonSubscriptionId: row.provider_subscription_id || row.lemon_subscription_id,
+    lemonCustomerId: row.provider_customer_id || row.lemon_customer_id,
+    billingProvider: row.billing_provider || "manual",
+    providerSubscriptionId: row.provider_subscription_id || row.lemon_subscription_id,
+    providerCustomerId: row.provider_customer_id || row.lemon_customer_id,
+    cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
     billingPeriod: (row.billing_period as SaaSUser["billingPeriod"]) || "monthly",
     phone: row.phone || undefined,
     country: row.country || undefined,
@@ -60,6 +69,7 @@ function mapRowToUser(row: SubscriberRow): SaaSUser {
     billingName: row.billing_name || undefined,
     billingAddress: row.billing_address || undefined,
     paymentMethodLabel: row.payment_method_label || undefined,
+    paymentMethodExp: row.payment_method_exp || undefined,
     nextBillingDate: row.next_billing_date || undefined,
     adminNotes: row.admin_notes || undefined,
     hasPassword: Boolean(row.password_hash && row.password_hash.trim().length > 0),
@@ -318,6 +328,8 @@ export function updateSaasSubscriber(
     subscriptionStatus?: SubscriptionStatus;
     lemonSubscriptionId?: string | null;
     lemonCustomerId?: string | null;
+    billingProvider?: string | null;
+    cancelAtPeriodEnd?: boolean;
     billingPeriod?: string;
     phone?: string | null;
     country?: string | null;
@@ -325,6 +337,7 @@ export function updateSaasSubscriber(
     billingName?: string | null;
     billingAddress?: string | null;
     paymentMethodLabel?: string | null;
+    paymentMethodExp?: string | null;
     nextBillingDate?: string | null;
     adminNotes?: string | null;
   }
@@ -375,6 +388,16 @@ export function updateSaasSubscriber(
     updates.companyName !== undefined ? updates.companyName.trim() : existing.company_name;
   const nextStatus = isSuper ? "active" : updates.subscriptionStatus || existing.subscription_status;
 
+  const nextLemonSubId = optStr(updates.lemonSubscriptionId, existing.lemon_subscription_id);
+  const nextLemonCustId = optStr(updates.lemonCustomerId, existing.lemon_customer_id);
+  const nextProvider = optStr(updates.billingProvider, existing.billing_provider) || "manual";
+  const nextCancelAtPeriodEnd =
+    updates.cancelAtPeriodEnd !== undefined
+      ? updates.cancelAtPeriodEnd
+        ? 1
+        : 0
+      : Number(existing.cancel_at_period_end || 0);
+
   db.transaction(() => {
     db.prepare(`
       UPDATE saas_subscribers
@@ -387,6 +410,10 @@ export function updateSaasSubscriber(
           subscription_status = ?,
           lemon_subscription_id = ?,
           lemon_customer_id = ?,
+          billing_provider = ?,
+          provider_subscription_id = ?,
+          provider_customer_id = ?,
+          cancel_at_period_end = ?,
           billing_period = ?,
           phone = ?,
           country = ?,
@@ -394,6 +421,7 @@ export function updateSaasSubscriber(
           billing_name = ?,
           billing_address = ?,
           payment_method_label = ?,
+          payment_method_exp = ?,
           next_billing_date = ?,
           admin_notes = ?,
           updated_at = ?
@@ -406,8 +434,12 @@ export function updateSaasSubscriber(
       nextPlan,
       nextSlots,
       nextStatus,
-      optStr(updates.lemonSubscriptionId, existing.lemon_subscription_id),
-      optStr(updates.lemonCustomerId, existing.lemon_customer_id),
+      nextLemonSubId,
+      nextLemonCustId,
+      nextProvider,
+      nextLemonSubId,
+      nextLemonCustId,
+      nextCancelAtPeriodEnd,
       updates.billingPeriod || existing.billing_period || "monthly",
       optStr(updates.phone, existing.phone),
       optStr(updates.country, existing.country),
@@ -415,6 +447,7 @@ export function updateSaasSubscriber(
       optStr(updates.billingName, existing.billing_name),
       optStr(updates.billingAddress, existing.billing_address),
       optStr(updates.paymentMethodLabel, existing.payment_method_label),
+      optStr(updates.paymentMethodExp, existing.payment_method_exp),
       optStr(updates.nextBillingDate, existing.next_billing_date),
       optStr(updates.adminNotes, existing.admin_notes),
       now,
@@ -556,11 +589,27 @@ export function getGlobalSaaSStatsFromDb(): GlobalSaaSStats {
   let starterCount = 0;
   let growthCount = 0;
   let businessCount = 0;
+  let estimatedMrrUsd = 0;
+  let pastDueCount = 0;
+  let trialCount = 0;
+  let courtesyCount = 0;
 
   for (const u of users) {
     if (u.role !== "super_admin") {
       totalSlotsAllocated += u.slotsLimit || 1;
-      if (u.subscriptionStatus === "active") activeSubscriptions++;
+      if (u.billingPeriod === "courtesy") {
+        courtesyCount++;
+      }
+      if (u.subscriptionStatus === "active") {
+        activeSubscriptions++;
+        if (u.billingPeriod !== "courtesy") {
+          estimatedMrrUsd += getPlanConfig(u.planTier).monthlyPrice;
+        }
+      } else if (u.subscriptionStatus === "past_due") {
+        pastDueCount++;
+      } else if (u.subscriptionStatus === "trial") {
+        trialCount++;
+      }
     }
     if (u.planTier === "starter") starterCount++;
     if (u.planTier === "growth") growthCount++;
@@ -579,6 +628,10 @@ export function getGlobalSaaSStatsFromDb(): GlobalSaaSStats {
     starterCount,
     growthCount,
     businessCount,
+    estimatedMrrUsd,
+    pastDueCount,
+    trialCount,
+    courtesyCount,
   };
 }
 

@@ -12,12 +12,29 @@ import {
   ExternalLink,
   Receipt,
   AlertTriangle,
+  Download,
+  FileText,
+  Save,
+  X,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { OFFICIAL_PLANS_LIST, getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier } from "@/lib/saas/types";
 import SlotsCapacityCard from "@/components/saas/SlotsCapacityCard";
+
+interface InvoiceItem {
+  id: string;
+  provider: string;
+  amountCents: number;
+  currency: string;
+  status: string;
+  description: string;
+  invoicePdfUrl?: string | null;
+  hostedInvoiceUrl?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+}
 
 interface BillingPortalInfo {
   planTier: PlanTier;
@@ -186,6 +203,18 @@ export default function PlansPricingPage() {
   const [billingInfo, setBillingInfo] = useState<BillingPortalInfo | null>(null);
   const [loadingBilling, setLoadingBilling] = useState(false);
 
+  // Datos fiscales e historial de facturas del titular
+  const [billingName, setBillingName] = useState("");
+  const [taxId, setTaxId] = useState("");
+  const [billingAddress, setBillingAddress] = useState("");
+  const [billingCountry, setBillingCountry] = useState("");
+  const [savingTax, setSavingTax] = useState(false);
+  const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+
+  // Modal de confirmación de cancelación
+  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+
   useEffect(() => {
     if (currentUser.role === "member") return;
     let cancelled = false;
@@ -201,6 +230,23 @@ export default function PlansPricingPage() {
       .finally(() => {
         if (!cancelled) setLoadingBilling(false);
       });
+
+    fetch("/api/saas/billing-profile", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.ok) return;
+        if (data.profile) {
+          setBillingName(data.profile.billingName || "");
+          setTaxId(data.profile.taxId || "");
+          setBillingAddress(data.profile.billingAddress || "");
+          setBillingCountry(data.profile.country || "");
+        }
+        if (Array.isArray(data.invoices)) {
+          setInvoices(data.invoices);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
@@ -215,8 +261,45 @@ export default function PlansPricingPage() {
     }
   };
 
+  const handleSaveBillingProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingTax(true);
+    try {
+      const res = await fetch("/api/saas/billing-profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          billingName,
+          taxId,
+          billingAddress,
+          country: billingCountry,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudieron guardar los datos fiscales.");
+      }
+      setNotice("Datos fiscales y de facturación actualizados correctamente.");
+      setTimeout(() => setNotice(null), 4000);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Error guardando datos fiscales.");
+      setTimeout(() => setNotice(null), 4000);
+    } finally {
+      setSavingTax(false);
+    }
+  };
+
   const handleSelectPlan = async (tier: PlanTier) => {
     const planCfg = getPlanConfig(tier);
+
+    // Validación de downgrade si tiene más cuentas LinkedIn conectadas que los slots del nuevo plan
+    if (!isSuperAdmin && planCfg.slots < capacity.usedSlots) {
+      setNotice(
+        `Actualmente tienes ${capacity.usedSlots} cuentas de LinkedIn conectadas y el ${planCfg.name} permite ${planCfg.slots}. Desconecta ${capacity.usedSlots - planCfg.slots} cuenta(s) en Cuentas LinkedIn antes de bajar de plan.`
+      );
+      setTimeout(() => setNotice(null), 6500);
+      return;
+    }
 
     // Si es un cliente normal y el plan tiene URL de Lemon Squeezy, abrir el checkout oficial
     if (!isSuperAdmin && planCfg.lemonCheckoutUrl) {
@@ -432,7 +515,7 @@ export default function PlansPricingPage() {
                     {effectiveStatus !== "canceled" && !billingInfo?.cancelled && (
                       <button
                         type="button"
-                        onClick={() => openBillingPortal(portalUrl, t("noticeCancelPortal"))}
+                        onClick={() => setIsCancelModalOpen(true)}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300 transition"
                       >
                         <AlertTriangle className="size-3.5" />
@@ -613,6 +696,239 @@ export default function PlansPricingPage() {
           );
         })}
       </div>
+
+      {/* Datos Fiscales e Historial de Facturas del Suscriptor */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <form
+          onSubmit={handleSaveBillingProfile}
+          className="rounded-lg border border-gray-300 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900"
+        >
+          <div className="flex items-center gap-2.5 border-b border-gray-200 pb-3 dark:border-gray-800">
+            <FileText className="size-4.5 text-[#0099ff]" />
+            <div>
+              <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
+                Datos Fiscales y de Facturación
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Se utilizan para emitir tus comprobantes y facturas.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Razón Social / Nombre fiscal
+              </label>
+              <input
+                type="text"
+                value={billingName}
+                onChange={(e) => setBillingName(e.target.value)}
+                placeholder="Ej. Agencia Growth S.A."
+                className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Tax ID / RUC / CPF / CNPJ / NIF
+              </label>
+              <input
+                type="text"
+                value={taxId}
+                onChange={(e) => setTaxId(e.target.value)}
+                placeholder="Documento fiscal"
+                className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                País
+              </label>
+              <input
+                type="text"
+                value={billingCountry}
+                onChange={(e) => setBillingCountry(e.target.value)}
+                placeholder="Chile, Brasil, México, España..."
+                className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Dirección fiscal
+              </label>
+              <input
+                type="text"
+                value={billingAddress}
+                onChange={(e) => setBillingAddress(e.target.value)}
+                placeholder="Calle, ciudad, código postal"
+                className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 flex justify-end">
+            <button
+              type="submit"
+              disabled={savingTax}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0099ff] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0088e6] disabled:opacity-60 cursor-pointer"
+            >
+              <Save className="size-3.5" />
+              <span>{savingTax ? "Guardando..." : "Guardar datos fiscales"}</span>
+            </button>
+          </div>
+        </form>
+
+        <div className="rounded-lg border border-gray-300 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
+          <div className="flex items-center gap-2.5 border-b border-gray-200 pb-3 dark:border-gray-800">
+            <Receipt className="size-4.5 text-[#0099ff]" />
+            <div>
+              <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
+                Historial de Pagos y Facturas
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                Comprobantes y recibos emitidos en tu cuenta.
+              </p>
+            </div>
+          </div>
+
+          {invoices.length === 0 ? (
+            <div className="mt-6 rounded-lg border border-dashed border-gray-200 bg-gray-50/70 p-6 text-center text-xs text-gray-500 dark:border-gray-800 dark:bg-gray-800/30 dark:text-gray-400">
+              Aún no hay facturas registradas en este workspace. Tus próximos cobros aparecerán aquí para descarga directa.
+            </div>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-gray-200 text-[11px] uppercase text-gray-400 dark:border-gray-800">
+                  <tr>
+                    <th className="py-2 pr-3">Fecha</th>
+                    <th className="py-2 pr-3">Concepto</th>
+                    <th className="py-2 pr-3">Monto</th>
+                    <th className="py-2 pr-3">Estado</th>
+                    <th className="py-2 text-right">Recibo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
+                  {invoices.map((inv) => {
+                    const amount = (inv.amountCents / 100).toFixed(2);
+                    const url = inv.invoicePdfUrl || inv.hostedInvoiceUrl;
+                    return (
+                      <tr key={inv.id}>
+                        <td className="py-2.5 pr-3 text-gray-600 dark:text-gray-300">
+                          {new Date(inv.paidAt || inv.createdAt).toLocaleDateString()}
+                        </td>
+                        <td className="py-2.5 pr-3 font-medium text-gray-800 dark:text-white">
+                          {inv.description}
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-gray-900 dark:text-white">
+                          ${amount} {inv.currency}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                              inv.status === "paid"
+                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                : inv.status === "failed"
+                                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            }`}
+                          >
+                            {inv.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-right">
+                          {url ? (
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#0099ff] hover:underline"
+                            >
+                              <Download className="size-3.5" />
+                              <span>PDF</span>
+                            </a>
+                          ) : (
+                            <span className="text-gray-400">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modal de Confirmación de Cancelación */}
+      {isCancelModalOpen && (
+        <div className="fixed inset-0 z-99999 flex items-center justify-center bg-gray-900/70 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-md rounded-xl border border-gray-300 bg-white p-6 shadow-2xl dark:border-gray-800 dark:bg-gray-900">
+            <button
+              type="button"
+              onClick={() => setIsCancelModalOpen(false)}
+              className="absolute right-4 top-4 rounded-lg p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+            >
+              <X className="size-4" />
+            </button>
+            <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
+              <AlertTriangle className="size-5" />
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                Cancelar suscripción
+              </h3>
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
+              Tu workspace, leads, historial y configuración del Asistente SDR se mantendrán guardados por si decides volver. Si cancelas, las automatizaciones se detendrán al finalizar tu ciclo actual.
+            </p>
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Motivo (opcional)
+              </label>
+              <select
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              >
+                <option value="">Selecciona un motivo...</option>
+                <option value="pause">Pausa temporal de prospección</option>
+                <option value="price">Costo del plan</option>
+                <option value="features">Falta alguna integración</option>
+                <option value="other">Otro motivo</option>
+              </select>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsCancelModalOpen(false)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300"
+              >
+                Mantener mi plan
+              </button>
+              {billingInfo?.paymentProviderConfigured && billingInfo?.customerPortalUrl ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = billingInfo.customerPortalUrl!;
+                    setIsCancelModalOpen(false);
+                    openBillingPortal(url, t("noticeCancelPortal"));
+                  }}
+                  className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                >
+                  Continuar al portal
+                </button>
+              ) : (
+                <Link
+                  href="/support"
+                  onClick={() => setIsCancelModalOpen(false)}
+                  className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+                >
+                  Solicitar baja en Soporte
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Preguntas Frecuentes / Detalles de Slots */}
       <div className="rounded-lg border border-gray-300 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">

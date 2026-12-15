@@ -15,11 +15,15 @@ import {
   ShieldCheck,
   AlertTriangle,
   Trash2,
+  Receipt,
+  Users,
+  Mail,
+  Plus,
 } from "lucide-react";
 import { getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier, SaaSUser, SubscriptionStatus, UserRole } from "@/lib/saas/types";
 
-export type UserModalTab = "profile" | "billing" | "security";
+export type UserModalTab = "profile" | "billing" | "activity" | "team" | "security";
 
 interface UserManagementModalProps {
   user: SaaSUser;
@@ -69,11 +73,23 @@ export function UserManagementModal({
   const [billingPeriod, setBillingPeriod] = useState<string>(user.billingPeriod || "monthly");
   const [nextBillingDate, setNextBillingDate] = useState(user.nextBillingDate || "");
   const [paymentMethodLabel, setPaymentMethodLabel] = useState(user.paymentMethodLabel || "");
+  const [paymentMethodExp, setPaymentMethodExp] = useState(user.paymentMethodExp || "");
+  const [billingProvider, setBillingProvider] = useState(user.billingProvider || "manual");
   const [lemonSubscriptionId, setLemonSubscriptionId] = useState(user.lemonSubscriptionId || "");
   const [lemonCustomerId, setLemonCustomerId] = useState(user.lemonCustomerId || "");
   const [billingName, setBillingName] = useState(user.billingName || "");
   const [taxId, setTaxId] = useState(user.taxId || "");
   const [billingAddress, setBillingAddress] = useState(user.billingAddress || "");
+
+  // Actividad (Facturas, Emails, Equipo)
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [invoices, setInvoices] = useState<Array<{ id: string; amountCents: number; currency: string; status: string; description: string; paidAt?: string | null; createdAt: string }>>([]);
+  const [emailLogs, setEmailLogs] = useState<Array<{ id: string; recipient: string; template: string; subject: string; status: string; errorMessage?: string | null; createdAt: string }>>([]);
+  const [teamMembers, setTeamMembers] = useState<Array<{ id: string; email: string; name: string; assignedAccountId: string | null; hasPassword: boolean }>>([]);
+  const [linkedinAccounts, setLinkedinAccounts] = useState<Array<{ id: string; name: string; status: string }>>([]);
+  const [newInvAmount, setNewInvAmount] = useState("40");
+  const [newInvDesc, setNewInvDesc] = useState("Pago mensual de suscripción");
+  const [creatingInv, setCreatingInv] = useState(false);
 
   // Seguridad / Contraseña
   const [hasPassword, setHasPassword] = useState(Boolean(user.hasPassword));
@@ -88,6 +104,89 @@ export function UserManagementModal({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab, user.id]);
+
+  const loadActivity = async () => {
+    setActivityLoading(true);
+    try {
+      const res = await fetch(`/api/saas/subscribers/activity?userId=${encodeURIComponent(user.id)}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setInvoices(Array.isArray(data.invoices) ? data.invoices : []);
+        setEmailLogs(Array.isArray(data.emailLogs) ? data.emailLogs : []);
+        setTeamMembers(Array.isArray(data.teamMembers) ? data.teamMembers : []);
+        setLinkedinAccounts(Array.isArray(data.linkedinAccounts) ? data.linkedinAccounts : []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setActivityLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "activity" || activeTab === "team") {
+      void loadActivity();
+    }
+  }, [activeTab, user.id]);
+
+  const handleCreateManualInvoice = async () => {
+    setCreatingInv(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch("/api/saas/subscribers/activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_invoice",
+          userId: user.id,
+          amountUsd: Number(newInvAmount || 0),
+          description: newInvDesc,
+          provider: billingProvider,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo registrar el pago.");
+      }
+      setSuccessMsg("Pago/factura registrado en el historial.");
+      await loadActivity();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Error registrando factura.");
+    } finally {
+      setCreatingInv(false);
+    }
+  };
+
+  const handleResetMemberPassword = async (memberId: string, memberEmail: string) => {
+    setPwdLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch("/api/saas/subscribers/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: memberId,
+          action: "generate_reset_link",
+          sendEmail: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Error generando enlace.");
+      setSuccessMsg(
+        data.emailSent
+          ? `Enlace de acceso enviado a ${memberEmail}.`
+          : `Enlace generado para ${memberEmail}: ${data.resetUrl}`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Error enviando enlace al miembro.");
+    } finally {
+      setPwdLoading(false);
+    }
+  };
 
   const handleSaveProfileAndBilling = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,6 +213,8 @@ export function UserManagementModal({
           billingPeriod,
           nextBillingDate,
           paymentMethodLabel,
+          paymentMethodExp,
+          billingProvider,
           lemonSubscriptionId,
           lemonCustomerId,
           billingName,
@@ -282,11 +383,13 @@ export function UserManagementModal({
         </div>
 
         {/* Pestañas */}
-        <div className="flex border-b border-gray-200 bg-gray-50/70 px-6 dark:border-gray-800 dark:bg-gray-950/40">
+        <div className="flex overflow-x-auto border-b border-gray-200 bg-gray-50/70 px-6 dark:border-gray-800 dark:bg-gray-950/40">
           {[
-            { id: "profile" as const, label: "Perfil y Datos", icon: User },
-            { id: "billing" as const, label: "Suscripción y Pagos", icon: CreditCard },
-            { id: "security" as const, label: "Seguridad y Contraseña", icon: KeyRound },
+            { id: "profile" as const, label: "Perfil", icon: User },
+            { id: "billing" as const, label: "Suscripción", icon: CreditCard },
+            { id: "activity" as const, label: "Pagos y Emails", icon: Receipt },
+            { id: "team" as const, label: "Equipo", icon: Users },
+            { id: "security" as const, label: "Seguridad", icon: KeyRound },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -329,7 +432,7 @@ export function UserManagementModal({
         </div>
 
         {/* Contenido */}
-        {activeTab !== "security" ? (
+        {activeTab === "profile" || activeTab === "billing" ? (
           <form onSubmit={handleSaveProfileAndBilling} className="px-6 pb-6 pt-2 space-y-4">
             {activeTab === "profile" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -531,6 +634,31 @@ export function UserManagementModal({
                       />
                     </div>
                     <div>
+                      <label className={labelCls}>Proveedor / Pasarela de pagos</label>
+                      <select
+                        value={billingProvider}
+                        onChange={(e) => setBillingProvider(e.target.value)}
+                        className={inputCls}
+                      >
+                        <option value="manual">Manual / Transferencia</option>
+                        <option value="stripe">Stripe</option>
+                        <option value="paddle">Paddle</option>
+                        <option value="mercadopago">MercadoPago</option>
+                        <option value="lemonsqueezy">Lemon Squeezy</option>
+                        <option value="other">Otra pasarela</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Vencimiento tarjeta (MM/AA)</label>
+                      <input
+                        type="text"
+                        placeholder="08/28"
+                        value={paymentMethodExp}
+                        onChange={(e) => setPaymentMethodExp(e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
                       <label className={labelCls}>Subscription ID (Pasarela)</label>
                       <input
                         type="text"
@@ -572,6 +700,195 @@ export function UserManagementModal({
               </button>
             </div>
           </form>
+        ) : activeTab === "activity" ? (
+          <div className="px-6 pb-6 pt-2 space-y-5 max-h-[70vh] overflow-y-auto">
+            {/* Registrar pago manual */}
+            <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+              <p className="text-xs font-bold text-gray-900 dark:text-white mb-2.5">
+                Registrar pago / factura manual
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={newInvAmount}
+                  onChange={(e) => setNewInvAmount(e.target.value)}
+                  placeholder="Monto USD"
+                  className={inputCls}
+                />
+                <input
+                  type="text"
+                  value={newInvDesc}
+                  onChange={(e) => setNewInvDesc(e.target.value)}
+                  placeholder="Concepto"
+                  className={`${inputCls} sm:col-span-2`}
+                />
+                <button
+                  type="button"
+                  disabled={creatingInv}
+                  onClick={handleCreateManualInvoice}
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#0099ff] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0088e6] disabled:opacity-50 cursor-pointer"
+                >
+                  <Plus className="size-3.5" />
+                  <span>{creatingInv ? "Guardando..." : "Registrar"}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Lista de facturas */}
+            <div>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
+                Historial de pagos ({invoices.length})
+              </h4>
+              {activityLoading ? (
+                <p className="text-xs text-gray-400">Cargando...</p>
+              ) : invoices.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-gray-200 p-3 text-xs text-gray-500 dark:border-gray-800">
+                  Sin facturas registradas aún.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+                  {invoices.map((inv) => (
+                    <div key={inv.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                      <div>
+                        <div className="font-semibold text-gray-900 dark:text-white">{inv.description}</div>
+                        <div className="text-[11px] text-gray-500">
+                          {new Date(inv.paidAt || inv.createdAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-bold text-gray-900 dark:text-white">
+                          ${(inv.amountCents / 100).toFixed(2)} {inv.currency}
+                        </div>
+                        <span className="text-[10px] uppercase text-emerald-600">{inv.status}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Logs de correos */}
+            <div>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
+                Correos enviados por Resend ({emailLogs.length})
+              </h4>
+              {emailLogs.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-gray-200 p-3 text-xs text-gray-500 dark:border-gray-800">
+                  Sin registros de correos aún.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+                  {emailLogs.map((log) => (
+                    <div key={log.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                      <div className="min-w-0 pr-3">
+                        <div className="truncate font-semibold text-gray-900 dark:text-white">
+                          {log.subject}
+                        </div>
+                        <div className="text-[11px] text-gray-500">
+                          {log.template} · {new Date(log.createdAt).toLocaleString()}
+                        </div>
+                        {log.errorMessage && (
+                          <div className="text-[11px] text-rose-500">{log.errorMessage}</div>
+                        )}
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                          log.status === "sent"
+                            ? "bg-emerald-500/10 text-emerald-600"
+                            : log.status === "failed"
+                            ? "bg-rose-500/10 text-rose-600"
+                            : "bg-amber-500/10 text-amber-600"
+                        }`}
+                      >
+                        {log.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end border-t border-gray-200 pt-3 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-gray-200 px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : activeTab === "team" ? (
+          <div className="px-6 pb-6 pt-2 space-y-5 max-h-[70vh] overflow-y-auto">
+            <div>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
+                Operadores / Miembros de equipo ({teamMembers.length})
+              </h4>
+              {activityLoading ? (
+                <p className="text-xs text-gray-400">Cargando...</p>
+              ) : teamMembers.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-gray-200 p-3 text-xs text-gray-500 dark:border-gray-800">
+                  Este workspace no tiene miembros invitados.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+                  {teamMembers.map((m) => (
+                    <div key={m.id} className="flex items-center justify-between px-3 py-2.5 text-xs">
+                      <div>
+                        <div className="font-semibold text-gray-900 dark:text-white">{m.name}</div>
+                        <div className="text-[11px] text-gray-500">
+                          {m.email} · {m.hasPassword ? "Activo" : "Sin contraseña"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={pwdLoading}
+                        onClick={() => handleResetMemberPassword(m.id, m.email)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#0099ff]/30 bg-[#0099ff]/10 px-2.5 py-1 text-[11px] font-semibold text-[#0099ff] hover:bg-[#0099ff]/20 cursor-pointer"
+                      >
+                        <Mail className="size-3" />
+                        <span>Enviar acceso</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-500">
+                Cuentas de LinkedIn conectadas ({linkedinAccounts.length})
+              </h4>
+              {linkedinAccounts.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-gray-200 p-3 text-xs text-gray-500 dark:border-gray-800">
+                  Sin cuentas de LinkedIn conectadas aún.
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+                  {linkedinAccounts.map((acc) => (
+                    <div key={acc.id} className="flex items-center justify-between px-3 py-2 text-xs">
+                      <span className="font-medium text-gray-900 dark:text-white">{acc.name}</span>
+                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
+                        {acc.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end border-t border-gray-200 pt-3 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-gray-200 px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 cursor-pointer"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="px-6 pb-6 pt-2 space-y-5">
             {/* Estado de contraseña */}

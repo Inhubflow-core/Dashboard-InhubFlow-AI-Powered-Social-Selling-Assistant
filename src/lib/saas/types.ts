@@ -46,6 +46,10 @@ export interface SaaSUser {
   assignedAccountId?: string | null;
   lemonSubscriptionId?: string | null;
   lemonCustomerId?: string | null;
+  billingProvider?: string;
+  providerCustomerId?: string | null;
+  providerSubscriptionId?: string | null;
+  cancelAtPeriodEnd?: boolean;
   billingPeriod?: "monthly" | "yearly" | "annual" | "courtesy";
   phone?: string;
   country?: string;
@@ -53,6 +57,7 @@ export interface SaaSUser {
   billingName?: string;
   billingAddress?: string;
   paymentMethodLabel?: string;
+  paymentMethodExp?: string;
   nextBillingDate?: string;
   adminNotes?: string;
   hasPassword?: boolean;
@@ -106,6 +111,10 @@ export interface GlobalSaaSStats {
   starterCount: number;
   growthCount: number;
   businessCount: number;
+  estimatedMrrUsd?: number;
+  pastDueCount?: number;
+  trialCount?: number;
+  courtesyCount?: number;
 }
 
 export interface SwitchableAccountItem {

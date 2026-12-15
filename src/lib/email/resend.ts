@@ -1,4 +1,5 @@
 import "server-only";
+import { recordEmailLog } from "@/lib/billing/billing-db";
 
 export interface SendEmailInput {
   to: string | string[];
@@ -6,6 +7,8 @@ export interface SendEmailInput {
   html: string;
   text?: string;
   replyTo?: string;
+  template?: string;
+  workspaceId?: string;
 }
 
 export interface SendEmailResult {
@@ -58,7 +61,16 @@ function renderBrandedEmailLayout(title: string, bodyHtml: string): string {
 
 export async function sendResendEmail(input: SendEmailInput): Promise<SendEmailResult> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
+  const recipientStr = Array.isArray(input.to) ? input.to.join(", ") : input.to;
   if (!apiKey) {
+    recordEmailLog({
+      workspaceId: input.workspaceId,
+      recipient: recipientStr,
+      template: input.template || "general",
+      subject: input.subject,
+      status: "skipped",
+      errorMessage: "RESEND_API_KEY no configurada.",
+    });
     return { ok: false, skipped: true, error: "RESEND_API_KEY no configurada." };
   }
 
@@ -83,13 +95,37 @@ export async function sendResendEmail(input: SendEmailInput): Promise<SendEmailR
     if (!res.ok) {
       const msg = data?.message || data?.error?.message || `HTTP ${res.status}`;
       console.error("[Resend] Error enviando email:", msg);
+      recordEmailLog({
+        workspaceId: input.workspaceId,
+        recipient: recipientStr,
+        template: input.template || "general",
+        subject: input.subject,
+        status: "failed",
+        errorMessage: msg,
+      });
       return { ok: false, error: msg };
     }
 
+    recordEmailLog({
+      workspaceId: input.workspaceId,
+      recipient: recipientStr,
+      template: input.template || "general",
+      subject: input.subject,
+      status: "sent",
+      resendId: data.id || null,
+    });
     return { ok: true, id: data.id };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[Resend] Error de red:", msg);
+    recordEmailLog({
+      workspaceId: input.workspaceId,
+      recipient: recipientStr,
+      template: input.template || "general",
+      subject: input.subject,
+      status: "failed",
+      errorMessage: msg,
+    });
     return { ok: false, error: msg };
   }
 }
@@ -126,6 +162,7 @@ export async function sendPasswordResetEmail(params: {
     subject: "Restablece tu contraseña de InhubFlow",
     html,
     text: `Restablece tu contraseña de InhubFlow usando este enlace (válido por 1 hora): ${params.resetUrl}`,
+    template: "password_reset",
   });
 }
 
@@ -160,6 +197,7 @@ export async function sendTeamInviteEmail(params: {
     subject: `Invitación al equipo de ${params.companyName || "InhubFlow"}`,
     html,
     text: `${params.inviterName || "Tu Administrador"} te invitó a ${params.companyName || "InhubFlow"}. Activa tu acceso en: ${params.activateUrl}`,
+    template: "team_invite",
   });
 }
 
@@ -195,6 +233,8 @@ export async function sendSupportTicketNotificationEmail(params: {
     subject: `[Soporte ${params.ticketId}] ${params.subject}`,
     html,
     replyTo: params.userEmail || undefined,
+    template: "support_ticket",
+    workspaceId: params.workspaceId,
   });
 }
 
@@ -311,5 +351,6 @@ export async function sendSubscriptionWelcomeEmail(params: {
     html,
     text: `${copy.heading} (${params.planName} - ${params.slots} slots). ${copy.emailLabel}: ${params.to}. ${copy.ctaBtn}: ${params.activateUrl}`,
     replyTo: supportEmail,
+    template: "welcome",
   });
 }

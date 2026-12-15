@@ -58,6 +58,13 @@ function SettingsContent() {
   const [isSaving, setIsSaving] = useState(false);
   const [sessionLabel, setSessionLabel] = useState("Navegador Web • Sesión actual");
 
+  // Estados de Cambio de Contraseña
+  const [currentPwd, setCurrentPwd] = useState("");
+  const [newPwd, setNewPwd] = useState("");
+  const [confirmPwd, setConfirmPwd] = useState("");
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -210,6 +217,40 @@ function SettingsContent() {
       } catch {}
       setNotice(t("apiKeyRegenerateError"));
       setTimeout(() => setNotice(null), 3000);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdFeedback(null);
+    if (newPwd.length < 8) {
+      setPwdFeedback({ ok: false, text: "La nueva contraseña debe tener al menos 8 caracteres." });
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      setPwdFeedback({ ok: false, text: "Las contraseñas nuevas no coinciden." });
+      return;
+    }
+    setChangingPwd(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: currentPwd, newPassword: newPwd }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setPwdFeedback({ ok: false, text: data.error || "No se pudo cambiar la contraseña." });
+        return;
+      }
+      setCurrentPwd("");
+      setNewPwd("");
+      setConfirmPwd("");
+      setPwdFeedback({ ok: true, text: "Contraseña actualizada correctamente." });
+    } catch {
+      setPwdFeedback({ ok: false, text: "Error de red al cambiar la contraseña." });
+    } finally {
+      setChangingPwd(false);
     }
   };
 
@@ -595,6 +636,90 @@ function SettingsContent() {
               </div>
             </div>
           </div>
+
+          {/* Cambiar contraseña de acceso */}
+          <form
+            onSubmit={handleChangePassword}
+            className="rounded-lg border border-gray-300 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900"
+          >
+            <div className="flex items-center gap-3 border-b border-gray-300 pb-4 dark:border-gray-800">
+              <div className="flex size-10 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
+                <Lock className="size-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
+                  Cambiar contraseña de acceso
+                </h3>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  Actualiza tu contraseña personal para iniciar sesión en InhubFlow.
+                </p>
+              </div>
+            </div>
+
+            {pwdFeedback && (
+              <div
+                className={`mt-4 rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
+                  pwdFeedback.ok
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                {pwdFeedback.text}
+              </div>
+            )}
+
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Contraseña actual
+                </label>
+                <input
+                  type="password"
+                  value={currentPwd}
+                  onChange={(e) => setCurrentPwd(e.target.value)}
+                  placeholder="••••••••"
+                  className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-xs text-gray-900 focus:outline-hidden dark:border-gray-800 dark:bg-gray-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Nueva contraseña (mín. 8)
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPwd}
+                  onChange={(e) => setNewPwd(e.target.value)}
+                  placeholder="••••••••"
+                  className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-xs text-gray-900 focus:outline-hidden dark:border-gray-800 dark:bg-gray-950 dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Confirmar nueva contraseña
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={confirmPwd}
+                  onChange={(e) => setConfirmPwd(e.target.value)}
+                  placeholder="••••••••"
+                  className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white p-2.5 text-xs text-gray-900 focus:outline-hidden dark:border-gray-800 dark:bg-gray-950 dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-4 flex justify-end">
+              <button
+                type="submit"
+                disabled={changingPwd}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0099ff] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0088e6] disabled:opacity-60 cursor-pointer"
+              >
+                <Save className="size-3.5" />
+                <span>{changingPwd ? "Actualizando..." : "Actualizar contraseña"}</span>
+              </button>
+            </div>
+          </form>
 
           {/* Sesiones Activas */}
           <div className="rounded-lg border border-gray-300 bg-white p-6 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">

@@ -496,6 +496,15 @@ function ensureSaasSubscribersSchema(db: Database.Database): void {
     ["payment_method_label", "TEXT"],
     ["next_billing_date", "TEXT"],
     ["admin_notes", "TEXT"],
+    ["billing_provider", "TEXT"],
+    ["provider_customer_id", "TEXT"],
+    ["provider_subscription_id", "TEXT"],
+    ["cancel_at_period_end", "INTEGER DEFAULT 0"],
+    ["trial_ends_at", "TEXT"],
+    ["grace_period_ends_at", "TEXT"],
+    ["payment_method_brand", "TEXT"],
+    ["payment_method_last4", "TEXT"],
+    ["payment_method_exp", "TEXT"],
   ];
   for (const [colName, colType] of extraCols) {
     if (!existingCols.has(colName)) {
@@ -530,6 +539,38 @@ function ensureSaasSubscribersSchema(db: Database.Database): void {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_support_tickets_ws ON support_tickets_v2(workspace_id);
+
+    CREATE TABLE IF NOT EXISTS billing_invoices_v2 (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT 'manual',
+      provider_invoice_id TEXT,
+      amount_cents INTEGER NOT NULL DEFAULT 0,
+      currency TEXT NOT NULL DEFAULT 'USD',
+      status TEXT NOT NULL DEFAULT 'paid',
+      description TEXT NOT NULL DEFAULT '',
+      invoice_pdf_url TEXT,
+      hosted_invoice_url TEXT,
+      period_start TEXT,
+      period_end TEXT,
+      paid_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_billing_invoices_ws ON billing_invoices_v2(workspace_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS email_logs_v2 (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT,
+      recipient TEXT NOT NULL,
+      template TEXT NOT NULL DEFAULT 'general',
+      subject TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'sent',
+      resend_id TEXT,
+      error_message TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_logs_recipient ON email_logs_v2(recipient, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_email_logs_ws ON email_logs_v2(workspace_id, created_at DESC);
   `);
 
   const countRow = db.prepare("SELECT COUNT(*) as total FROM saas_subscribers").get() as { total: number };
