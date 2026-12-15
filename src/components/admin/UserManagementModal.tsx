@@ -198,6 +198,37 @@ export function UserManagementModal({
     }
   };
 
+  const handleSendWelcomeEmail = async () => {
+    setPwdLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await fetch("/api/saas/subscribers/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: user.id,
+          action: "send_welcome_email",
+          sendEmail: sendResetEmail,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo generar el enlace de bienvenida.");
+      }
+      setResetUrl(data.activationUrl || null);
+      setSuccessMsg(
+        data.emailSent
+          ? `Correo de bienvenida enviado a ${user.email} (enlace válido 72h).`
+          : "Enlace de bienvenida/activación generado (válido 72h). Cópialo y compártelo con el cliente."
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Error enviando correo de bienvenida.");
+    } finally {
+      setPwdLoading(false);
+    }
+  };
+
   const handleClearPassword = async () => {
     if (!confirm(`¿Seguro que deseas quitar la contraseña actual de ${user.email}?`)) return;
     setPwdLoading(true);
@@ -466,7 +497,7 @@ export function UserManagementModal({
 
                 <div className="border-t border-gray-200 pt-3 dark:border-gray-800">
                   <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                    Datos Fiscales y Pasarela (Lemon Squeezy)
+                    Datos Fiscales y Pasarela de Pagos
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -500,7 +531,7 @@ export function UserManagementModal({
                       />
                     </div>
                     <div>
-                      <label className={labelCls}>Lemon Squeezy Subscription ID</label>
+                      <label className={labelCls}>Subscription ID (Pasarela)</label>
                       <input
                         type="text"
                         placeholder="sub_..."
@@ -510,7 +541,7 @@ export function UserManagementModal({
                       />
                     </div>
                     <div>
-                      <label className={labelCls}>Lemon Squeezy Customer ID</label>
+                      <label className={labelCls}>Customer ID (Pasarela)</label>
                       <input
                         type="text"
                         placeholder="cus_..."
@@ -647,7 +678,7 @@ export function UserManagementModal({
                 <span>Intentar enviar automáticamente por correo a {user.email}</span>
               </label>
 
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={pwdLoading}
@@ -655,7 +686,16 @@ export function UserManagementModal({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#0099ff]/40 bg-[#0099ff]/10 px-4 py-2 text-xs font-semibold text-[#0070cc] hover:bg-[#0099ff]/20 dark:text-[#70c4ff] disabled:opacity-50 cursor-pointer"
                 >
                   <Link2 className="size-3.5" />
-                  <span>{pwdLoading ? "Generando..." : "Generar enlace de reseteo"}</span>
+                  <span>{pwdLoading ? "Generando..." : "Generar enlace de reseteo (24h)"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pwdLoading}
+                  onClick={handleSendWelcomeEmail}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 disabled:opacity-50 cursor-pointer"
+                >
+                  <Link2 className="size-3.5" />
+                  <span>{pwdLoading ? "Enviando..." : "Enviar bienvenida / activación (72h)"}</span>
                 </button>
               </div>
 

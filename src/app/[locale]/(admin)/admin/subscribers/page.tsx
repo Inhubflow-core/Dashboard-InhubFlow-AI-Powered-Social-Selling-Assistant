@@ -61,7 +61,11 @@ export default function AdminSubscribersPage() {
   const [newCompany, setNewCompany] = useState("");
   const [newPlan, setNewPlan] = useState<PlanTier>("starter");
   const [newSlots, setNewSlots] = useState<number>(1);
+  const [newStatus, setNewStatus] = useState<SubscriptionStatus>("active");
+  const [newBillingPeriod, setNewBillingPeriod] = useState<string>("monthly");
   const [newPassword, setNewPassword] = useState("");
+  const [sendWelcomeEmailOnCreate, setSendWelcomeEmailOnCreate] = useState(true);
+  const [sendingWelcomeId, setSendingWelcomeId] = useState<string | null>(null);
   const [formError, setFormError] = useState("");
 
   // Formulario de Edición
@@ -133,7 +137,10 @@ export default function AdminSubscribersPage() {
           companyName: newCompany,
           planTier: newPlan,
           slotsLimit: newSlots,
+          subscriptionStatus: newStatus,
+          billingPeriod: newBillingPeriod,
           initialPassword: newPassword.trim() || undefined,
+          sendWelcomeEmail: sendWelcomeEmailOnCreate,
         }),
       });
       const data = await res.json();
@@ -149,9 +156,19 @@ export default function AdminSubscribersPage() {
       setNewCompany("");
       setNewPlan("starter");
       setNewSlots(1);
+      setNewStatus("active");
+      setNewBillingPeriod("monthly");
       setNewPassword("");
-      setNotice(t("noticeCreated", { company: newCompany, slots: newSlots }));
-      setTimeout(() => setNotice(null), 3500);
+      setSendWelcomeEmailOnCreate(true);
+
+      const baseMsg = t("noticeCreated", { company: newCompany, slots: newSlots });
+      const emailSuffix = data.welcomeEmailSent
+        ? ` · Correo de bienvenida enviado a ${newEmail}.`
+        : sendWelcomeEmailOnCreate && data.activationUrl
+        ? ` · Resend no configurado/fallido; enlace de activación listo en Seguridad.`
+        : "";
+      setNotice(`${baseMsg}${emailSuffix}`);
+      setTimeout(() => setNotice(null), 5000);
     } catch (err: any) {
       setFormError(err.message || t("errorGeneric"));
     }
@@ -294,6 +311,41 @@ export default function AdminSubscribersPage() {
     switchUser(userId);
     setNotice(t("noticeSwitched", { email }));
     setTimeout(() => setNotice(null), 3000);
+  };
+
+  const handleResendWelcome = async (userId: string, email: string) => {
+    setSendingWelcomeId(userId);
+    try {
+      const res = await fetch("/api/saas/subscribers/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId,
+          action: "send_welcome_email",
+          sendEmail: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "No se pudo generar el correo de bienvenida.");
+      }
+      if (data.emailSent) {
+        setNotice(`Correo de bienvenida enviado a ${email} (enlace válido 72h).`);
+      } else {
+        if (data.activationUrl && typeof navigator !== "undefined") {
+          navigator.clipboard?.writeText(data.activationUrl).catch(() => {});
+        }
+        setNotice(
+          `Enlace de activación (72h) generado para ${email}${data.activationUrl ? " y copiado al portapapeles" : ""}.`
+        );
+      }
+      setTimeout(() => setNotice(null), 4500);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Error reenviando bienvenida.");
+      setTimeout(() => setNotice(null), 4500);
+    } finally {
+      setSendingWelcomeId(null);
+    }
   };
 
   return (
@@ -607,7 +659,14 @@ export default function AdminSubscribersPage() {
                             : t("multipleSlots", { count: u.slotsLimit })}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {t("accountsInUse", { count: capacity.usedSlots })}
+                          {t("accountsInUse", {
+                            count:
+                              typeof (u as unknown as { connectedAccountsCount?: number })
+                                .connectedAccountsCount === "number"
+                                ? (u as unknown as { connectedAccountsCount: number })
+                                    .connectedAccountsCount
+                                : capacity.usedSlots,
+                          })}
                         </div>
                         {Number((u as unknown as { teamMembersCount?: number }).teamMembersCount || 0) > 0 && (
                           <div className="text-[11px] font-medium text-[#0099ff]">
@@ -672,6 +731,19 @@ export default function AdminSubscribersPage() {
                             >
                               <ExternalLink className="size-3.5" />
                               <span>Entrar</span>
+                            </button>
+                          )}
+
+                          {/* Reenviar correo de bienvenida / activación */}
+                          {!isSuper && (
+                            <button
+                              type="button"
+                              disabled={sendingWelcomeId === u.id}
+                              onClick={() => handleResendWelcome(u.id, u.email)}
+                              title="Enviar / reenviar correo de bienvenida y activación (72h)"
+                              className="rounded-lg p-1.5 text-gray-500 hover:bg-[#0099ff]/10 hover:text-[#0099ff] disabled:opacity-50 dark:text-gray-400 cursor-pointer"
+                            >
+                              <Mail className="size-4" />
                             </button>
                           )}
 
@@ -803,18 +875,58 @@ export default function AdminSubscribersPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Estado inicial
+                  </label>
+                  <select
+                    value={newStatus}
+                    onChange={(e) => setNewStatus(e.target.value as SubscriptionStatus)}
+                    className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="active">Activa</option>
+                    <option value="trial">Prueba (Trial)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    Ciclo / Modalidad
+                  </label>
+                  <select
+                    value={newBillingPeriod}
+                    onChange={(e) => setNewBillingPeriod(e.target.value)}
+                    className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="monthly">Mensual</option>
+                    <option value="courtesy">Cortesía / Partner (Sin cobro)</option>
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
                   Contraseña inicial (opcional, mín. 8 caracteres)
                 </label>
                 <input
                   type="text"
-                  placeholder="Dejar vacío si el usuario la creará después"
+                  placeholder="Dejar vacío si el usuario la creará desde el correo"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3.5 py-2 text-xs font-mono text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 />
               </div>
+
+              <label className="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendWelcomeEmailOnCreate}
+                  onChange={(e) => setSendWelcomeEmailOnCreate(e.target.checked)}
+                  className="rounded border-gray-300 text-[#0099ff] focus:ring-[#0099ff]"
+                />
+                <span>Enviar correo de bienvenida con enlace de activación (Resend · 72h)</span>
+              </label>
 
               <div className="mt-6 flex justify-end gap-3 border-t border-gray-300 pt-4 dark:border-gray-800">
                 <button

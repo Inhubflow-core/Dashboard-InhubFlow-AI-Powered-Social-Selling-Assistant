@@ -12,9 +12,10 @@ import {
   ArrowRight,
   Layers,
 } from "lucide-react";
-import { OFFICIAL_PLANS_LIST } from "@/lib/saas/plans";
+import { OFFICIAL_PLANS_LIST, getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier } from "@/lib/saas/types";
 import { useAuth } from "@/context/AuthContext";
+import { useRouter } from "@/i18n/navigation";
 
 interface PlanUpgradeModalProps {
   isOpen: boolean;
@@ -28,14 +29,34 @@ export default function PlanUpgradeModal({
   reason = "capacity_reached",
 }: PlanUpgradeModalProps) {
   const t = useTranslations("planUpgradeModal");
-  const { currentUser, updateUserPlan, capacity } = useAuth();
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
+  const router = useRouter();
+  const { currentUser, updateUserPlan, capacity, isSuperAdmin } = useAuth();
+  const hasAnnualDiscount = OFFICIAL_PLANS_LIST.some((p) => p.annualPrice !== p.monthlyPrice);
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSelectPlan = (tier: PlanTier) => {
-    updateUserPlan(tier);
+  const handleSelectPlan = async (tier: PlanTier) => {
+    if (!isSuperAdmin) {
+      onClose();
+      router.push("/plans");
+      return;
+    }
+
+    const planCfg = getPlanConfig(tier);
+    updateUserPlan(tier, planCfg.slots);
+    try {
+      await fetch("/api/saas/subscribers", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: currentUser.id,
+          planTier: tier,
+          slotsLimit: planCfg.slots,
+        }),
+      });
+    } catch {}
     setSuccessNotice(t("successNotice", { tier: tier.toUpperCase() }));
     setTimeout(() => {
       setSuccessNotice(null);
@@ -78,32 +99,34 @@ export default function PlanUpgradeModal({
             {t("subtitle")}
           </p>
 
-          {/* Toggle Mensual / Anual */}
-          <div className="mt-5 inline-flex items-center rounded-lg border border-gray-300 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800/60">
-            <button
-              onClick={() => setBillingCycle("monthly")}
-              className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
-                billingCycle === "monthly"
-                  ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
-                  : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-              }`}
-            >
-              {t("monthlyBilling")}
-            </button>
-            <button
-              onClick={() => setBillingCycle("annual")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
-                billingCycle === "annual"
-                  ? "bg-[#0099ff] text-white shadow-xs"
-                  : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-              }`}
-            >
-              <span>{t("annualBilling")}</span>
-              <span className="rounded-lg bg-white/20 px-1 py-0.5 text-xs font-bold text-white">
-                {t("save20")}
-              </span>
-            </button>
-          </div>
+          {/* Toggle Mensual / Anual (solo si hay diferencia de precio anual) */}
+          {hasAnnualDiscount && (
+            <div className="mt-5 inline-flex items-center rounded-lg border border-gray-300 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800/60">
+              <button
+                onClick={() => setBillingCycle("monthly")}
+                className={`rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
+                  billingCycle === "monthly"
+                    ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
+                    : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+                }`}
+              >
+                {t("monthlyBilling")}
+              </button>
+              <button
+                onClick={() => setBillingCycle("annual")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-medium transition-colors ${
+                  billingCycle === "annual"
+                    ? "bg-[#0099ff] text-white shadow-xs"
+                    : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+                }`}
+              >
+                <span>{t("annualBilling")}</span>
+                <span className="rounded-lg bg-white/20 px-1 py-0.5 text-xs font-bold text-white">
+                  {t("save20")}
+                </span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Notificación de éxito */}

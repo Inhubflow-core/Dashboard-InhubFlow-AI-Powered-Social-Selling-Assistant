@@ -93,6 +93,18 @@ export function getTeamMemberCountsByWorkspace(): Record<string, number> {
   return map;
 }
 
+export function getConnectedAccountCountsByWorkspace(): Record<string, number> {
+  const db = getSocialSellingDb();
+  const rows = db
+    .prepare("SELECT workspace_id, COUNT(*) as total FROM linkedin_accounts_v2 GROUP BY workspace_id")
+    .all() as Array<{ workspace_id: string; total: number }>;
+  const map: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.workspace_id) map[r.workspace_id] = Number(r.total || 0);
+  }
+  return map;
+}
+
 export function getSaasSubscriberByEmail(email: string): SaaSUser | null {
   const db = getSocialSellingDb();
   const row = db
@@ -359,50 +371,68 @@ export function updateSaasSubscriber(
     return t.length > 0 ? t : null;
   };
 
-  db.prepare(`
-    UPDATE saas_subscribers
-    SET email = ?,
-        company_name = ?,
-        name = ?,
-        role = ?,
-        plan_tier = ?,
-        slots_limit = ?,
-        subscription_status = ?,
-        lemon_subscription_id = ?,
-        lemon_customer_id = ?,
-        billing_period = ?,
-        phone = ?,
-        country = ?,
-        tax_id = ?,
-        billing_name = ?,
-        billing_address = ?,
-        payment_method_label = ?,
-        next_billing_date = ?,
-        admin_notes = ?,
-        updated_at = ?
-    WHERE id = ?
-  `).run(
-    nextEmail,
-    updates.companyName !== undefined ? updates.companyName.trim() : existing.company_name,
-    updates.name !== undefined ? updates.name.trim() : existing.name,
-    nextRole,
-    nextPlan,
-    nextSlots,
-    isSuper ? "active" : updates.subscriptionStatus || existing.subscription_status,
-    optStr(updates.lemonSubscriptionId, existing.lemon_subscription_id),
-    optStr(updates.lemonCustomerId, existing.lemon_customer_id),
-    updates.billingPeriod || existing.billing_period || "monthly",
-    optStr(updates.phone, existing.phone),
-    optStr(updates.country, existing.country),
-    optStr(updates.taxId, existing.tax_id),
-    optStr(updates.billingName, existing.billing_name),
-    optStr(updates.billingAddress, existing.billing_address),
-    optStr(updates.paymentMethodLabel, existing.payment_method_label),
-    optStr(updates.nextBillingDate, existing.next_billing_date),
-    optStr(updates.adminNotes, existing.admin_notes),
-    now,
-    id
-  );
+  const nextCompanyName =
+    updates.companyName !== undefined ? updates.companyName.trim() : existing.company_name;
+  const nextStatus = isSuper ? "active" : updates.subscriptionStatus || existing.subscription_status;
+
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE saas_subscribers
+      SET email = ?,
+          company_name = ?,
+          name = ?,
+          role = ?,
+          plan_tier = ?,
+          slots_limit = ?,
+          subscription_status = ?,
+          lemon_subscription_id = ?,
+          lemon_customer_id = ?,
+          billing_period = ?,
+          phone = ?,
+          country = ?,
+          tax_id = ?,
+          billing_name = ?,
+          billing_address = ?,
+          payment_method_label = ?,
+          next_billing_date = ?,
+          admin_notes = ?,
+          updated_at = ?
+      WHERE id = ?
+    `).run(
+      nextEmail,
+      nextCompanyName,
+      updates.name !== undefined ? updates.name.trim() : existing.name,
+      nextRole,
+      nextPlan,
+      nextSlots,
+      nextStatus,
+      optStr(updates.lemonSubscriptionId, existing.lemon_subscription_id),
+      optStr(updates.lemonCustomerId, existing.lemon_customer_id),
+      updates.billingPeriod || existing.billing_period || "monthly",
+      optStr(updates.phone, existing.phone),
+      optStr(updates.country, existing.country),
+      optStr(updates.taxId, existing.tax_id),
+      optStr(updates.billingName, existing.billing_name),
+      optStr(updates.billingAddress, existing.billing_address),
+      optStr(updates.paymentMethodLabel, existing.payment_method_label),
+      optStr(updates.nextBillingDate, existing.next_billing_date),
+      optStr(updates.adminNotes, existing.admin_notes),
+      now,
+      id
+    );
+
+    if (existing.role === "client_admin") {
+      db.prepare(`
+        UPDATE saas_subscribers
+        SET company_name = ?,
+            plan_tier = ?,
+            slots_limit = ?,
+            subscription_status = ?,
+            updated_at = ?
+        WHERE parent_workspace_id = ? AND role = 'member'
+      `).run(nextCompanyName, nextPlan, nextSlots, nextStatus, now, id);
+    }
+  })();
 
   const updated = db.prepare("SELECT * FROM saas_subscribers WHERE id = ?").get(id) as SubscriberRow;
   return mapRowToUser(updated);

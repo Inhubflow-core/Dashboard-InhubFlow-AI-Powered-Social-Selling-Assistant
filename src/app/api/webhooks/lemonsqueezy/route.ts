@@ -4,6 +4,13 @@ import {
   upsertSubscriberFromLemonWebhook,
   updateSubscriberStatusFromWebhook,
 } from "@/lib/saas/subscribers-db";
+import { getPlanConfig, SAAS_PLANS } from "@/lib/saas/plans";
+import {
+  createPasswordActivationToken,
+  resolvePublicOrigin,
+  WELCOME_ACTIVATION_TTL_MS,
+} from "@/lib/auth/activation-token";
+import { isResendConfigured, sendSubscriptionWelcomeEmail } from "@/lib/email/resend";
 import type { PlanTier, SubscriptionStatus } from "@/lib/saas/types";
 
 function resolvePlanFromWebhook(customData: Record<string, any>, attributes: Record<string, any>): {
@@ -140,6 +147,29 @@ export async function POST(req: NextRequest) {
         paymentMethodLabel,
       });
 
+      if (result.action === "created" && isResendConfigured()) {
+        try {
+          const { rawToken } = createPasswordActivationToken(
+            result.user.id,
+            result.user.email,
+            WELCOME_ACTIVATION_TTL_MS
+          );
+          const origin = resolvePublicOrigin(req);
+          const planCfg = getPlanConfig(planTier);
+          await sendSubscriptionWelcomeEmail({
+            to: result.user.email,
+            name: result.user.name,
+            companyName: result.user.companyName,
+            planName: planCfg.name,
+            slots,
+            loginUrl: `${origin}/signin`,
+            activateUrl: `${origin}/reset-password?token=${encodeURIComponent(rawToken)}&welcome=1`,
+          });
+        } catch (emailErr) {
+          console.warn("[Webhook] Error enviando correo de bienvenida:", emailErr);
+        }
+      }
+
       return NextResponse.json({
         ok: true,
         received: true,
@@ -228,9 +258,21 @@ export async function GET() {
     endpoint: "/api/webhooks/lemonsqueezy",
     service: "Lemon Squeezy SaaS Billing & Multislot Provisioning",
     supportedPlans: {
-      starter: { slots: 1, priceMonthly: 40, priceAnnual: 32, variantId: "2088572" },
-      growth: { slots: 5, priceMonthly: 160, priceAnnual: 128, variantId: "2088578" },
-      business: { slots: 10, priceMonthly: 240, priceAnnual: 192, variantId: "2088581" },
+      starter: {
+        slots: SAAS_PLANS.starter.slots,
+        priceMonthly: SAAS_PLANS.starter.monthlyPrice,
+        priceAnnual: SAAS_PLANS.starter.annualPrice,
+      },
+      growth: {
+        slots: SAAS_PLANS.growth.slots,
+        priceMonthly: SAAS_PLANS.growth.monthlyPrice,
+        priceAnnual: SAAS_PLANS.growth.annualPrice,
+      },
+      business: {
+        slots: SAAS_PLANS.business.slots,
+        priceMonthly: SAAS_PLANS.business.monthlyPrice,
+        priceAnnual: SAAS_PLANS.business.annualPrice,
+      },
     },
     timestamp: new Date().toISOString(),
   });

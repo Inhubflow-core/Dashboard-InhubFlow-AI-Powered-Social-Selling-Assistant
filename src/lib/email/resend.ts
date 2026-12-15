@@ -197,3 +197,119 @@ export async function sendSupportTicketNotificationEmail(params: {
     replyTo: params.userEmail || undefined,
   });
 }
+
+const WELCOME_EMAIL_COPY = {
+  es: {
+    subject: (company: string) => `¡Bienvenido a InhubFlow! Activa tu acceso (${company})`,
+    heading: "¡Bienvenido a InhubFlow!",
+    greeting: (name: string) => `Hola <strong>${name}</strong>, tu suscripción ya está activa y tu workspace está listo para operar.`,
+    summaryTitle: "Resumen de tu cuenta",
+    planLabel: "Plan contratado",
+    slotsLabel: "Cuentas de LinkedIn",
+    emailLabel: "Correo de acceso",
+    dashboardLabel: "URL del Dashboard",
+    ctaDesc: "Haz clic en el siguiente botón para crear tu contraseña personal e ingresar de inmediato (enlace válido por 72 horas):",
+    ctaBtn: "Crear mi contraseña y entrar al Dashboard",
+    stepsTitle: "Primeros 3 pasos recomendados:",
+    step1: "1. Conecta tu cuenta de LinkedIn en Cuentas LinkedIn.",
+    step2: "2. Configura tu zona horaria y horario laboral en Ajustes.",
+    step3: "3. Activa tu primer Monitor de Señales o Campaña de Prospección.",
+    supportNote: "Si necesitas ayuda en tu onboarding, responde directamente a este correo.",
+  },
+  en: {
+    subject: (company: string) => `Welcome to InhubFlow! Activate your access (${company})`,
+    heading: "Welcome to InhubFlow!",
+    greeting: (name: string) => `Hi <strong>${name}</strong>, your subscription is now active and your workspace is ready.`,
+    summaryTitle: "Account summary",
+    planLabel: "Active plan",
+    slotsLabel: "LinkedIn accounts",
+    emailLabel: "Login email",
+    dashboardLabel: "Dashboard URL",
+    ctaDesc: "Click the button below to create your personal password and access your workspace right away (link valid for 72 hours):",
+    ctaBtn: "Create my password & enter Dashboard",
+    stepsTitle: "Recommended first 3 steps:",
+    step1: "1. Connect your LinkedIn account under LinkedIn Accounts.",
+    step2: "2. Set your timezone and working hours in Settings.",
+    step3: "3. Launch your first Intent Signal Monitor or Outreach Campaign.",
+    supportNote: "If you need help getting started, simply reply to this email.",
+  },
+  "pt-BR": {
+    subject: (company: string) => `Bem-vindo ao InhubFlow! Ative seu acesso (${company})`,
+    heading: "Bem-vindo ao InhubFlow!",
+    greeting: (name: string) => `Olá <strong>${name}</strong>, sua assinatura está ativa e seu workspace está pronto para uso.`,
+    summaryTitle: "Resumo da sua conta",
+    planLabel: "Plano contratado",
+    slotsLabel: "Contas do LinkedIn",
+    emailLabel: "E-mail de acesso",
+    dashboardLabel: "URL do Dashboard",
+    ctaDesc: "Clique no botão abaixo para criar sua senha pessoal e entrar agora mesmo (link válido por 72 horas):",
+    ctaBtn: "Criar minha senha e acessar o Dashboard",
+    stepsTitle: "Primeiros 3 passos recomendados:",
+    step1: "1. Conecte sua conta do LinkedIn em Contas LinkedIn.",
+    step2: "2. Configure seu fuso horário e horário comercial em Configurações.",
+    step3: "3. Ative seu primeiro Monitor de Sinais ou Campanha de Prospecção.",
+    supportNote: "Se precisar de ajuda no onboarding, responda diretamente a este e-mail.",
+  },
+} as const;
+
+export async function sendSubscriptionWelcomeEmail(params: {
+  to: string;
+  name?: string;
+  companyName?: string;
+  planName: string;
+  slots: number;
+  loginUrl: string;
+  activateUrl: string;
+  locale?: "es" | "en" | "pt-BR";
+}): Promise<SendEmailResult> {
+  const lang = params.locale && WELCOME_EMAIL_COPY[params.locale] ? params.locale : "es";
+  const copy = WELCOME_EMAIL_COPY[lang];
+  const safeName = escapeHtml(params.name || params.companyName || params.to.split("@")[0]);
+  const safeCompany = escapeHtml(params.companyName || "InhubFlow");
+  const safePlan = escapeHtml(params.planName);
+  const safeEmail = escapeHtml(params.to);
+  const safeLoginUrl = escapeHtml(params.loginUrl);
+  const safeActivateUrl = escapeHtml(params.activateUrl);
+  const supportEmail = process.env.SUPPORT_NOTIFY_EMAIL?.trim() || "inhubflow@gmail.com";
+
+  const html = renderBrandedEmailLayout(
+    copy.heading,
+    `
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155;">
+        ${copy.greeting(safeName)}
+      </p>
+      <div style="margin:0 0 20px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;color:#334155;">
+        <div style="font-weight:700;color:#0f172a;margin-bottom:8px;">${copy.summaryTitle} · ${safeCompany}</div>
+        <div style="margin-bottom:4px;"><strong>${copy.planLabel}:</strong> ${safePlan}</div>
+        <div style="margin-bottom:4px;"><strong>${copy.slotsLabel}:</strong> ${params.slots}</div>
+        <div style="margin-bottom:4px;"><strong>${copy.emailLabel}:</strong> ${safeEmail}</div>
+        <div><strong>${copy.dashboardLabel}:</strong> <a href="${safeLoginUrl}" style="color:#0099ff;text-decoration:none;">${safeLoginUrl}</a></div>
+      </div>
+      <p style="margin:0 0 18px;font-size:14px;line-height:1.6;color:#334155;">
+        ${copy.ctaDesc}
+      </p>
+      <p style="margin:0 0 22px;">
+        <a href="${safeActivateUrl}" style="display:inline-block;background:#0099ff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;">
+          ${copy.ctaBtn}
+        </a>
+      </p>
+      <div style="margin:0 0 16px;padding:12px 16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;font-size:12px;line-height:1.6;color:#0c4a6e;">
+        <div style="font-weight:700;margin-bottom:4px;">${copy.stepsTitle}</div>
+        <div>${copy.step1}</div>
+        <div>${copy.step2}</div>
+        <div>${copy.step3}</div>
+      </div>
+      <p style="margin:0;font-size:12px;line-height:1.5;color:#64748b;">
+        ${copy.supportNote}
+      </p>
+    `
+  );
+
+  return sendResendEmail({
+    to: params.to,
+    subject: copy.subject(params.companyName || "InhubFlow"),
+    html,
+    text: `${copy.heading} (${params.planName} - ${params.slots} slots). ${copy.emailLabel}: ${params.to}. ${copy.ctaBtn}: ${params.activateUrl}`,
+    replyTo: supportEmail,
+  });
+}

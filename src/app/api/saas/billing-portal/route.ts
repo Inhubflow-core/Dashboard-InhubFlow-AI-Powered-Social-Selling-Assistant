@@ -5,9 +5,10 @@ import {
 } from "@/lib/saas/subscribers-db";
 import { NextRequest, NextResponse } from "next/server";
 
-const DEFAULT_LEMON_PORTAL_URL =
+const DEFAULT_PORTAL_URL: string | null =
+  process.env.BILLING_PORTAL_URL?.trim() ||
   process.env.LEMONSQUEEZY_BILLING_PORTAL_URL?.trim() ||
-  "https://inhubflow.lemonsqueezy.com/billing";
+  null;
 
 async function fetchLemonJson(url: string, apiKey: string): Promise<any | null> {
   const controller = new AbortController();
@@ -51,7 +52,7 @@ export async function GET(req: NextRequest) {
       getSaasSubscriberByEmail(auth.effectiveUser.email) ||
       auth.effectiveUser;
 
-    let customerPortalUrl = DEFAULT_LEMON_PORTAL_URL;
+    let customerPortalUrl: string | null = DEFAULT_PORTAL_URL;
     let updatePaymentUrl: string | null = null;
     let nextBillingDate = subscriber.nextBillingDate || null;
     let paymentMethodLabel = subscriber.paymentMethodLabel || null;
@@ -121,10 +122,9 @@ export async function GET(req: NextRequest) {
     }
 
     const isCourtesy = Boolean(
-      subscriber.role !== "super_admin" &&
-        (subscriber.billingPeriod === "courtesy" ||
-          (!isRealSubId && subscriber.role === "client_admin"))
+      subscriber.role !== "super_admin" && subscriber.billingPeriod === "courtesy"
     );
+    const paymentProviderConfigured = Boolean(apiKey || customerPortalUrl);
 
     return NextResponse.json({
       ok: true,
@@ -134,6 +134,7 @@ export async function GET(req: NextRequest) {
         subscriptionStatus: subscriber.subscriptionStatus,
         billingPeriod: subscriber.billingPeriod || "monthly",
         isCourtesy,
+        paymentProviderConfigured,
         nextBillingDate,
         paymentMethodLabel,
         lemonSubscriptionId: subscriber.lemonSubscriptionId || null,
@@ -143,7 +144,11 @@ export async function GET(req: NextRequest) {
         endsAt,
         customerPortalUrl,
         updatePaymentUrl: updatePaymentUrl || customerPortalUrl,
-        portalMode: resolvedFromApi ? "signed_portal" : "store_portal",
+        portalMode: resolvedFromApi
+          ? "signed_portal"
+          : customerPortalUrl
+          ? "store_portal"
+          : "unconfigured",
       },
     });
   } catch (error: unknown) {

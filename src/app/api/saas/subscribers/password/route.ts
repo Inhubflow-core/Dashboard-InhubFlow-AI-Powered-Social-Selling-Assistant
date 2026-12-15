@@ -1,28 +1,26 @@
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/auth/session";
 import { hashPassword } from "@/lib/auth/password";
-import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  createPasswordActivationToken,
+  resolvePublicOrigin,
+  WELCOME_ACTIVATION_TTL_MS,
+} from "@/lib/auth/activation-token";
+import { getPlanConfig } from "@/lib/saas/plans";
 import {
   getSaasSubscriberById,
   setSubscriberPasswordHash,
 } from "@/lib/saas/subscribers-db";
-import { isResendConfigured, sendPasswordResetEmail } from "@/lib/email/resend";
+import {
+  isResendConfigured,
+  sendPasswordResetEmail,
+  sendSubscriptionWelcomeEmail,
+} from "@/lib/email/resend";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ADMIN_RESET_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
-
-function resolvePublicOrigin(req: NextRequest): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, "");
-  }
-  const proto = req.headers.get("x-forwarded-proto") || "https";
-  const host = req.headers.get("host") || "app.inhubflow.online";
-  return `${proto}://${host}`;
-}
 
 export async function POST(req: NextRequest) {
   const auth = await requireSuperAdmin(req);
@@ -70,21 +68,11 @@ export async function POST(req: NextRequest) {
 
     if (action === "generate_reset_link") {
       const sendEmail = Boolean(body?.sendEmail);
-      const rawToken = crypto.randomBytes(32).toString("hex");
-      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + ADMIN_RESET_TTL_MS);
-
-      const db = getSocialSellingDb();
-      db.transaction(() => {
-        db.prepare("DELETE FROM password_reset_tokens_v2 WHERE user_id = ? AND used_at IS NULL").run(
-          user.id
-        );
-        db.prepare(
-          `INSERT INTO password_reset_tokens_v2 (token_hash, user_id, email, expires_at, created_at)
-           VALUES (?, ?, ?, ?, ?)`
-        ).run(tokenHash, user.id, user.email, expiresAt.toISOString(), now.toISOString());
-      })();
+      const { rawToken, expiresAt } = createPasswordActivationToken(
+        user.id,
+        user.email,
+        ADMIN_RESET_TTL_MS
+      );
 
       const origin = resolvePublicOrigin(req);
       const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}`;
@@ -104,7 +92,44 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         resetUrl,
-        expiresAt: expiresAt.toISOString(),
+        expiresAt,
+        emailSent,
+        emailConfigured: isResendConfigured(),
+        emailError,
+      });
+    }
+
+    if (action === "send_welcome_email") {
+      const sendEmail = body?.sendEmail !== undefined ? Boolean(body.sendEmail) : true;
+      const { rawToken, expiresAt } = createPasswordActivationToken(
+        user.id,
+        user.email,
+        WELCOME_ACTIVATION_TTL_MS
+      );
+      const origin = resolvePublicOrigin(req);
+      const activationUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}&welcome=1`;
+      const plan = getPlanConfig(user.planTier);
+
+      let emailSent = false;
+      let emailError: string | undefined;
+      if (sendEmail && isResendConfigured()) {
+        const res = await sendSubscriptionWelcomeEmail({
+          to: user.email,
+          name: user.name,
+          companyName: user.companyName,
+          planName: plan.name,
+          slots: user.slotsLimit || plan.slots,
+          loginUrl: `${origin}/signin`,
+          activateUrl: activationUrl,
+        });
+        emailSent = res.ok;
+        if (!res.ok) emailError = res.error;
+      }
+
+      return NextResponse.json({
+        ok: true,
+        activationUrl,
+        expiresAt,
         emailSent,
         emailConfigured: isResendConfigured(),
         emailError,
@@ -112,7 +137,10 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { ok: false, error: "Acción no válida. Usa set_password, generate_reset_link o clear_password." },
+      {
+        ok: false,
+        error: "Acción no válida. Usa set_password, generate_reset_link, send_welcome_email o clear_password.",
+      },
       { status: 400 }
     );
   } catch (error: unknown) {

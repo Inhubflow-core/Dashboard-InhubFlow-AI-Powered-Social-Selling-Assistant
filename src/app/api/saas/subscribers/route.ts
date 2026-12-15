@@ -9,8 +9,15 @@ import {
   setSubscriberPasswordHash,
   getGlobalSaaSStatsFromDb,
   getTeamMemberCountsByWorkspace,
+  getConnectedAccountCountsByWorkspace,
 } from "@/lib/saas/subscribers-db";
 import { getPlanConfig } from "@/lib/saas/plans";
+import {
+  createPasswordActivationToken,
+  resolvePublicOrigin,
+  WELCOME_ACTIVATION_TTL_MS,
+} from "@/lib/auth/activation-token";
+import { isResendConfigured, sendSubscriptionWelcomeEmail } from "@/lib/email/resend";
 import type { PlanTier, SubscriptionStatus, UserRole } from "@/lib/saas/types";
 
 export async function GET(req: NextRequest) {
@@ -19,9 +26,11 @@ export async function GET(req: NextRequest) {
 
   try {
     const teamCounts = getTeamMemberCountsByWorkspace();
+    const accountCounts = getConnectedAccountCountsByWorkspace();
     const subscribers = listSaasSubscribers().map((sub) => ({
       ...sub,
       teamMembersCount: teamCounts[sub.id] || 0,
+      connectedAccountsCount: accountCounts[sub.id] || 0,
     }));
     const stats = getGlobalSaaSStatsFromDb();
 
@@ -55,9 +64,11 @@ export async function POST(req: NextRequest) {
       slotsLimit,
       subscriptionStatus,
       billingPeriod,
+      nextBillingDate,
       phone,
       country,
       initialPassword,
+      sendWelcomeEmail,
     } = body;
 
     if (!email || !companyName) {
@@ -87,24 +98,64 @@ export async function POST(req: NextRequest) {
       billingPeriod: typeof billingPeriod === "string" ? billingPeriod : "monthly",
     });
 
-    if (phone || country) {
+    if (phone || country || nextBillingDate) {
       newSubscriber =
         updateSaasSubscriber(newSubscriber.id, {
           phone: typeof phone === "string" ? phone : undefined,
           country: typeof country === "string" ? country : undefined,
+          nextBillingDate: typeof nextBillingDate === "string" ? nextBillingDate : undefined,
         }) || newSubscriber;
     }
 
-    if (typeof initialPassword === "string" && initialPassword.trim().length >= 8) {
+    const hasInitialPassword =
+      typeof initialPassword === "string" && initialPassword.trim().length >= 8;
+    if (hasInitialPassword) {
       newSubscriber =
         setSubscriberPasswordHash(newSubscriber.id, hashPassword(initialPassword.trim())) ||
         newSubscriber;
+    }
+
+    const shouldSendWelcome =
+      sendWelcomeEmail !== undefined ? Boolean(sendWelcomeEmail) : !hasInitialPassword;
+    let welcomeEmailSent = false;
+    let welcomeEmailError: string | undefined;
+    let activationUrl: string | undefined;
+
+    if (shouldSendWelcome) {
+      try {
+        const { rawToken } = createPasswordActivationToken(
+          newSubscriber.id,
+          newSubscriber.email,
+          WELCOME_ACTIVATION_TTL_MS
+        );
+        const origin = resolvePublicOrigin(req);
+        activationUrl = `${origin}/reset-password?token=${encodeURIComponent(rawToken)}&welcome=1`;
+        if (isResendConfigured()) {
+          const emailRes = await sendSubscriptionWelcomeEmail({
+            to: newSubscriber.email,
+            name: newSubscriber.name,
+            companyName: newSubscriber.companyName,
+            planName: plan.name,
+            slots,
+            loginUrl: `${origin}/signin`,
+            activateUrl: activationUrl,
+          });
+          welcomeEmailSent = emailRes.ok;
+          if (!emailRes.ok) welcomeEmailError = emailRes.error;
+        }
+      } catch (emailErr) {
+        welcomeEmailError = emailErr instanceof Error ? emailErr.message : String(emailErr);
+      }
     }
 
     return NextResponse.json(
       {
         success: true,
         user: newSubscriber,
+        welcomeEmailSent,
+        welcomeEmailError,
+        activationUrl,
+        emailConfigured: isResendConfigured(),
       },
       { status: 201 }
     );

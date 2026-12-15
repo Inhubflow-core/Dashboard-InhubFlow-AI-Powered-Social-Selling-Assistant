@@ -5,6 +5,7 @@ import DashboardPresenceTracker from "@/components/bot/DashboardPresenceTracker"
 import AppHeader from "@/layout/AppHeader";
 import AppSidebar from "@/layout/AppSidebar";
 import Backdrop from "@/layout/Backdrop";
+import SubscriptionStatusBanner from "@/components/saas/SubscriptionStatusBanner";
 import React, { Suspense } from "react";
 
 export default function AdminLayout({
@@ -34,6 +35,7 @@ export default function AdminLayout({
         <AppHeader />
         {/* Page Content */}
         <main className="w-full p-4 md:p-6 min-w-0 flex-1 bg-[#E9F0F7] dark:bg-gray-900">
+          <SubscriptionStatusBanner />
           {children}
         </main>
         <Suspense fallback={null}>

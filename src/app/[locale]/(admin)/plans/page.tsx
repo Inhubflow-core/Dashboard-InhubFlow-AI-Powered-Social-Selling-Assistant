@@ -13,6 +13,7 @@ import {
   Receipt,
   AlertTriangle,
 } from "lucide-react";
+import { Link } from "@/i18n/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { OFFICIAL_PLANS_LIST, getPlanConfig } from "@/lib/saas/plans";
 import type { PlanTier } from "@/lib/saas/types";
@@ -24,6 +25,7 @@ interface BillingPortalInfo {
   subscriptionStatus: string;
   billingPeriod: string;
   isCourtesy?: boolean;
+  paymentProviderConfigured?: boolean;
   nextBillingDate: string | null;
   paymentMethodLabel: string | null;
   lemonSubscriptionId: string | null;
@@ -31,9 +33,9 @@ interface BillingPortalInfo {
   hasLiveSubscription: boolean;
   cancelled: boolean;
   endsAt: string | null;
-  customerPortalUrl: string;
-  updatePaymentUrl: string;
-  portalMode: "signed_portal" | "store_portal";
+  customerPortalUrl: string | null;
+  updatePaymentUrl: string | null;
+  portalMode: "signed_portal" | "store_portal" | "unconfigured";
 }
 
 const LANDING_PLANS_COPY = {
@@ -75,7 +77,7 @@ const LANDING_PLANS_COPY = {
       { bold: "Posts Virales Ilimitados:", text: "crea contenido para 1 mes en minutos (texto, imagen y carruseles PDF)" },
       { bold: "Monitores de Señales de Intención Ilimitados", text: "en tiempo real (Nivel 1, 2 y 3)" },
       { bold: "Secuencias y Campañas de Prospección", text: "con delays inteligentes" },
-      { bold: "Asistente SDR de IA 24/7 Ilimitado", text: "(Respuestas y Calificación)" },
+      { bold: "Asistente SDR asistido por IA Ilimitado", text: "(Horario laboral · Respuestas y Calificación)" },
       { bold: "Smart Inbox Unificado, Pipeline CRM de 8 Etapas", text: "y Exportación CSV" },
       { bold: "Protección Anti-bloqueos", text: "con ritmos humanizados" },
     ],
@@ -118,7 +120,7 @@ const LANDING_PLANS_COPY = {
       { bold: "Unlimited Viral Posts:", text: "build 1 month of content in minutes (text, images & PDF carousels)" },
       { bold: "Unlimited Intent Signal Monitors", text: "in real time (Levels 1, 2 & 3)" },
       { bold: "Prospecting Sequences & Campaigns", text: "with smart delays" },
-      { bold: "Unlimited 24/7 AI SDR Assistant", text: "(Replies & Qualification)" },
+      { bold: "Unlimited AI-Assisted SDR Assistant", text: "(Business hours · Replies & Qualification)" },
       { bold: "Unified Smart Inbox, 8-Stage CRM Pipeline", text: "& CSV Export" },
       { bold: "Anti-Ban Protection", text: "with humanized pacing" },
     ],
@@ -161,7 +163,7 @@ const LANDING_PLANS_COPY = {
       { bold: "Posts Virais Ilimitados:", text: "crie conteúdo para 1 mês em minutos (texto, imagem e carrosséis PDF)" },
       { bold: "Monitores de Sinais de Intenção Ilimitados", text: "em tempo real (Nível 1, 2 e 3)" },
       { bold: "Sequências e Campanhas de Prospecção", text: "com delays inteligentes" },
-      { bold: "Assistente SDR de IA 24/7 Ilimitado", text: "(Respostas e Qualificação)" },
+      { bold: "Assistente SDR assistido por IA Ilimitado", text: "(Horário comercial · Respostas e Qualificação)" },
       { bold: "Smart Inbox Unificado, Pipeline CRM de 8 Etapas", text: "e Exportação CSV" },
       { bold: "Proteção Anti-bloqueios", text: "com ritmos humanizados" },
     ],
@@ -178,7 +180,8 @@ export default function PlansPricingPage() {
       ? LANDING_PLANS_COPY["pt-BR"]
       : LANDING_PLANS_COPY.es;
   const { currentUser, updateUserPlan, capacity, isSuperAdmin } = useAuth();
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
+  const hasAnnualDiscount = OFFICIAL_PLANS_LIST.some((p) => p.annualPrice !== p.monthlyPrice);
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
   const [notice, setNotice] = useState<string | null>(null);
   const [billingInfo, setBillingInfo] = useState<BillingPortalInfo | null>(null);
   const [loadingBilling, setLoadingBilling] = useState(false);
@@ -203,7 +206,8 @@ export default function PlansPricingPage() {
     };
   }, [currentUser.id, currentUser.role]);
 
-  const openBillingPortal = (url: string, actionLabel?: string) => {
+  const openBillingPortal = (url: string | null, actionLabel?: string) => {
+    if (!url) return;
     window.open(url, "_blank", "noopener,noreferrer");
     if (actionLabel) {
       setNotice(actionLabel);
@@ -237,7 +241,13 @@ export default function PlansPricingPage() {
     }
 
     // SuperAdmin: actualización directa para administración o pruebas
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin) {
+      setNotice(
+        "El cambio de plan online se habilitará al completar la integración de la nueva pasarela de pagos. Si necesitas cambiar de plan hoy, contáctanos desde Soporte."
+      );
+      setTimeout(() => setNotice(null), 5000);
+      return;
+    }
     updateUserPlan(tier);
     try {
       await fetch("/api/saas/subscribers", {
@@ -282,18 +292,13 @@ export default function PlansPricingPage() {
 
       {/* Panel de Gestión de Suscripción, Facturas, Método de Pago y Cancelación */}
       {(() => {
-        const portalUrl =
-          billingInfo?.customerPortalUrl || "https://inhubflow.lemonsqueezy.com/billing";
+        const portalUrl = billingInfo?.customerPortalUrl || null;
         const updatePayUrl = billingInfo?.updatePaymentUrl || portalUrl;
+        const hasPaymentPortal = Boolean(billingInfo?.paymentProviderConfigured && portalUrl);
         const effectiveStatus = billingInfo?.subscriptionStatus || currentUser.subscriptionStatus;
         const effectivePeriod = billingInfo?.billingPeriod || currentUser.billingPeriod || "monthly";
         const isCourtesy = Boolean(
-          billingInfo?.isCourtesy ||
-            currentUser.billingPeriod === "courtesy" ||
-            (!isSuperAdmin &&
-              currentUser.role === "client_admin" &&
-              !billingInfo?.hasLiveSubscription &&
-              !currentUser.lemonSubscriptionId)
+          billingInfo?.isCourtesy || currentUser.billingPeriod === "courtesy"
         );
         const effectivePlan = getPlanConfig(billingInfo?.planTier || currentUser.planTier);
         const rawNextDate = billingInfo?.nextBillingDate || currentUser.nextBillingDate || null;
@@ -397,6 +402,14 @@ export default function PlansPricingPage() {
                     <ShieldCheck className="size-4" />
                     <span>{t("managedByInhubflow")}</span>
                   </span>
+                ) : !hasPaymentPortal ? (
+                  <Link
+                    href="/support"
+                    className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition"
+                  >
+                    <CreditCard className="size-3.5 text-[#0099ff]" />
+                    <span>Gestionar facturación vía Soporte</span>
+                  </Link>
                 ) : (
                   <>
                     <button
@@ -455,34 +468,36 @@ export default function PlansPricingPage() {
           {t("choosePlanDesc")}
         </p>
 
-        {/* Toggle Facturación (idéntico a Landing Page) */}
-        <div className="mt-6 inline-flex items-center rounded-xl border border-gray-200 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800/60">
-          <button
-            type="button"
-            onClick={() => setBillingCycle("monthly")}
-            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-              billingCycle === "monthly"
-                ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
-                : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-            }`}
-          >
-            {landingCopy.monthly}
-          </button>
-          <button
-            type="button"
-            onClick={() => setBillingCycle("annual")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
-              billingCycle === "annual"
-                ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
-                : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
-            }`}
-          >
-            <span>{landingCopy.annual}</span>
-            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-              {landingCopy.discountBadge}
-            </span>
-          </button>
-        </div>
+        {/* Toggle Facturación (solo si existe descuento anual distinto) */}
+        {hasAnnualDiscount && (
+          <div className="mt-6 inline-flex items-center rounded-xl border border-gray-200 bg-gray-100 p-1 dark:border-gray-800 dark:bg-gray-800/60">
+            <button
+              type="button"
+              onClick={() => setBillingCycle("monthly")}
+              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                billingCycle === "monthly"
+                  ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
+                  : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+              }`}
+            >
+              {landingCopy.monthly}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingCycle("annual")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                billingCycle === "annual"
+                  ? "bg-white text-gray-900 shadow-xs dark:bg-gray-900 dark:text-white"
+                  : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
+              }`}
+            >
+              <span>{landingCopy.annual}</span>
+              <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                {landingCopy.discountBadge}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Grid de los 3 Planes (réplica visual y textual de la Landing Page) */}

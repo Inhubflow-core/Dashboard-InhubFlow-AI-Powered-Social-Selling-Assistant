@@ -21,6 +21,7 @@ function ResetPasswordFormInner() {
   const token = (searchParams.get("token") || "").trim();
   const emailParam = (searchParams.get("email") || "").trim().toLowerCase();
   const modeParam = (searchParams.get("mode") || "").trim().toLowerCase();
+  const isWelcome = searchParams.get("welcome") === "1";
   const { syncAuthenticatedUser } = useAuth();
 
   const [mode, setMode] = useState<ResetMode>(modeParam === "activate" ? "activate" : "email");
@@ -204,11 +205,17 @@ function ResetPasswordFormInner() {
         <div>
           <div className="mb-6">
             <h1 className="mb-2 text-title-sm font-semibold text-gray-800 sm:text-title-md dark:text-white/90">
-              {isTokenMode ? t("resetNewPasswordTitle") : t("resetTitle")}
+              {isTokenMode
+                ? isWelcome
+                  ? "¡Bienvenido a InhubFlow!"
+                  : t("resetNewPasswordTitle")
+                : t("resetTitle")}
             </h1>
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {isTokenMode
-                ? t("resetNewPasswordSubtitle")
+                ? isWelcome
+                  ? "Define tu contraseña personal para activar tu acceso al dashboard."
+                  : t("resetNewPasswordSubtitle")
                 : mode === "activate"
                   ? t("activateSubtitle")
                   : t("resetSubtitle")}
