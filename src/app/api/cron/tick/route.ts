@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCronOrAuth } from "@/lib/auth/session";
 import { executeScheduledDispatch } from "@/lib/viral-posts/scheduler";
 import { executeLinearCampaignsCronTick } from "@/lib/campaigns/cron-worker";
+import { executeBillingMaintenanceTick } from "@/lib/billing/maintenance";
 
 async function handleCronTick(req: NextRequest) {
   const auth = await requireCronOrAuth(req);
@@ -17,9 +18,13 @@ async function handleCronTick(req: NextRequest) {
 
   const runPosts = !only || only === "posts" || only === "all";
   const runCampaigns = !only || only === "campaigns" || only === "all";
+  const runBilling =
+    (!only || only === "billing" || only === "all") &&
+    (auth.isCron || (auth.isSuperAdmin && auth.effectiveUser.id === auth.sessionUser.id));
 
   const postsResult = runPosts ? await executeScheduledDispatch([], scopedWs) : null;
   const campaignsResult = runCampaigns ? await executeLinearCampaignsCronTick(scopedWs) : null;
+  const billingResult = runBilling ? await executeBillingMaintenanceTick() : null;
 
   return NextResponse.json({
     ok: true,
@@ -27,6 +32,7 @@ async function handleCronTick(req: NextRequest) {
     timestamp: new Date().toISOString(),
     posts: postsResult,
     campaigns: campaignsResult,
+    billing: billingResult,
   });
 }
 

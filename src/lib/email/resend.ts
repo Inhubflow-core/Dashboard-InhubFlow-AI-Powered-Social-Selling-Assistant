@@ -354,3 +354,258 @@ export async function sendSubscriptionWelcomeEmail(params: {
     template: "welcome",
   });
 }
+
+export async function sendPaymentReceiptEmail(params: {
+  to: string;
+  name?: string;
+  companyName?: string;
+  planName: string;
+  amountFormatted: string;
+  currency?: string;
+  invoiceUrl?: string | null;
+  nextBillingDate?: string | null;
+  locale?: "es" | "en" | "pt-BR";
+  workspaceId?: string;
+}): Promise<SendEmailResult> {
+  const lang = params.locale || "es";
+  const safeName = escapeHtml(params.name || params.companyName || params.to.split("@")[0]);
+  const safePlan = escapeHtml(params.planName);
+  const safeAmount = escapeHtml(`${params.amountFormatted} ${(params.currency || "USD").toUpperCase()}`);
+  const safeNext = params.nextBillingDate
+    ? escapeHtml(new Date(params.nextBillingDate).toLocaleDateString(lang === "en" ? "en-US" : lang === "pt-BR" ? "pt-BR" : "es-ES"))
+    : null;
+  const supportEmail = process.env.SUPPORT_NOTIFY_EMAIL?.trim() || "inhubflow@gmail.com";
+
+  const copy =
+    lang === "en"
+      ? {
+          subject: `Payment receipt · ${params.planName}`,
+          title: "Payment confirmed",
+          body: `Hi <strong>${safeName}</strong>, we received your payment of <strong>${safeAmount}</strong> for <strong>${safePlan}</strong>.`,
+          nextLabel: "Next billing date",
+          btn: "Download receipt / invoice",
+        }
+      : lang === "pt-BR"
+      ? {
+          subject: `Comprovante de pagamento · ${params.planName}`,
+          title: "Pagamento confirmado",
+          body: `Olá <strong>${safeName}</strong>, confirmamos seu pagamento de <strong>${safeAmount}</strong> referente ao <strong>${safePlan}</strong>.`,
+          nextLabel: "Próxima cobrança",
+          btn: "Baixar recibo / fatura",
+        }
+      : {
+          subject: `Comprobante de pago · ${params.planName}`,
+          title: "Pago confirmado",
+          body: `Hola <strong>${safeName}</strong>, confirmamos tu pago de <strong>${safeAmount}</strong> correspondiente a <strong>${safePlan}</strong>.`,
+          nextLabel: "Próximo cobro",
+          btn: "Descargar recibo / factura",
+        };
+
+  const html = renderBrandedEmailLayout(
+    copy.title,
+    `
+      <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155;">${copy.body}</p>
+      ${
+        safeNext
+          ? `<p style="margin:0 0 18px;font-size:13px;color:#475569;"><strong>${copy.nextLabel}:</strong> ${safeNext}</p>`
+          : ""
+      }
+      ${
+        params.invoiceUrl
+          ? `<p style="margin:0 0 20px;"><a href="${escapeHtml(params.invoiceUrl)}" style="display:inline-block;background:#0099ff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 20px;border-radius:8px;">${copy.btn}</a></p>`
+          : ""
+      }
+    `
+  );
+
+  return sendResendEmail({
+    to: params.to,
+    subject: copy.subject,
+    html,
+    replyTo: supportEmail,
+    template: "payment_receipt",
+    workspaceId: params.workspaceId,
+  });
+}
+
+export async function sendPaymentFailedEmail(params: {
+  to: string;
+  name?: string;
+  companyName?: string;
+  planName: string;
+  billingUrl: string;
+  graceDays?: number;
+  locale?: "es" | "en" | "pt-BR";
+  workspaceId?: string;
+}): Promise<SendEmailResult> {
+  const lang = params.locale || "es";
+  const safeName = escapeHtml(params.name || params.companyName || params.to.split("@")[0]);
+  const safePlan = escapeHtml(params.planName);
+  const safeUrl = escapeHtml(params.billingUrl);
+  const grace = params.graceDays ?? 7;
+  const supportEmail = process.env.SUPPORT_NOTIFY_EMAIL?.trim() || "inhubflow@gmail.com";
+
+  const copy =
+    lang === "en"
+      ? {
+          subject: `Action required: Payment failed for ${params.planName}`,
+          title: "We couldn't process your payment",
+          body: `Hi <strong>${safeName}</strong>, your latest renewal for <strong>${safePlan}</strong> failed. Please update your payment method within ${grace} days to avoid interruption of your LinkedIn campaigns.`,
+          btn: "Update payment method",
+        }
+      : lang === "pt-BR"
+      ? {
+          subject: `Ação necessária: Falha no pagamento de ${params.planName}`,
+          title: "Não foi possível processar seu pagamento",
+          body: `Olá <strong>${safeName}</strong>, a renovação do <strong>${safePlan}</strong> falhou. Atualize seu método de pagamento em até ${grace} dias para evitar a suspensão das suas campanhas.`,
+          btn: "Atualizar forma de pagamento",
+        }
+      : {
+          subject: `Acción requerida: Falló el pago de ${params.planName}`,
+          title: "No pudimos procesar tu pago",
+          body: `Hola <strong>${safeName}</strong>, el cobro de renovación de <strong>${safePlan}</strong> falló. Actualiza tu método de pago dentro de los próximos ${grace} días para evitar la pausa de tus campañas y cuentas.`,
+          btn: "Actualizar método de pago",
+        };
+
+  const html = renderBrandedEmailLayout(
+    copy.title,
+    `
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#334155;">${copy.body}</p>
+      <p style="margin:0 0 20px;">
+        <a href="${safeUrl}" style="display:inline-block;background:#d97706;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;">
+          ${copy.btn}
+        </a>
+      </p>
+    `
+  );
+
+  return sendResendEmail({
+    to: params.to,
+    subject: copy.subject,
+    html,
+    replyTo: supportEmail,
+    template: "payment_failed",
+    workspaceId: params.workspaceId,
+  });
+}
+
+export async function sendPlanChangedEmail(params: {
+  to: string;
+  name?: string;
+  companyName?: string;
+  previousPlanName?: string;
+  newPlanName: string;
+  newSlots: number;
+  dashboardUrl: string;
+  locale?: "es" | "en" | "pt-BR";
+  workspaceId?: string;
+}): Promise<SendEmailResult> {
+  const lang = params.locale || "es";
+  const safeName = escapeHtml(params.name || params.companyName || params.to.split("@")[0]);
+  const safeNewPlan = escapeHtml(params.newPlanName);
+  const safeUrl = escapeHtml(params.dashboardUrl);
+  const supportEmail = process.env.SUPPORT_NOTIFY_EMAIL?.trim() || "inhubflow@gmail.com";
+
+  const copy =
+    lang === "en"
+      ? {
+          subject: `Your plan is now ${params.newPlanName}`,
+          title: "Plan updated",
+          body: `Hi <strong>${safeName}</strong>, your workspace is now on <strong>${safeNewPlan}</strong> with <strong>${params.newSlots}</strong> LinkedIn account slots.`,
+          btn: "Open Dashboard",
+        }
+      : lang === "pt-BR"
+      ? {
+          subject: `Seu plano agora é ${params.newPlanName}`,
+          title: "Plano atualizado",
+          body: `Olá <strong>${safeName}</strong>, seu workspace foi atualizado para o <strong>${safeNewPlan}</strong> com <strong>${params.newSlots}</strong> slots de contas LinkedIn.`,
+          btn: "Abrir Dashboard",
+        }
+      : {
+          subject: `Tu plan ahora es ${params.newPlanName}`,
+          title: "Plan actualizado",
+          body: `Hola <strong>${safeName}</strong>, tu workspace se actualizó a <strong>${safeNewPlan}</strong> con <strong>${params.newSlots}</strong> slots de cuentas de LinkedIn.`,
+          btn: "Ir al Dashboard",
+        };
+
+  const html = renderBrandedEmailLayout(
+    copy.title,
+    `
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#334155;">${copy.body}</p>
+      <p style="margin:0 0 20px;">
+        <a href="${safeUrl}" style="display:inline-block;background:#0099ff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;">
+          ${copy.btn}
+        </a>
+      </p>
+    `
+  );
+
+  return sendResendEmail({
+    to: params.to,
+    subject: copy.subject,
+    html,
+    replyTo: supportEmail,
+    template: "plan_changed",
+    workspaceId: params.workspaceId,
+  });
+}
+
+export async function sendSubscriptionCanceledEmail(params: {
+  to: string;
+  name?: string;
+  companyName?: string;
+  planName: string;
+  endsAt?: string | null;
+  reactivateUrl: string;
+  locale?: "es" | "en" | "pt-BR";
+  workspaceId?: string;
+}): Promise<SendEmailResult> {
+  const lang = params.locale || "es";
+  const safeName = escapeHtml(params.name || params.companyName || params.to.split("@")[0]);
+  const safePlan = escapeHtml(params.planName);
+  const safeUrl = escapeHtml(params.reactivateUrl);
+  const supportEmail = process.env.SUPPORT_NOTIFY_EMAIL?.trim() || "inhubflow@gmail.com";
+
+  const copy =
+    lang === "en"
+      ? {
+          subject: `Subscription canceled · ${params.planName}`,
+          title: "Subscription canceled",
+          body: `Hi <strong>${safeName}</strong>, your <strong>${safePlan}</strong> subscription has been canceled or suspended. Your leads and workspace settings remain safely stored if you decide to reactivate.`,
+          btn: "Reactivate subscription",
+        }
+      : lang === "pt-BR"
+      ? {
+          subject: `Assinatura cancelada · ${params.planName}`,
+          title: "Assinatura cancelada",
+          body: `Olá <strong>${safeName}</strong>, sua assinatura do <strong>${safePlan}</strong> foi cancelada ou suspensa. Seus leads e configurações continuam salvos caso queira reativar.`,
+          btn: "Reativar assinatura",
+        }
+      : {
+          subject: `Suscripción cancelada · ${params.planName}`,
+          title: "Suscripción cancelada",
+          body: `Hola <strong>${safeName}</strong>, tu suscripción de <strong>${safePlan}</strong> fue cancelada o suspendida. Conservamos tus leads y configuración intactos por si decides reactivarla.`,
+          btn: "Reactivar suscripción",
+        };
+
+  const html = renderBrandedEmailLayout(
+    copy.title,
+    `
+      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#334155;">${copy.body}</p>
+      <p style="margin:0 0 20px;">
+        <a href="${safeUrl}" style="display:inline-block;background:#0099ff;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;">
+          ${copy.btn}
+        </a>
+      </p>
+    `
+  );
+
+  return sendResendEmail({
+    to: params.to,
+    subject: copy.subject,
+    html,
+    replyTo: supportEmail,
+    template: "subscription_canceled",
+    workspaceId: params.workspaceId,
+  });
+}
