@@ -3,6 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import {
+  getCandidateProfileKeys,
+  lookupCachedAvatarsBatch,
+} from "@/lib/leads/avatar-cache";
+import {
   getProtectedUrlSet,
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
@@ -112,6 +116,11 @@ function saveLeadFinderResultsToSqlite(params: {
     }))
     .sort((a, b) => b.icpScore - a.icpScore);
 
+  const avatarCacheMap = lookupCachedAvatarsBatch(
+    db,
+    scoredProfiles.map(({ profile: p }) => ({ linkedinUrl: p.linkedinUrl }))
+  );
+
   const tx = db.transaction(() => {
     upsertListStmt.run(
       listObj.id,
@@ -150,7 +159,12 @@ function saveLeadFinderResultsToSqlite(params: {
         email: p.email || undefined,
         phone: p.phone || undefined,
         linkedinUrl: p.linkedinUrl,
-        avatarUrl: p.profileImageUrl || undefined,
+        avatarUrl:
+          getCandidateProfileKeys({ linkedinUrl: p.linkedinUrl })
+            .map((k) => avatarCacheMap.get(k))
+            .find(Boolean) ||
+          p.profileImageUrl ||
+          undefined,
         signalSource: "Lead Finder (Búsqueda Inteligente)",
         signalLevel: "lead_finder",
         intentScore: icpScore,

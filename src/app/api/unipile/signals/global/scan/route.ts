@@ -4,6 +4,11 @@ import { unipile } from "@/lib/unipile/client";
 import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import {
+  extractUnipilePictureUrl,
+  lookupCachedAvatarUrl,
+  scheduleAvatarCaching,
+} from "@/lib/leads/avatar-cache";
+import {
   filterProtectedProspects,
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
@@ -1352,16 +1357,11 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
-        const rawPic =
-          authorDetails.profile_picture_url ||
-          authorDetails.picture_url ||
-          authorObj.profile_picture_url ||
-          authorObj.picture_url;
-
+        const rawPic = extractUnipilePictureUrl(authorDetails, authorObj);
         const avatarUrl =
-          rawPic && typeof rawPic === "string" && !rawPic.includes("unsplash.com")
-            ? rawPic
-            : undefined;
+          lookupCachedAvatarUrl(getSocialSellingDb(), { linkedinUrl, providerId: authorId }) ||
+          rawPic ||
+          undefined;
 
         const detectedLang = countryDef
           ? countryDef.primaryLanguage
@@ -1442,11 +1442,11 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          const rawPic = author.picture_url || (author as any).profile_picture_url;
+          const rawPic = extractUnipilePictureUrl(author, (reaction as any).author_details);
           const avatarUrl =
-            rawPic && typeof rawPic === "string" && !rawPic.includes("unsplash.com")
-              ? rawPic
-              : undefined;
+            lookupCachedAvatarUrl(getSocialSellingDb(), { linkedinUrl, providerId: author.id }) ||
+            rawPic ||
+            undefined;
 
           const detectedLang = countryDef
             ? countryDef.primaryLanguage
@@ -1488,6 +1488,20 @@ export async function POST(req: NextRequest) {
     const rawItems = Array.from(leadMap.values());
     const filtered = filterProtectedProspects(db, registryWs, rawItems);
     const items = filtered.kept;
+    scheduleAvatarCaching(
+      items
+        .filter(
+          (item) =>
+            typeof item.avatarUrl === "string" &&
+            item.avatarUrl.length > 0 &&
+            !item.avatarUrl.startsWith("/api/avatars/")
+        )
+        .map((item) => ({
+          linkedinUrl: typeof item.linkedinUrl === "string" ? item.linkedinUrl : null,
+          providerId: typeof item.providerId === "string" ? item.providerId : null,
+          sourceUrl: item.avatarUrl as string,
+        }))
+    );
     console.log(`[GlobalScan] Escaneo finalizado. Total prospectos calificados verificados de ${countryDef?.name || "la región"}: ${items.length} (omitidos protegidos: ${filtered.skipped})`);
 
     return NextResponse.json({

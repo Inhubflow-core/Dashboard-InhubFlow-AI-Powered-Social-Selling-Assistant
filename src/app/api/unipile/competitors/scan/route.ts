@@ -4,6 +4,11 @@ import { unipile } from "@/lib/unipile/client";
 import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import {
+  extractUnipilePictureUrl,
+  lookupCachedAvatarUrl,
+  scheduleAvatarCaching,
+} from "@/lib/leads/avatar-cache";
+import {
   filterProtectedProspects,
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
@@ -337,7 +342,10 @@ export async function POST(req: NextRequest) {
           company: effectiveCompany,
           location: "",
           linkedinUrl: authorLinkedinUrl,
-          avatarUrl: author.picture_url || (author as any).profile_picture_url || undefined,
+          avatarUrl:
+            lookupCachedAvatarUrl(db, { linkedinUrl: authorLinkedinUrl, providerId: author.id }) ||
+            extractUnipilePictureUrl(author, (comment as any).author_details) ||
+            undefined,
           signalSnippet: `Comentó en el post de ${competitorName || "la cuenta monitorizada"}: “${commentText}”`,
           signalType: "comment",
           intentLevel: "medium_high",
@@ -386,7 +394,10 @@ export async function POST(req: NextRequest) {
           company: effectiveCompany,
           location: "",
           linkedinUrl: reactionLinkedinUrl,
-          avatarUrl: author.picture_url || (author as any).profile_picture_url || undefined,
+          avatarUrl:
+            lookupCachedAvatarUrl(db, { linkedinUrl: reactionLinkedinUrl, providerId: author.id }) ||
+            extractUnipilePictureUrl(author, (reaction as any).author_details) ||
+            undefined,
           signalSnippet: `Reaccionó al post de ${competitorName || "la cuenta monitorizada"}`,
           signalType: "reaction",
           intentLevel: "medium",
@@ -443,6 +454,20 @@ export async function POST(req: NextRequest) {
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
     const filtered = filterProtectedProspects(db, registryWs, Array.from(leadMap.values()));
     const finalKept = filtered.kept.slice(0, effectiveBatchLimit);
+    scheduleAvatarCaching(
+      finalKept
+        .filter(
+          (item) =>
+            typeof item.avatarUrl === "string" &&
+            item.avatarUrl.length > 0 &&
+            !item.avatarUrl.startsWith("/api/avatars/")
+        )
+        .map((item) => ({
+          linkedinUrl: typeof item.linkedinUrl === "string" ? item.linkedinUrl : null,
+          providerId: typeof item.providerId === "string" ? item.providerId : null,
+          sourceUrl: item.avatarUrl as string,
+        }))
+    );
     if (finalKept.length > 0) {
       incrementAccountDailyHarvest(db, auth.workspaceId, accountId, finalKept.length);
     }

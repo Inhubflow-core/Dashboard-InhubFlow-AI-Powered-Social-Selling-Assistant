@@ -14,6 +14,10 @@ import {
 import { getStoredWorkflow } from "@/lib/campaigns/store";
 import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  extractUnipilePictureUrl,
+  scheduleAvatarCaching,
+} from "@/lib/leads/avatar-cache";
 import { unipile } from "@/lib/unipile/client";
 import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-account";
 import {
@@ -131,14 +135,26 @@ function persistEnrichedLeadAvatar(
     } catch {
       meta = {};
     }
+    const normalizedAvatar = extractUnipilePictureUrl({ avatarUrl });
     let changed = false;
-    if (avatarUrl && meta.avatarUrl !== avatarUrl) {
-      meta.avatarUrl = avatarUrl;
+    if (normalizedAvatar && meta.avatarUrl !== normalizedAvatar) {
+      meta.avatarUrl = normalizedAvatar;
       changed = true;
     }
     if (providerId && !meta.providerId) {
       meta.providerId = providerId;
       changed = true;
+    }
+    if (normalizedAvatar && !normalizedAvatar.startsWith("/api/avatars/")) {
+      scheduleAvatarCaching([
+        {
+          workspaceId,
+          leadId: matched.id,
+          linkedinUrl,
+          providerId,
+          sourceUrl: normalizedAvatar,
+        },
+      ]);
     }
     if (!changed) return;
 

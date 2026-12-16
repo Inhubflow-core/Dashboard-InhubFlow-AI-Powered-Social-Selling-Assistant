@@ -4,6 +4,11 @@ import { unipile } from '@/lib/unipile/client';
 import { resolveWorkspaceUnipileAccountId } from '@/lib/unipile/workspace-account';
 import { getSocialSellingDb } from '@/lib/persistence/db';
 import {
+  extractUnipilePictureUrl,
+  lookupCachedAvatarUrl,
+  scheduleAvatarCaching,
+} from '@/lib/leads/avatar-cache';
+import {
   filterProtectedProspects,
   resolveRegistryWorkspaceId,
 } from '@/lib/prospects/registry';
@@ -137,6 +142,9 @@ export async function GET(req: NextRequest) {
     ]);
 
     const rawComments = commentsResult.status === 'fulfilled' ? commentsResult.value.items || [] : [];
+    const db = getSocialSellingDb();
+    const avatarJobs: Array<{ linkedinUrl?: string; providerId?: string; sourceUrl?: string }> = [];
+
     const mappedComments = rawComments.map((c: any) => {
       const authorStr = typeof c.author === 'string' ? c.author : (c.author?.name || '');
       const details = c.author_details || {};
@@ -167,17 +175,20 @@ export async function GET(req: NextRequest) {
           ? `https://www.linkedin.com/in/${authorObj.public_identifier}`
           : '');
 
+      const authorId = details.id || authorObj.id || (typeof c.author === 'string' ? c.author : '') || `author-${Math.random()}`;
+      const rawAvatar = extractUnipilePictureUrl(details, authorObj);
+      if (rawAvatar && !rawAvatar.startsWith('/api/avatars/')) {
+        avatarJobs.push({ linkedinUrl: profileUrl, providerId: authorId, sourceUrl: rawAvatar });
+      }
       const avatarUrl =
-        details.profile_picture_url ||
-        authorObj.profile_picture_url ||
-        details.picture_url ||
-        authorObj.picture_url ||
+        lookupCachedAvatarUrl(db, { linkedinUrl: profileUrl, providerId: authorId }) ||
+        rawAvatar ||
         undefined;
 
       return {
         ...c,
         author: {
-          id: details.id || authorObj.id || (typeof c.author === 'string' ? c.author : '') || `author-${Math.random()}`,
+          id: authorId,
           name,
           headline,
           profile_url: profileUrl,
@@ -193,7 +204,6 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    const db = getSocialSellingDb();
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
     const commentCandidates = mappedComments.map((c: any) => ({
       ...c,
@@ -203,7 +213,35 @@ export async function GET(req: NextRequest) {
     const filteredComments = filterProtectedProspects(db, registryWs, commentCandidates);
     const normalizedComments = filteredComments.kept;
 
-    const reactions = reactionsResult.status === 'fulfilled' ? reactionsResult.value.items || [] : [];
+    const rawReactions = reactionsResult.status === 'fulfilled' ? reactionsResult.value.items || [] : [];
+    const reactions = rawReactions.map((r: any) => {
+      const rAuthor = r?.author || {};
+      const rDetails = r?.author_details || {};
+      const rProfileUrl =
+        rAuthor.profile_url ||
+        rDetails.profile_url ||
+        (rAuthor.public_identifier ? `https://www.linkedin.com/in/${rAuthor.public_identifier}` : '');
+      const rawReactionPic = extractUnipilePictureUrl(rAuthor, rDetails);
+      if (rawReactionPic && !rawReactionPic.startsWith('/api/avatars/')) {
+        avatarJobs.push({ linkedinUrl: rProfileUrl, providerId: rAuthor.id, sourceUrl: rawReactionPic });
+      }
+      const resolvedReactionPic =
+        lookupCachedAvatarUrl(db, { linkedinUrl: rProfileUrl, providerId: rAuthor.id }) ||
+        rawReactionPic ||
+        undefined;
+      return {
+        ...r,
+        author: {
+          ...rAuthor,
+          picture_url: resolvedReactionPic,
+          profile_picture_url: resolvedReactionPic,
+        },
+      };
+    });
+
+    if (avatarJobs.length > 0) {
+      scheduleAvatarCaching(avatarJobs);
+    }
     const postDetails = postResult.status === 'fulfilled' ? postResult.value : null;
 
     return NextResponse.json({

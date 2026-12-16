@@ -1,6 +1,10 @@
 import crypto from 'crypto';
 import type { UnipileWebhookPayload } from './types';
 import { persistUnipileEvent } from '@/lib/persistence/webhook-service';
+import {
+  extractUnipilePictureUrl,
+  scheduleAvatarCaching,
+} from '@/lib/leads/avatar-cache';
 
 export interface ProcessWebhookResult {
   handled: boolean;
@@ -123,6 +127,20 @@ export async function handleUnipileWebhook(payload: UnipileWebhookPayload): Prom
   // 1. EVENTO: Mensaje entrante de LinkedIn (Inbox Unificado + Asistente SDR IA)
   if (event === 'message_received' || event === 'chat_updated') {
     const fields = getMessageFields(payload);
+    try {
+      const picUrl = extractUnipilePictureUrl(payload.sender, payload.data, (payload.data as any)?.sender);
+      if (picUrl && (fields.senderProfileUrl || fields.senderId)) {
+        scheduleAvatarCaching([
+          {
+            linkedinUrl: fields.senderProfileUrl,
+            providerId: fields.senderId,
+            sourceUrl: picUrl,
+          },
+        ]);
+      }
+    } catch {
+      // Never block webhook processing
+    }
     const isSender = payload.is_sender !== undefined
       ? Boolean(payload.is_sender)
       : (payload.data?.is_sender !== undefined
@@ -166,6 +184,21 @@ export async function handleUnipileWebhook(payload: UnipileWebhookPayload): Prom
     const data = payload.data || {};
     const providerId = payload.user_provider_id || data.user_provider_id || data.provider_id || data.user_id || 'urn:li:member:lead';
     const name = payload.sender?.name || data.sender_name || 'Contacto de LinkedIn';
+    try {
+      const picUrl = extractUnipilePictureUrl(payload.sender, data, (data as any)?.sender);
+      const profileUrl = payload.sender?.profile_url || (data as any)?.sender_profile_url || (data as any)?.profile_url;
+      if (picUrl && (profileUrl || providerId)) {
+        scheduleAvatarCaching([
+          {
+            linkedinUrl: typeof profileUrl === 'string' ? profileUrl : null,
+            providerId: typeof providerId === 'string' ? providerId : null,
+            sourceUrl: picUrl,
+          },
+        ]);
+      }
+    } catch {
+      // Never block webhook processing
+    }
 
     const result: ProcessWebhookResult = {
       handled: true,
@@ -255,6 +288,22 @@ export async function handleUnipileWebhook(payload: UnipileWebhookPayload): Prom
     const commentText = payload.message || data.text || data.message || '';
     const authorName = payload.sender?.name || data.sender_name || 'Comentarista LinkedIn';
     const authorHeadline = payload.sender?.headline as string || 'Profesional B2B';
+    try {
+      const picUrl = extractUnipilePictureUrl(payload.sender, data, (data as any)?.sender);
+      const profileUrl = payload.sender?.profile_url || (data as any)?.sender_profile_url;
+      const authorId = payload.sender?.id || payload.sender?.provider_id || (data as any)?.sender_id;
+      if (picUrl && (profileUrl || authorId)) {
+        scheduleAvatarCaching([
+          {
+            linkedinUrl: typeof profileUrl === 'string' ? profileUrl : null,
+            providerId: typeof authorId === 'string' ? authorId : null,
+            sourceUrl: picUrl,
+          },
+        ]);
+      }
+    } catch {
+      // Never block webhook processing
+    }
     const targetPostTitle = (payload.post_title as string) || 'Estrategias de Social Selling 2026';
 
     // Comprobar si el comentario coincide con la palabra clave del Radar (ej: "SISTEMA")

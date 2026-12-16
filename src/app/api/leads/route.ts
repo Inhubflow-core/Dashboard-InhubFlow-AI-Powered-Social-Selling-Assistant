@@ -5,6 +5,13 @@ import {
   stampMemberOwnership,
 } from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  extractUnipilePictureUrl,
+  getCandidateProfileKeys,
+  lookupCachedAvatarsBatch,
+  scheduleAvatarCaching,
+  type AvatarCacheJobItem,
+} from "@/lib/leads/avatar-cache";
 import { recalculateLegacyLeadFinderScores } from "@/lib/lead-finder/recalculate-scores";
 import {
   filterProtectedProspects,
@@ -88,6 +95,37 @@ export async function GET(req: NextRequest) {
       .map(rowToLead)
       .filter((l) => matchesMemberScope(l as unknown as Record<string, unknown>, scope));
 
+    const avatarCacheMap = lookupCachedAvatarsBatch(
+      db,
+      leads.map((l) => ({
+        linkedinUrl: l.linkedinUrl,
+        providerId: (l as unknown as { providerId?: string }).providerId,
+      }))
+    );
+    const cacheJobs: AvatarCacheJobItem[] = [];
+    for (const lead of leads) {
+      const providerId = (lead as unknown as { providerId?: string }).providerId;
+      const keys = getCandidateProfileKeys({ linkedinUrl: lead.linkedinUrl, providerId });
+      const cachedUrl = keys.map((k) => avatarCacheMap.get(k)).find(Boolean);
+      if (cachedUrl) {
+        lead.avatarUrl = cachedUrl;
+      } else {
+        const externalUrl = extractUnipilePictureUrl({ avatarUrl: lead.avatarUrl });
+        if (externalUrl && !externalUrl.startsWith("/api/avatars/")) {
+          cacheJobs.push({
+            workspaceId: auth.workspaceId,
+            leadId: lead.id,
+            linkedinUrl: lead.linkedinUrl,
+            providerId,
+            sourceUrl: externalUrl,
+          });
+        }
+      }
+    }
+    if (cacheJobs.length > 0) {
+      scheduleAvatarCaching(cacheJobs);
+    }
+
     return NextResponse.json({
       ok: true,
       lists,
@@ -168,6 +206,14 @@ export async function POST(req: NextRequest) {
       .prepare("SELECT id FROM crm_leads_360 WHERE workspace_id = ?")
       .all(auth.workspaceId) as Array<{ id: string }>;
     const existingLeadIds = new Set(existingLeadIdRows.map((r) => r.id));
+    const postAvatarCacheMap = lookupCachedAvatarsBatch(
+      db,
+      incomingLeads.map((l) => ({
+        linkedinUrl: l?.linkedinUrl,
+        providerId: (l as unknown as { providerId?: string })?.providerId,
+      }))
+    );
+    const postCacheJobs: AvatarCacheJobItem[] = [];
 
     const tx = db.transaction(() => {
       for (const rawLg of incomingLists) {
@@ -211,6 +257,29 @@ export async function POST(req: NextRequest) {
           rawLead as unknown as Record<string, unknown>,
           scope
         ) as unknown as Lead360Item;
+        const leadProviderId = (lead as unknown as { providerId?: string }).providerId;
+        const candidateKeys = getCandidateProfileKeys({
+          linkedinUrl: lead.linkedinUrl,
+          providerId: leadProviderId,
+        });
+        const cachedAvatar = candidateKeys.map((k) => postAvatarCacheMap.get(k)).find(Boolean);
+        if (cachedAvatar) {
+          lead.avatarUrl = cachedAvatar;
+        } else {
+          const validExternal = extractUnipilePictureUrl({ avatarUrl: lead.avatarUrl });
+          if (validExternal && !validExternal.startsWith("/api/avatars/")) {
+            lead.avatarUrl = validExternal;
+            postCacheJobs.push({
+              workspaceId: auth.workspaceId,
+              leadId: trimmedId,
+              linkedinUrl: lead.linkedinUrl,
+              providerId: leadProviderId,
+              sourceUrl: validExternal,
+            });
+          } else {
+            lead.avatarUrl = undefined;
+          }
+        }
         upsertLead.run(
           trimmedId,
           auth.workspaceId,
@@ -241,6 +310,10 @@ export async function POST(req: NextRequest) {
     });
 
     tx();
+
+    if (postCacheJobs.length > 0) {
+      scheduleAvatarCaching(postCacheJobs);
+    }
 
     return NextResponse.json({
       ok: true,

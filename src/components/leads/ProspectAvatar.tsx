@@ -49,7 +49,15 @@ export default function ProspectAvatar({
 
   // Si la URL es de Unsplash (foto fake antigua), descartarla
   const isFakeStockUrl = typeof imageUrl === "string" && imageUrl.includes("unsplash.com");
-  const cleanUrl = isFakeStockUrl ? null : imageUrl;
+  const rawCleanUrl = isFakeStockUrl ? null : imageUrl;
+  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/$/, "");
+  const cleanUrl =
+    rawCleanUrl &&
+    basePath &&
+    rawCleanUrl.startsWith("/api/avatars/") &&
+    !rawCleanUrl.startsWith(`${basePath}/`)
+      ? `${basePath}${rawCleanUrl}`
+      : rawCleanUrl;
   const showImage = Boolean(cleanUrl && !hasError);
 
   const sizeClasses = {

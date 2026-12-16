@@ -7,6 +7,13 @@ const databaseGlobal = globalThis as typeof globalThis & {
   inhubflowDb?: Database.Database;
 };
 
+export function getSocialSellingDataDir(): string {
+  const databasePath = process.env.INHUBFLOW_DB_PATH
+    ? path.resolve(/*turbopackIgnore: true*/ process.env.INHUBFLOW_DB_PATH)
+    : path.join(process.cwd(), "data", "social-selling.db");
+  return path.dirname(databasePath);
+}
+
 function openDatabase(): Database.Database {
   const databasePath = process.env.INHUBFLOW_DB_PATH
     ? path.resolve(/*turbopackIgnore: true*/ process.env.INHUBFLOW_DB_PATH)
@@ -38,6 +45,7 @@ function openDatabase(): Database.Database {
   ensureProspectRegistrySchema(db);
   ensureNotificationsSchema(db);
   ensureHarvestQueueSchema(db);
+  ensureAvatarCacheSchema(db);
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
     const { seedDemoWorkspace } = require("./demo-seed") as typeof import("./demo-seed");
     seedDemoWorkspace(db);
@@ -753,6 +761,22 @@ export function ensureHarvestQueueSchema(db: Database.Database): void {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (workspace_id, account_id, action_date)
     );
+  `);
+}
+
+export function ensureAvatarCacheSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS prospect_avatar_cache_v1 (
+      profile_key TEXT PRIMARY KEY,
+      avatar_hash TEXT NOT NULL,
+      source_url TEXT,
+      file_ext TEXT NOT NULL DEFAULT 'jpg',
+      content_type TEXT NOT NULL DEFAULT 'image/jpeg',
+      byte_size INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_avatar_cache_hash
+      ON prospect_avatar_cache_v1(avatar_hash);
   `);
 }
 
