@@ -1138,6 +1138,40 @@
         "noLeads": "No prospects recorded yet."
       }
     },
+    "recentActivity": {
+      "title": "Recent Activity",
+      "subtitle": "Live chronological log of every action executed by the AI Assistant and the platform.",
+      "liveBadge": "Live",
+      "refresh": "Refresh",
+      "lastUpdated": "Updated {time}",
+      "filters": {
+        "all": "All",
+        "campaigns": "Campaigns",
+        "sdr": "AI Assistant",
+        "signals": "Signal Radar",
+        "comments": "Comments",
+        "posts": "Posts",
+        "system": "System"
+      },
+      "actors": {
+        "assistant": "AI Assistant",
+        "platform": "Platform"
+      },
+      "status": {
+        "success": "Completed",
+        "pending": "Pending",
+        "warning": "Warning",
+        "error": "Error",
+        "info": "Logged"
+      },
+      "emptyTitle": "No activity recorded yet",
+      "emptyDesc": "When the AI Assistant or the platform executes campaigns, comments, captures, or posts, they will appear here with date and time.",
+      "openModule": "Open module",
+      "justNow": "just now",
+      "minutesAgo": "{count}m ago",
+      "hoursAgo": "{count}h ago",
+      "daysAgo": "{count}d ago"
+    },
     "ecosystemTitle": "Social Selling Module Ecosystem",
     "ecosystemSubtitle": "Inbound Conversion Architecture",
     "modules": {

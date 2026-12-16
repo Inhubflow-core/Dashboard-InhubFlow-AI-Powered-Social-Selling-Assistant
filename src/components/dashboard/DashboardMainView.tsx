@@ -10,6 +10,7 @@ import MonthlyProspectingTarget from "./MonthlyProspectingTarget";
 import PipelineFunnelChart from "./PipelineFunnelChart";
 import SignalDistributionChart from "./SignalDistributionChart";
 import ProspectsDemographicCard from "./ProspectsDemographicCard";
+import RecentActivityPanel from "./RecentActivityPanel";
 
 export default function DashboardMainView() {
   const t = useTranslations("dashboard");
@@ -115,6 +116,9 @@ export default function DashboardMainView() {
         <ProspectsDemographicCard demographics={analytics.demographics} />
         <PipelineFunnelChart stages={analytics.funnelStages} />
       </div>
+
+      {/* 4. Panel de Actividad Reciente en Vivo (Asistente IA + Plataforma) */}
+      <RecentActivityPanel />
 
       {/* 5. Arquitectura del Ecosistema InhubFlow Social Selling */}
       <div className="rounded-lg border border-gray-300 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">

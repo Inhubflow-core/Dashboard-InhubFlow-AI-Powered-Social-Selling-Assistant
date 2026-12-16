@@ -1138,6 +1138,40 @@
         "noLeads": "No hay prospectos registrados aún."
       }
     },
+    "recentActivity": {
+      "title": "Actividad Reciente",
+      "subtitle": "Registro cronológico en vivo de cada acción ejecutada por el Asistente IA y la plataforma.",
+      "liveBadge": "En vivo",
+      "refresh": "Actualizar",
+      "lastUpdated": "Actualizado {time}",
+      "filters": {
+        "all": "Todo",
+        "campaigns": "Campañas",
+        "sdr": "Asistente IA",
+        "signals": "Signal Radar",
+        "comments": "Comentarios",
+        "posts": "Posts",
+        "system": "Sistema"
+      },
+      "actors": {
+        "assistant": "Asistente IA",
+        "platform": "Plataforma"
+      },
+      "status": {
+        "success": "Completado",
+        "pending": "Pendiente",
+        "warning": "Advertencia",
+        "error": "Error",
+        "info": "Registrado"
+      },
+      "emptyTitle": "Sin actividad registrada todavía",
+      "emptyDesc": "Cuando el Asistente IA o la plataforma ejecuten campañas, comentarios, capturas o publicaciones, aparecerán aquí con su fecha y hora.",
+      "openModule": "Abrir módulo",
+      "justNow": "hace unos segundos",
+      "minutesAgo": "hace {count} min",
+      "hoursAgo": "hace {count} h",
+      "daysAgo": "hace {count} d"
+    },
     "ecosystemTitle": "Ecosistema de Módulos de Social Selling",
     "ecosystemSubtitle": "Arquitectura de Conversión Inbound",
     "modules": {
