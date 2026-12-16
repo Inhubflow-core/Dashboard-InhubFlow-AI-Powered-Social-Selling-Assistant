@@ -275,7 +275,7 @@ export function createFullLinearCampaignInDb(input: CreateFullCampaignInput): {
             id: `step-${Date.now()}-2`,
             order: 2,
             type: "like_comment",
-            title: "Like + Comentario",
+            title: "Like + Comentario + Reply",
             description: "Interactúa con la publicación más reciente con un Like y Comentario de valor.",
             delayDaysBefore: 1,
             commentTemplate: "Gran perspectiva {{first_name}}, totalmente alineado con este enfoque.",

@@ -31,7 +31,7 @@ export const defaultCampaignNodes: Node[] = [
     type: "actionNode",
     position: { x: 340, y: 290 },
     data: {
-      label: "AC-02: Like + Comentario",
+      label: "AC-02: Like + Comentario + Reply",
       category: "action",
       nodeType: "action_like_comment",
       description: "Reacciona con Like y publica comentario contextual en el post del prospecto",
@@ -137,7 +137,7 @@ export const availablePaletteNodes = [
   },
   {
     type: "actionNode",
-    label: "AC-02: Like + Comentario",
+    label: "AC-02: Like + Comentario + Reply",
     category: "action" as const,
     nodeType: "action_like_comment" as const,
     description: "Reacciona con Like y publica un comentario en el post en un solo paso",

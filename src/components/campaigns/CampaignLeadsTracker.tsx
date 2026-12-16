@@ -252,7 +252,7 @@ export function CampaignLeadsTracker({
         if (item.lastActionTitle && /gemini/i.test(item.lastActionTitle)) {
           return {
             ...item,
-            lastActionTitle: "Like + Comentario",
+            lastActionTitle: "Like + Comentario + Reply",
           };
         }
         return item;

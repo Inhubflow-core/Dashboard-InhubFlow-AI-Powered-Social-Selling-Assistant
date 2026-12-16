@@ -84,7 +84,7 @@ const AVAILABLE_PALETTE_STEPS: Array<{
     type: "like_comment",
     idKey: "like_comment",
     orderNumber: "02",
-    title: "Like + Comentario",
+    title: "Like + Comentario + Reply",
     subtitle: "Interactúa con la publicación más reciente con un Like y Comentario de valor.",
     iconBg: "bg-purple-50 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400 border border-purple-200 dark:border-purple-800",
     icon: <ThumbsUp className="size-4" />,
@@ -532,7 +532,7 @@ export default function CampaignsPage() {
       title = "Visitar Perfil";
       description = "Visita el perfil en LinkedIn para figurar en notificaciones del prospecto.";
     } else if (type === "like_comment") {
-      title = "Like + Comentario";
+      title = "Like + Comentario + Reply";
       description = "Interactúa con la publicación más reciente con un Like y Comentario de valor.";
       commentTemplate = "Excelente perspectiva {{first_name}}, totalmente de acuerdo.";
     } else if (type === "connect") {

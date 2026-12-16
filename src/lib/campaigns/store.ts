@@ -35,8 +35,8 @@ export const defaultListsSequenceSteps: SequenceStepItem[] = [
     id: "step-lists-02",
     order: 2,
     type: "like_comment",
-    title: "Like + Comentario",
-    description: "Interactúa con la publicación más reciente con un Like y Comentario de valor.",
+    title: "Like + Comentario + Reply",
+    description: "Da Like y comenta su post reciente, y/o responde a su comentario con IA.",
     delayDaysBefore: 1,
     commentTemplate: "Gran perspectiva {{first_name}}, totalmente alineado con este enfoque.",
     useAiComment: true,
@@ -237,8 +237,8 @@ export function sanitizeSequenceStep(step: SequenceStepItem): SequenceStepItem {
   let title = sanitizeUnipileText(step.title);
   if (title === "Solicitar Conexión" || title === "Solicitar Conexión + Mensaje") {
     title = "Seguir + Conectar";
-  } else if (title === "Like + Comentar" || title === "Dar Like y Comentar") {
-    title = "Like + Comentario";
+  } else if (title === "Like + Comentar" || title === "Dar Like y Comentar" || title === "Like + Comentario") {
+    title = "Like + Comentario + Reply";
   }
 
   let description = sanitizeUnipileText(step.description);
