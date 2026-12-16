@@ -26,7 +26,8 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useTranslations } from "next-intl";
-import { Pencil, X, Link2, ExternalLink } from "lucide-react";
+import { Pencil, X, Link2, ExternalLink, MessageSquarePlus } from "lucide-react";
+import ValueCommentModal, { type ValueCommentTargetPost } from "@/components/signals/ValueCommentModal";
 
 export default function CompetitorsSignalRadarView({
   hideBreadcrumb,
@@ -120,6 +121,7 @@ export default function CompetitorsSignalRadarView({
 
   const [isAddingCompetitor, setIsAddingCompetitor] = useState(false);
   const [isScanningId, setIsScanningId] = useState<string | null>(null);
+  const [commentTargetPost, setCommentTargetPost] = useState<(ValueCommentTargetPost & { topic?: string }) | null>(null);
   const [scanFeedback, setScanFeedback] = useState<{ type: "success" | "error"; text: string; listId?: string } | null>(null);
 
   const getCompetitorLeads = useCallback((monitorId: string, competitorName?: string): SignalLeadItem[] => {
@@ -1428,15 +1430,33 @@ export default function CompetitorsSignalRadarView({
                                       </div>
                                     </div>
 
-                                    <a
-                                      href={post.url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition shadow-xs"
-                                    >
-                                      <span>{tCommon("viewPost")}</span>
-                                      <span>↗</span>
-                                    </a>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setCommentTargetPost({
+                                            id: String(post.id || `post-${pIdx}`),
+                                            url: post.url || "",
+                                            text: post.text || "",
+                                            authorName: post.authorName || comp.competitorName,
+                                            topic: comp.competitorName,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 transition shadow-xs"
+                                      >
+                                        <MessageSquarePlus className="h-3.5 w-3.5" />
+                                        <span>Comentar con IA</span>
+                                      </button>
+                                      <a
+                                        href={post.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition shadow-xs"
+                                      >
+                                        <span>{tCommon("viewPost")}</span>
+                                        <span>↗</span>
+                                      </a>
+                                    </div>
                                   </div>
                                 ))}
                               </div>
@@ -1712,6 +1732,13 @@ export default function CompetitorsSignalRadarView({
           </div>
         </div>
       )}
+      <ValueCommentModal
+        isOpen={Boolean(commentTargetPost)}
+        onClose={() => setCommentTargetPost(null)}
+        post={commentTargetPost}
+        topic={commentTargetPost?.topic}
+        accountId={(activeAccount as any)?.unipileAccountId || activeAccount?.id || ""}
+      />
     </div>
   );
 }

@@ -88,3 +88,233 @@ ${cleanPost.slice(0, 1500)}
 
   return null;
 }
+
+export interface ValueCommentSuggestion {
+  id: string;
+  angle: "experience" | "complement" | "curiosity";
+  angleLabel: string;
+  text: string;
+}
+
+export interface GenerateValueCommentsParams {
+  postText: string;
+  authorName?: string;
+  topic?: string;
+  companyName?: string;
+  valueProposition?: string;
+  customFocus?: string;
+  language?: string;
+}
+
+function inferPostLangSimple(text: string): "es" | "pt" | "en" {
+  const lower = ` ${text.toLowerCase()} `;
+  const ptHits = [" você ", " não ", " para ", " com ", " uma ", " mais ", " vendas ", " clientes "].filter((w) =>
+    lower.includes(w)
+  ).length;
+  const enHits = [" the ", " and ", " with ", " your ", " that ", " sales ", " team ", " growth "].filter((w) =>
+    lower.includes(w)
+  ).length;
+  const esHits = [" que ", " para ", " con ", " los ", " las ", " una ", " ventas ", " clientes "].filter((w) =>
+    lower.includes(w)
+  ).length;
+  if (ptHits > esHits && ptHits >= enHits) return "pt";
+  if (enHits > esHits && enHits > ptHits) return "en";
+  return "es";
+}
+
+function buildFallbackValueComments(params: GenerateValueCommentsParams): ValueCommentSuggestion[] {
+  const cleanPost = (params.postText || "").trim();
+  const lang = (params.language as "es" | "pt" | "en") || inferPostLangSimple(cleanPost);
+  const snippetTopic =
+    (params.topic || "").trim() ||
+    cleanPost
+      .split(/[.!?\n]/)[0]
+      .trim()
+      .slice(0, 65) ||
+    "este tema";
+  const comp = (params.companyName || "nuestro equipo").trim();
+
+  if (lang === "en") {
+    return [
+      {
+        id: "val-exp",
+        angle: "experience",
+        angleLabel: "Experiencia práctica",
+        text: `What stood out to me about ${snippetTopic} is how often execution breaks down in the day-to-day workflow, not the strategy itself.\n\nWhen we help teams structure this at ${comp}, simplifying the first two steps usually unlocks the biggest jump in consistency.`,
+      },
+      {
+        id: "val-comp",
+        angle: "complement",
+        angleLabel: "La pieza que falta",
+        text: `Strong angle on ${snippetTopic}. The missing piece many teams overlook is measuring signal quality before scaling volume.\n\nAt ${comp} we've seen that tightening that filter early saves weeks of wasted effort later.`,
+      },
+      {
+        id: "val-cur",
+        angle: "curiosity",
+        angleLabel: "Perspectiva y debate",
+        text: `The point you raised around ${snippetTopic} hits a nerve we see constantly with B2B teams.\n\nIn your experience, what has been the hardest bottleneck to fix first: process clarity or team adoption?`,
+      },
+    ];
+  }
+
+  if (lang === "pt") {
+    return [
+      {
+        id: "val-exp",
+        angle: "experience",
+        angleLabel: "Experiencia práctica",
+        text: `O ponto sobre ${snippetTopic} reflete exatamente o que vemos na prática: raramente o problema é falta de esforço, e sim falta de cadência clara.\n\nQuando estruturamos isso na ${comp}, ajustar os dois primeiros passos já muda completamente a consistência dos resultados.`,
+      },
+      {
+        id: "val-comp",
+        angle: "complement",
+        angleLabel: "La pieza que falta",
+        text: `Ótima leitura sobre ${snippetTopic}. Um detalhe que muita gente ignora é validar a qualidade do sinal antes de aumentar o volume.\n\nNa ${comp} percebemos que esse filtro inicial evita semanas de trabalho sem retorno.`,
+      },
+      {
+        id: "val-cur",
+        angle: "curiosity",
+        angleLabel: "Perspectiva y debate",
+        text: `Esse ponto sobre ${snippetTopic} toca em um gargalo bem comum nas operações B2B hoje.\n\nNa sua visão, o que pesa mais para destravar isso rápido: clareza no processo ou disciplina do time no dia a dia?`,
+      },
+    ];
+  }
+
+  return [
+    {
+      id: "val-exp",
+      angle: "experience",
+      angleLabel: "Experiencia práctica",
+      text: `Lo que planteas sobre ${snippetTopic} se repite mucho en la práctica: casi nunca falla la intención, sino la falta de un sistema repetible detrás.\n\nCuando trabajamos esto desde ${comp}, ordenar los primeros dos pasos del flujo suele ser lo que destraba la consistencia.`,
+    },
+    {
+      id: "val-comp",
+      angle: "complement",
+      angleLabel: "La pieza que falta",
+      text: `Muy buen punto sobre ${snippetTopic}. La pieza que muchos pasan por alto es filtrar la calidad de la señal antes de intentar escalar el volumen.\n\nEn ${comp} hemos visto que ajustar ese criterio al inicio ahorra semanas de esfuerzo sin retorno.`,
+    },
+    {
+      id: "val-cur",
+      angle: "curiosity",
+      angleLabel: "Perspectiva y debate",
+      text: `Eso que mencionas de ${snippetTopic} toca justo el cuello de botella que más frena a los equipos B2B hoy.\n\nEn tu experiencia, qué cuesta más resolver primero: la claridad del proceso o la constancia diaria del equipo?`,
+    },
+  ];
+}
+
+/**
+ * Genera 3 comentarios de valor estilo micro-contenido (Lara Acosta) que conectan
+ * con el post real e integran sutilmente la propuesta de valor del workspace para generar curiosidad.
+ */
+export async function generateValueCommentSuggestions(
+  params: GenerateValueCommentsParams
+): Promise<ValueCommentSuggestion[]> {
+  const cleanPost = (params.postText || "").trim();
+  if (!cleanPost || cleanPost.length < 10) {
+    return buildFallbackValueComments(params);
+  }
+
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    console.warn("[AI Value Comments] GEMINI_API_KEY no configurada; usando borradores de respaldo.");
+    return buildFallbackValueComments(params);
+  }
+
+  const authorName = params.authorName ? params.authorName.trim() : "el autor";
+  const companyName = (params.companyName || "nuestra empresa").trim();
+  const valueProp = (params.valueProposition || "").trim();
+  const customFocus = (params.customFocus || "").trim();
+
+  const prompt = `Eres un estratega experto en marca personal y Social Selling en LinkedIn (metodología de micro-contenido estilo Lara Acosta).
+Tu misión es redactar 3 opciones de COMENTARIO DE ALTO VALOR para una publicación de LinkedIn de ${authorName}${params.topic ? ` sobre "${params.topic}"` : ""}.
+
+REGLAS ESTRICTAS:
+1. CONEXIÓN REAL CON EL POST: Toma una idea, dato o frase concreta del texto del post. Demuestra que lo leíste de verdad.
+2. PROPUESTA DE VALOR SUTIL (CURIOSIDAD, ZERO PITCH): Integra de forma natural y sutil lo que resuelve la empresa del usuario ("${companyName}"), desde la experiencia práctica ("En nuestro día a día ayudando a...", "Lo vemos mucho cuando...", "Desde ${companyName} solemos ver..."), SIN vender, SIN pedir reunión, SIN links, SIN hashtags y SIN menciones con @.
+3. CERO CLICHÉS DE IA: Prohibido empezar o usar frases vacías como "Excelente post", "Gran aporte", "Totalmente de acuerdo", "Muy interesante", "Gracias por compartir", "100% alineado", "Me encantó".
+4. FORMATO HUMANO Y ESCANEABLE: Cada comentario debe tener entre 2 y 4 líneas cortas (35 a 65 palabras), tono conversacional cercano y ejecutivo (peer-to-peer).
+5. IDIOMA NATIVO: Escribe en el MISMO IDIOMA exacto del post original.
+6. 3 ÁNGULOS DISTINTOS:
+   - "experience": Aporta un aprendizaje práctico o caso real vivido desde la propuesta de valor.
+   - "complement": Valida la tesis del autor y suma "la pieza táctica que falta" ligada al problema que resuelve la propuesta de valor.
+   - "curiosity": Comparte una perspectiva aguda y cierra con una pregunta inteligente que invite al autor y a otros lectores a responder (y visitar el perfil).
+${customFocus ? `7. MATIZ DEL USUARIO: Ten muy en cuenta esta indicación del usuario: "${customFocus}"` : ""}
+
+PROPUESTA DE VALOR DE LA EMPRESA DEL USUARIO (${companyName}):
+"""
+${valueProp.slice(0, 1200)}
+"""
+
+TEXTO DEL POST EN LINKEDIN:
+"""
+${cleanPost.slice(0, 1800)}
+"""
+
+Devuelve ÚNICAMENTE un JSON válido (sin markdown, sin \`\`\`json) con esta estructura exacta:
+{
+  "suggestions": [
+    { "angle": "experience", "angleLabel": "Experiencia práctica", "text": "..." },
+    { "angle": "complement", "angleLabel": "La pieza que falta", "text": "..." },
+    { "angle": "curiosity", "angleLabel": "Perspectiva y debate", "text": "..." }
+  ]
+}`;
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.7,
+            responseMimeType: "application/json",
+          },
+        }),
+      });
+
+      if (!response.ok) continue;
+      const data = await response.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (!rawText) continue;
+
+      const cleanedJson = rawText
+        .replace(/^```json\s*/i, "")
+        .replace(/^```\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+      const parsed = JSON.parse(cleanedJson) as {
+        suggestions?: Array<{ angle?: string; angleLabel?: string; text?: string }>;
+      };
+      const list = Array.isArray(parsed?.suggestions) ? parsed.suggestions : [];
+      const normalized: ValueCommentSuggestion[] = list
+        .filter((item) => typeof item?.text === "string" && item.text.trim().length >= 20)
+        .slice(0, 3)
+        .map((item, idx) => {
+          const angle =
+            item.angle === "complement" || item.angle === "curiosity" ? item.angle : "experience";
+          const defaultLabels: Record<ValueCommentSuggestion["angle"], string> = {
+            experience: "Experiencia práctica",
+            complement: "La pieza que falta",
+            curiosity: "Perspectiva y debate",
+          };
+          return {
+            id: `val-${angle}-${idx}`,
+            angle,
+            angleLabel: (item.angleLabel || defaultLabels[angle]).trim(),
+            text: item.text!.replace(/^["'«“]|["'»”]$/g, "").trim(),
+          };
+        });
+
+      if (normalized.length > 0) {
+        return normalized;
+      }
+    } catch (err) {
+      console.warn(`[AI Value Comments] Error con modelo ${model}:`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  return buildFallbackValueComments(params);
+}

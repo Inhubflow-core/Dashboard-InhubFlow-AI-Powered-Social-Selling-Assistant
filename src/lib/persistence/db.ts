@@ -46,6 +46,7 @@ function openDatabase(): Database.Database {
   ensureNotificationsSchema(db);
   ensureHarvestQueueSchema(db);
   ensureAvatarCacheSchema(db);
+  ensureValueCommentsSchema(db);
   if (process.env.INHUBFLOW_DEMO_PERSISTENCE === "true") {
     const { seedDemoWorkspace } = require("./demo-seed") as typeof import("./demo-seed");
     seedDemoWorkspace(db);
@@ -777,6 +778,20 @@ export function ensureAvatarCacheSchema(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_avatar_cache_hash
       ON prospect_avatar_cache_v1(avatar_hash);
+  `);
+}
+
+export function ensureValueCommentsSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS account_daily_value_comments_v1 (
+      workspace_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      action_date TEXT NOT NULL,
+      comments_count INTEGER NOT NULL DEFAULT 0,
+      daily_limit INTEGER NOT NULL DEFAULT 12,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, account_id, action_date)
+    );
   `);
 }
 

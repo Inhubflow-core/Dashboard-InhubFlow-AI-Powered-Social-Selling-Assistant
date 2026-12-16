@@ -4,6 +4,10 @@ import { unipile } from '@/lib/unipile/client';
 import { resolveWorkspaceUnipileAccountId } from '@/lib/unipile/workspace-account';
 import { getSocialSellingDb } from '@/lib/persistence/db';
 import {
+  getAccountDailyValueComments,
+  incrementAccountDailyValueComments,
+} from '@/lib/ai/workspace-value-prop';
+import {
   extractUnipilePictureUrl,
   lookupCachedAvatarUrl,
   scheduleAvatarCaching,
@@ -88,15 +92,40 @@ export async function POST(req: NextRequest) {
       if (!text || !text.trim()) {
         return NextResponse.json({ error: 'El texto del comentario es obligatorio' }, { status: 400 });
       }
+      const isValueAssistant = body.source === 'value_comment_assistant';
+      const db = getSocialSellingDb();
+      if (isValueAssistant) {
+        const quota = getAccountDailyValueComments(db, auth.workspaceId, cleanAccountId);
+        if (quota.remaining <= 0) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Alcanzaste el límite seguro de ${quota.limit} comentarios de valor hoy para proteger tu cuenta de LinkedIn.`,
+              dailyCommentsUsed: quota.used,
+              dailyCommentsLimit: quota.limit,
+            },
+            { status: 429 }
+          );
+        }
+      }
       const result = await unipile.commentOnPost({
         account_id: cleanAccountId,
         post_id: postId,
         text: text.trim(),
       });
+      const updatedQuota = isValueAssistant
+        ? incrementAccountDailyValueComments(db, auth.workspaceId, cleanAccountId)
+        : null;
       return NextResponse.json({
         ok: true,
         action: 'comment',
         result,
+        ...(updatedQuota
+          ? {
+              dailyCommentsUsed: updatedQuota.used,
+              dailyCommentsLimit: updatedQuota.limit,
+            }
+          : {}),
         mode: unipile.isSandboxMode() ? 'sandbox' : 'live',
       });
     }
