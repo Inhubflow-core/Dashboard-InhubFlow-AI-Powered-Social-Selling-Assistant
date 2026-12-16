@@ -10,6 +10,7 @@ import {
 } from "@/lib/leads/avatar-cache";
 import {
   filterProtectedProspects,
+  getProtectedUrlSet,
   resolveRegistryWorkspaceId,
 } from "@/lib/prospects/registry";
 import {
@@ -17,7 +18,9 @@ import {
   getPendingQueueCount,
   getPostCursor,
   getWorkspaceHarvestStatus,
+  HARVEST_PAGE_SIZE,
   incrementAccountDailyHarvest,
+  orderPostsRoundRobin,
   QUEUE_FULL_THRESHOLD,
   savePostCursor,
 } from "@/lib/signals/harvest-budget";
@@ -213,72 +216,18 @@ export async function POST(req: NextRequest) {
     }
 
     const postsToProcess = matchingPosts.length > 0 ? matchingPosts : posts;
+    const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
+    const protectedUrls = getProtectedUrlSet(db, registryWs);
 
-    const safePostsToProcess = postsToProcess.slice(0, limit);
-    const interactions: Array<{ post: any; comments: any[]; reactions: any[] }> = [];
-
-    for (let pIdx = 0; pIdx < safePostsToProcess.length; pIdx++) {
-      const post = safePostsToProcess[pIdx];
-      if (pIdx > 0) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-
-      // Si el post ya cuenta con comentarios/reacciones de respaldo verificados
-      if (post.comments_items || post.reactions_items) {
-        interactions.push({
-          post,
-          comments: post.comments_items || [],
-          reactions: post.reactions_items || [],
-        });
-        continue;
-      }
-
-      const savedCursor = getPostCursor(db, auth.workspaceId, monitorId, String(post.id));
-      if (savedCursor?.exhausted) {
-        continue;
-      }
-
-      const [comments, reactions] = await Promise.all([
-        isRelevantInteraction(interactionTypes, "comments")
-          ? unipile
-              .getPostComments(post.id, accountId, 25, savedCursor?.commentsCursor || undefined)
-              .catch(() => ({ items: [], cursor: null }))
-          : Promise.resolve({ items: [], cursor: null }),
-        isRelevantInteraction(interactionTypes, "likes")
-          ? unipile
-              .getPostReactions(post.id, accountId, 25, savedCursor?.reactionsCursor || undefined)
-              .catch(() => ({ items: [], cursor: null }))
-          : Promise.resolve({ items: [], cursor: null }),
-      ]);
-
-      const cItems = comments.items || [];
-      const rItems = reactions.items || [];
-      const totalAvailable = Math.max(
-        Number(post.comments_count ?? post.num_comments ?? 0) +
-          Number(post.reactions_count ?? post.num_likes ?? 0),
-        cItems.length + rItems.length
-      );
-      const nextCommentsCursor = comments.cursor || null;
-      const nextReactionsCursor = reactions.cursor || null;
-      const isExhausted =
-        !nextCommentsCursor &&
-        !nextReactionsCursor &&
-        (cItems.length > 0 || rItems.length > 0 || Boolean(savedCursor));
-
-      savePostCursor(db, {
-        workspaceId: auth.workspaceId,
-        monitorId,
-        postId: String(post.id),
-        postLabel: String(post.text || competitorName || "").slice(0, 120),
-        commentsCursor: nextCommentsCursor,
-        reactionsCursor: nextReactionsCursor,
-        totalAvailable,
-        newlyHarvested: cItems.length + rItems.length,
-        exhausted: isExhausted,
-      });
-
-      interactions.push({ post, comments: cItems, reactions: rItems });
-    }
+    // Rotación Round-Robin sobre todos los posts no agotados (prioriza nunca cosechados y luego los más antiguos)
+    const rotatedPosts = orderPostsRoundRobin(
+      db,
+      auth.workspaceId,
+      monitorId,
+      postsToProcess,
+      (p) => String(p.id || p.post_id || "")
+    );
+    const maxPostsToInspect = Math.min(rotatedPosts.length, limit);
 
     // Preparar entidades del autor y competidor para el filtro anti-engagement interno
     const rawEntities = [competitorName, identifier];
@@ -295,46 +244,238 @@ export async function POST(req: NextRequest) {
 
     let excludedEmployeesCount = 0;
     const leadMap = new Map<string, Record<string, unknown>>();
+    const actuallyScannedPosts: any[] = [];
 
-    for (const interaction of interactions) {
-      const postAuthorName = interaction.post?.author?.name || "";
-      const currentTargets = [
-        ...targetEntities,
-        postAuthorName,
-      ].filter((t): t is string => typeof t === "string" && t.trim().length >= 2);
+    const wantsComments = isRelevantInteraction(interactionTypes, "comments");
+    const wantsLikes = isRelevantInteraction(interactionTypes, "likes");
 
-      for (const comment of interaction.comments) {
-        if (leadMap.size >= batchLimit) break;
-        const author = comment.author;
-        if (!author?.id) continue;
+    const isProtectedUrl = (url: string) => {
+      if (!url) return false;
+      const norm = url.trim().toLowerCase().replace(/\/+$/, "");
+      if (protectedUrls.has(norm)) return true;
+      const slugMatch = norm.match(/linkedin\.com\/in\/([^/?#&]+)/i);
+      return slugMatch ? protectedUrls.has(`https://www.linkedin.com/in/${slugMatch[1]}`) : false;
+    };
 
-        const fullName = author.name || [author.first_name, author.last_name].filter(Boolean).join(" ") || "Miembro de LinkedIn";
-        const headline = author.headline || "";
-        const effectiveCompany = extractCompanyFromHeadline(headline) || "";
+    for (let pIdx = 0; pIdx < maxPostsToInspect; pIdx++) {
+      if (leadMap.size >= effectiveBatchLimit) break;
 
-        // Anti-Engagement Interno: Excluir empleados del autor o del competidor
-        if (excludeAuthorEmployees) {
-          const isEmployee = isAuthorEmployeeOrAffiliate(
-            { fullName, headline, company: effectiveCompany },
-            currentTargets
-          );
-          if (isEmployee) {
-            excludedEmployeesCount++;
-            continue;
-          }
+      const post = rotatedPosts[pIdx];
+      if (pIdx > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250 + Math.floor(Math.random() * 200)));
+      }
+
+      const postAuthorName = post?.author?.name || "";
+      const currentTargets = [...targetEntities, postAuthorName].filter(
+        (t): t is string => typeof t === "string" && t.trim().length >= 2
+      );
+
+      let cItems: any[] = [];
+      let rItems: any[] = [];
+
+      if (post.comments_items || post.reactions_items) {
+        cItems = post.comments_items || [];
+        rItems = post.reactions_items || [];
+        actuallyScannedPosts.push(post);
+      } else {
+        const postIdStr = String(post.id || post.post_id || "").trim();
+        const savedCursor = getPostCursor(db, auth.workspaceId, monitorId, postIdStr);
+        if (savedCursor?.exhausted) continue;
+
+        let nextCommentsCursor: string | null = savedCursor?.commentsCursor || null;
+        let nextReactionsCursor: string | null = savedCursor?.reactionsCursor || null;
+        let commentsQueried = false;
+        let reactionsQueried = false;
+
+        const commentsExhaustedAlready =
+          !wantsComments || (Boolean(savedCursor) && !savedCursor?.commentsCursor);
+        const reactionsExhaustedAlready =
+          !wantsLikes || (Boolean(savedCursor) && !savedCursor?.reactionsCursor);
+
+        if (wantsComments && !commentsExhaustedAlready && leadMap.size < effectiveBatchLimit) {
+          const remainingNeeded = effectiveBatchLimit - leadMap.size;
+          const pageLimit = Math.min(HARVEST_PAGE_SIZE, Math.max(10, remainingNeeded));
+          const commentsRes = await unipile
+            .getPostComments(post.id, accountId, pageLimit, savedCursor?.commentsCursor || undefined)
+            .catch(() => ({ items: [], cursor: null }));
+          cItems = commentsRes.items || [];
+          nextCommentsCursor = commentsRes.cursor || null;
+          commentsQueried = true;
         }
 
-        const commentText = comment.text || "";
-        const authorLinkedinUrl = author.profile_url || (author.public_identifier ? `https://www.linkedin.com/in/${author.public_identifier}` : "");
-        const detectedCommentLang = detectLeadLanguage({
-          fullName,
-          headline,
-          location: "",
-          linkedinUrl: authorLinkedinUrl,
-          signalSnippet: commentText,
-          competitorName,
+        // Procesar comentarios inmediatamente antes de decidir si hace falta pedir reacciones
+        for (const comment of cItems) {
+          if (leadMap.size >= effectiveBatchLimit) break;
+          const author = comment.author;
+          if (!author?.id || leadMap.has(author.id)) continue;
+
+          const fullName =
+            author.name ||
+            [author.first_name, author.last_name].filter(Boolean).join(" ") ||
+            "Miembro de LinkedIn";
+          const headline = author.headline || "";
+          const effectiveCompany = extractCompanyFromHeadline(headline) || "";
+
+          if (excludeAuthorEmployees) {
+            const isEmployee = isAuthorEmployeeOrAffiliate(
+              { fullName, headline, company: effectiveCompany },
+              currentTargets
+            );
+            if (isEmployee) {
+              excludedEmployeesCount++;
+              continue;
+            }
+          }
+
+          const commentText = comment.text || "";
+          const authorLinkedinUrl =
+            author.profile_url ||
+            (author.public_identifier ? `https://www.linkedin.com/in/${author.public_identifier}` : "");
+          if (isProtectedUrl(authorLinkedinUrl)) continue;
+
+          const detectedCommentLang = detectLeadLanguage({
+            fullName,
+            headline,
+            location: "",
+            linkedinUrl: authorLinkedinUrl,
+            signalSnippet: commentText,
+            competitorName,
+          });
+
+          leadMap.set(author.id, {
+            providerId: author.id,
+            fullName,
+            headline: headline || "Profesional en LinkedIn",
+            company: effectiveCompany,
+            location: "",
+            linkedinUrl: authorLinkedinUrl,
+            avatarUrl:
+              lookupCachedAvatarUrl(db, { linkedinUrl: authorLinkedinUrl, providerId: author.id }) ||
+              extractUnipilePictureUrl(author, (comment as any).author_details) ||
+              undefined,
+            signalSnippet: `Comentó en el post de ${competitorName || "la cuenta monitorizada"}: “${commentText}”`,
+            signalType: "comment",
+            intentLevel: "medium_high",
+            intentScore: 90,
+            sourcePostId: post.id,
+            language: detectedCommentLang,
+          });
+        }
+
+        if (wantsLikes && !reactionsExhaustedAlready && leadMap.size < effectiveBatchLimit) {
+          const remainingNeeded = effectiveBatchLimit - leadMap.size;
+          const pageLimit = Math.min(HARVEST_PAGE_SIZE, Math.max(10, remainingNeeded));
+          const reactionsRes = await unipile
+            .getPostReactions(post.id, accountId, pageLimit, savedCursor?.reactionsCursor || undefined)
+            .catch(() => ({ items: [], cursor: null }));
+          rItems = reactionsRes.items || [];
+          nextReactionsCursor = reactionsRes.cursor || null;
+          reactionsQueried = true;
+        }
+
+        for (const reaction of rItems) {
+          if (leadMap.size >= effectiveBatchLimit) break;
+          const author = reaction.author;
+          if (!author?.id || leadMap.has(author.id)) continue;
+
+          const fullName = author.name || "Miembro de LinkedIn";
+          const headline = author.headline || "";
+          const effectiveCompany = extractCompanyFromHeadline(headline) || "";
+
+          if (excludeAuthorEmployees) {
+            const isEmployee = isAuthorEmployeeOrAffiliate(
+              { fullName, headline, company: effectiveCompany },
+              currentTargets
+            );
+            if (isEmployee) {
+              excludedEmployeesCount++;
+              continue;
+            }
+          }
+
+          const reactionLinkedinUrl =
+            author.profile_url ||
+            (author.public_identifier ? `https://www.linkedin.com/in/${author.public_identifier}` : "");
+          if (isProtectedUrl(reactionLinkedinUrl)) continue;
+
+          const detectedReactionLang = detectLeadLanguage({
+            fullName,
+            headline,
+            location: "",
+            linkedinUrl: reactionLinkedinUrl,
+            competitorName,
+          });
+
+          leadMap.set(author.id, {
+            providerId: author.id,
+            fullName,
+            headline: headline || "Profesional en LinkedIn",
+            company: effectiveCompany,
+            location: "",
+            linkedinUrl: reactionLinkedinUrl,
+            avatarUrl:
+              lookupCachedAvatarUrl(db, { linkedinUrl: reactionLinkedinUrl, providerId: author.id }) ||
+              extractUnipilePictureUrl(author, (reaction as any).author_details) ||
+              undefined,
+            signalSnippet: `Reaccionó al post de ${competitorName || "la cuenta monitorizada"}`,
+            signalType: "reaction",
+            intentLevel: "medium",
+            intentScore: 80,
+            sourcePostId: post.id,
+            language: detectedReactionLang,
+          });
+        }
+
+        const totalAvailable = Math.max(
+          Number(post.comments_count ?? post.num_comments ?? 0) +
+            Number(post.reactions_count ?? post.num_likes ?? 0),
+          cItems.length + rItems.length
+        );
+        const commentsDone = !wantsComments || (commentsQueried && !nextCommentsCursor) || commentsExhaustedAlready;
+        const reactionsDone = !wantsLikes || (reactionsQueried && !nextReactionsCursor) || reactionsExhaustedAlready;
+        const isExhausted =
+          commentsDone &&
+          reactionsDone &&
+          (cItems.length > 0 || rItems.length > 0 || Boolean(savedCursor));
+
+        savePostCursor(db, {
+          workspaceId: auth.workspaceId,
+          monitorId,
+          postId: postIdStr,
+          postLabel: String(post.text || competitorName || "").slice(0, 120),
+          commentsCursor: nextCommentsCursor,
+          reactionsCursor: nextReactionsCursor,
+          totalAvailable,
+          newlyHarvested: cItems.length + rItems.length,
+          exhausted: isExhausted,
         });
 
+        actuallyScannedPosts.push(post);
+        continue;
+      }
+
+      // Procesar comentarios/reacciones embebidos (respaldo verificado)
+      for (const comment of cItems) {
+        if (leadMap.size >= effectiveBatchLimit) break;
+        const author = comment.author;
+        if (!author?.id || leadMap.has(author.id)) continue;
+        const fullName =
+          author.name ||
+          [author.first_name, author.last_name].filter(Boolean).join(" ") ||
+          "Miembro de LinkedIn";
+        const headline = author.headline || "";
+        const effectiveCompany = extractCompanyFromHeadline(headline) || "";
+        if (
+          excludeAuthorEmployees &&
+          isAuthorEmployeeOrAffiliate({ fullName, headline, company: effectiveCompany }, currentTargets)
+        ) {
+          excludedEmployeesCount++;
+          continue;
+        }
+        const authorLinkedinUrl =
+          author.profile_url ||
+          (author.public_identifier ? `https://www.linkedin.com/in/${author.public_identifier}` : "");
+        if (isProtectedUrl(authorLinkedinUrl)) continue;
         leadMap.set(author.id, {
           providerId: author.id,
           fullName,
@@ -346,47 +487,39 @@ export async function POST(req: NextRequest) {
             lookupCachedAvatarUrl(db, { linkedinUrl: authorLinkedinUrl, providerId: author.id }) ||
             extractUnipilePictureUrl(author, (comment as any).author_details) ||
             undefined,
-          signalSnippet: `Comentó en el post de ${competitorName || "la cuenta monitorizada"}: “${commentText}”`,
+          signalSnippet: `Comentó en el post de ${competitorName || "la cuenta monitorizada"}: “${comment.text || ""}”`,
           signalType: "comment",
           intentLevel: "medium_high",
           intentScore: 90,
-          sourcePostId: interaction.post.id,
-          language: detectedCommentLang,
+          sourcePostId: post.id,
+          language: detectLeadLanguage({
+            fullName,
+            headline,
+            location: "",
+            linkedinUrl: authorLinkedinUrl,
+            signalSnippet: comment.text || "",
+            competitorName,
+          }),
         });
       }
-
-      if (leadMap.size >= batchLimit) break;
-
-      for (const reaction of interaction.reactions) {
-        if (leadMap.size >= batchLimit) break;
+      for (const reaction of rItems) {
+        if (leadMap.size >= effectiveBatchLimit) break;
         const author = reaction.author;
         if (!author?.id || leadMap.has(author.id)) continue;
-
         const fullName = author.name || "Miembro de LinkedIn";
         const headline = author.headline || "";
         const effectiveCompany = extractCompanyFromHeadline(headline) || "";
-
-        // Anti-Engagement Interno: Excluir empleados del autor o del competidor
-        if (excludeAuthorEmployees) {
-          const isEmployee = isAuthorEmployeeOrAffiliate(
-            { fullName, headline, company: effectiveCompany },
-            currentTargets
-          );
-          if (isEmployee) {
-            excludedEmployeesCount++;
-            continue;
-          }
+        if (
+          excludeAuthorEmployees &&
+          isAuthorEmployeeOrAffiliate({ fullName, headline, company: effectiveCompany }, currentTargets)
+        ) {
+          excludedEmployeesCount++;
+          continue;
         }
-
-        const reactionLinkedinUrl = author.profile_url || (author.public_identifier ? `https://www.linkedin.com/in/${author.public_identifier}` : "");
-        const detectedReactionLang = detectLeadLanguage({
-          fullName,
-          headline,
-          location: "",
-          linkedinUrl: reactionLinkedinUrl,
-          competitorName,
-        });
-
+        const reactionLinkedinUrl =
+          author.profile_url ||
+          (author.public_identifier ? `https://www.linkedin.com/in/${author.public_identifier}` : "");
+        if (isProtectedUrl(reactionLinkedinUrl)) continue;
         leadMap.set(author.id, {
           providerId: author.id,
           fullName,
@@ -402,12 +535,16 @@ export async function POST(req: NextRequest) {
           signalType: "reaction",
           intentLevel: "medium",
           intentScore: 80,
-          sourcePostId: interaction.post.id,
-          language: detectedReactionLang,
+          sourcePostId: post.id,
+          language: detectLeadLanguage({
+            fullName,
+            headline,
+            location: "",
+            linkedinUrl: reactionLinkedinUrl,
+            competitorName,
+          }),
         });
       }
-
-      if (leadMap.size >= batchLimit) break;
     }
 
     // No inyectar leads ficticios si no hubo interacciones reales en las publicaciones vivas
@@ -416,7 +553,7 @@ export async function POST(req: NextRequest) {
       ? `${competitorUrl.replace(/\/$/, "")}/posts/`
       : `${competitorUrl.replace(/\/$/, "")}/recent-activity/all/`;
 
-    const scannedPosts = safePostsToProcess.map((post: any) => {
+    const scannedPosts = actuallyScannedPosts.map((post: any) => {
       const postId = String(post.id || post.post_id || "").trim();
       let directPostUrl = "";
       if (postId) {
@@ -451,7 +588,6 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
     const filtered = filterProtectedProspects(db, registryWs, Array.from(leadMap.values()));
     const finalKept = filtered.kept.slice(0, effectiveBatchLimit);
     scheduleAvatarCaching(
@@ -474,12 +610,13 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       items: finalKept,
-      postsScanned: postsToProcess.length,
+      postsScanned: actuallyScannedPosts.length,
       scannedPosts,
       excludedEmployeesCount,
       skippedProtectedCount: filtered.skipped,
       batchLimit: effectiveBatchLimit,
       leadsExtractedCount: finalKept.length,
+      rotationMode: "round_robin",
       harvestStatus: getWorkspaceHarvestStatus(db, auth.workspaceId),
       source: "unipile_live",
     });

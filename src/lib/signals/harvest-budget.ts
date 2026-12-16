@@ -5,6 +5,7 @@ import { getEffectiveDailyLimit } from "@/lib/campaigns/weekly-pacing";
 export const DEFAULT_DAILY_HARVEST_LIMIT = 50;
 export const QUEUE_FULL_THRESHOLD = 50;
 export const DEFAULT_DAILY_PROSPECT_LIMIT = 20;
+export const HARVEST_PAGE_SIZE = 25;
 
 export interface WorkspaceHarvestStatus {
   monitoredPostsCount: number;
@@ -91,10 +92,11 @@ export function getPostCursor(
   totalAvailable: number;
   harvestedCount: number;
   exhausted: boolean;
+  lastHarvestAt: string | null;
 } | null {
   const row = db
     .prepare(
-      `SELECT comments_cursor, reactions_cursor, total_available, harvested_count, exhausted
+      `SELECT comments_cursor, reactions_cursor, total_available, harvested_count, exhausted, last_harvest_at
        FROM post_harvest_cursors_v1
        WHERE workspace_id = ? AND monitor_id = ? AND post_id = ?`
     )
@@ -105,6 +107,7 @@ export function getPostCursor(
         total_available: number;
         harvested_count: number;
         exhausted: number;
+        last_harvest_at: string | null;
       }
     | undefined;
 
@@ -115,7 +118,63 @@ export function getPostCursor(
     totalAvailable: Number(row.total_available || 0),
     harvestedCount: Number(row.harvested_count || 0),
     exhausted: Boolean(row.exhausted),
+    lastHarvestAt: row.last_harvest_at || null,
   };
+}
+
+/**
+ * Ordena posts en modo rotativo (Round-Robin):
+ * 1. Excluye posts ya agotados (exhausted = 1).
+ * 2. Prioriza posts nunca cosechados.
+ * 3. Ordena los ya cosechados por `last_harvest_at ASC` (el que lleva más tiempo esperando turno va primero).
+ */
+export function orderPostsRoundRobin<T>(
+  db: Database.Database,
+  workspaceId: string,
+  monitorId: string,
+  posts: T[],
+  getPostId: (post: T) => string
+): T[] {
+  if (posts.length === 0) return [];
+
+  const rows = db
+    .prepare(
+      `SELECT post_id, exhausted, last_harvest_at
+       FROM post_harvest_cursors_v1
+       WHERE workspace_id = ? AND monitor_id = ?`
+    )
+    .all(workspaceId, monitorId) as Array<{
+    post_id: string;
+    exhausted: number;
+    last_harvest_at: string | null;
+  }>;
+
+  const cursorMap = new Map<string, { exhausted: boolean; lastHarvestAt: string | null }>();
+  for (const r of rows) {
+    cursorMap.set(r.post_id, {
+      exhausted: Boolean(r.exhausted),
+      lastHarvestAt: r.last_harvest_at || null,
+    });
+  }
+
+  return posts
+    .map((post, idx) => {
+      const id = getPostId(post);
+      const cursor = id ? cursorMap.get(id) : undefined;
+      return { post, idx, cursor };
+    })
+    .filter((entry) => !entry.cursor?.exhausted)
+    .sort((a, b) => {
+      const aTime = a.cursor?.lastHarvestAt || null;
+      const bTime = b.cursor?.lastHarvestAt || null;
+      if (!aTime && bTime) return -1;
+      if (aTime && !bTime) return 1;
+      if (aTime && bTime && aTime !== bTime) {
+        return aTime < bTime ? -1 : 1;
+      }
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.post);
 }
 
 export function savePostCursor(

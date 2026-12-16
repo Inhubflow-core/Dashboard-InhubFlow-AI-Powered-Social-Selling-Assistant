@@ -14,6 +14,14 @@ import {
 } from "@/lib/prospects/registry";
 import { detectLeadLanguage } from "@/lib/signals/language-detector";
 import { isAuthorEmployeeOrAffiliate, normalizeText } from "@/lib/signals/employee-filter";
+import {
+  getAccountDailyHarvest,
+  getPostCursor,
+  HARVEST_PAGE_SIZE,
+  incrementAccountDailyHarvest,
+  orderPostsRoundRobin,
+  savePostCursor,
+} from "@/lib/signals/harvest-budget";
 
 interface CountryConfig {
   name: string;
@@ -1119,20 +1127,48 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const postsToProcess = qualifiedPosts.slice(0, 6);
+    const db = getSocialSellingDb();
+    const globalMonitorId = `global:${normalizeText(primaryTerm || cleanQuery || "default").slice(0, 60)}`;
+    const budget = getAccountDailyHarvest(db, auth.workspaceId, accountId);
+    const harvestCap =
+      body?.autoMode === true
+        ? Math.min(effectiveLimit, Math.max(0, budget.remaining))
+        : Math.min(effectiveLimit, Math.max(10, budget.remaining || 25));
 
-    if (postsToProcess.length === 0) {
+    const resolveGlobalPostId = (post: any): string =>
+      String(
+        post.social_id ||
+          (post.id && String(post.id).startsWith("urn:")
+            ? post.id
+            : post.id
+            ? `urn:li:ugcPost:${post.id}`
+            : post.share_url || "")
+      );
+
+    const rotatedQualified = orderPostsRoundRobin(
+      db,
+      auth.workspaceId,
+      globalMonitorId,
+      qualifiedPosts,
+      resolveGlobalPostId
+    );
+    const postsToProcess = rotatedQualified.slice(0, 6);
+
+    if (postsToProcess.length === 0 || harvestCap <= 0) {
       return NextResponse.json({
         success: true,
         items: [],
         totalPostsAnalyzed: 0,
         selectedPosts: [],
-        source: "unipile_live",
-        message: "No se encontraron publicaciones en vivo con el nivel de interacción solicitado.",
+        source: harvestCap <= 0 ? "budget_guard" : "unipile_live",
+        message:
+          harvestCap <= 0
+            ? "Presupuesto diario de cosecha alcanzado para esta cuenta."
+            : "No se encontraron publicaciones en vivo con el nivel de interacción solicitado.",
       });
     }
 
-    console.log(`[GlobalScan] Procesando interacciones de ${postsToProcess.length} posts de alto debate calificados...`);
+    console.log(`[GlobalScan] Procesando interacciones en Round-Robin de ${postsToProcess.length} posts de alto debate calificados...`);
 
     // Mapear posts seleccionados para mostrarlos con link directo en la interfaz
     const selectedPosts = postsToProcess.map((post) => {
@@ -1149,45 +1185,6 @@ export async function POST(req: NextRequest) {
         commentsCount: Number(post.comment_counter ?? post.comments_count ?? 0),
       };
     });
-
-    // 4. Extraer comentarios y reacciones de los posts seleccionados
-    const interactions = await Promise.all(
-      postsToProcess.map(async (post) => {
-        // Si el post ya trae comentarios embebidos (caso de respaldo verificado)
-        if (post.comments_items && Array.isArray(post.comments_items)) {
-          return {
-            post,
-            comments: post.comments_items,
-            reactions: [],
-          };
-        }
-
-        const postId =
-          post.social_id ||
-          (post.id && String(post.id).startsWith("urn:")
-            ? post.id
-            : post.id
-            ? `urn:li:ugcPost:${post.id}`
-            : post.share_url);
-
-        if (!postId) return { post, comments: [], reactions: [] };
-
-        const [commentsRes, reactionsRes] = await Promise.all([
-          trackComments
-            ? unipile.getPostComments(postId, accountId, 40).catch(() => ({ items: [] }))
-            : Promise.resolve({ items: [] }),
-          trackLikes
-            ? unipile.getPostReactions(postId, accountId, 40).catch(() => ({ items: [] }))
-            : Promise.resolve({ items: [] }),
-        ]);
-
-        return {
-          post,
-          comments: commentsRes?.items || [],
-          reactions: reactionsRes?.items || [],
-        };
-      })
-    );
 
     const leadMap = new Map<string, Record<string, unknown>>();
 
@@ -1278,9 +1275,277 @@ export async function POST(req: NextRequest) {
       "ES", "UK", "DE", "FR", "IT", "PT", "NL", "CH", "BE", "SE", "NO", "DK", "FI", "IE", "PL", "AT"
     ].includes(countryCode);
 
-    for (const item of interactions) {
-      if (leadMap.size >= effectiveLimit) break;
-      const post = item.post;
+    let analyzedPostsCount = 0;
+    for (let pIdx = 0; pIdx < postsToProcess.length; pIdx++) {
+      if (leadMap.size >= harvestCap) break;
+      const post = postsToProcess[pIdx];
+      if (pIdx > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250 + Math.floor(Math.random() * 200)));
+      }
+
+      const postId = resolveGlobalPostId(post);
+      if (!postId) continue;
+
+      let postComments: any[] = [];
+      let postReactions: any[] = [];
+
+      if (post.comments_items && Array.isArray(post.comments_items)) {
+        postComments = post.comments_items;
+      } else {
+        const savedCursor = getPostCursor(db, auth.workspaceId, globalMonitorId, postId);
+        if (savedCursor?.exhausted) continue;
+
+        let nextCommentsCursor: string | null = savedCursor?.commentsCursor || null;
+        let nextReactionsCursor: string | null = savedCursor?.reactionsCursor || null;
+        let commentsQueried = false;
+        let reactionsQueried = false;
+
+        const commentsExhaustedAlready =
+          !trackComments || (Boolean(savedCursor) && !savedCursor?.commentsCursor);
+        const reactionsExhaustedAlready =
+          !trackLikes || (Boolean(savedCursor) && !savedCursor?.reactionsCursor);
+
+        if (trackComments && !commentsExhaustedAlready && leadMap.size < harvestCap) {
+          const remainingNeeded = harvestCap - leadMap.size;
+          const pageLimit = Math.min(HARVEST_PAGE_SIZE, Math.max(10, remainingNeeded));
+          const commentsRes = await unipile
+            .getPostComments(postId, accountId, pageLimit, savedCursor?.commentsCursor || undefined)
+            .catch(() => ({ items: [], cursor: null }));
+          postComments = commentsRes?.items || [];
+          nextCommentsCursor = commentsRes?.cursor || null;
+          commentsQueried = true;
+        }
+
+        analyzedPostsCount++;
+        const postAuthorName = typeof post.author === "string" ? post.author : post.author?.name || "";
+        const postAuthorCompany = post.author?.headline || "";
+        const targetEntities = [postAuthorName, postAuthorCompany].filter(Boolean);
+        const postShareUrl =
+          post.share_url ||
+          `https://www.linkedin.com/feed/update/${encodeURIComponent(post.social_id || post.id)}`;
+
+        // A. Procesar comentaristas (Intención Alta / Debate Activo)
+        for (const comment of postComments) {
+          if (leadMap.size >= harvestCap) break;
+          const rawAuthor: any = comment.author;
+          const authorDetails: any = (comment as any).author_details || {};
+          const authorObj: any = typeof rawAuthor === "object" && rawAuthor !== null ? rawAuthor : {};
+
+          const authorId = authorDetails.id || authorObj.id || (comment as any).author_id || `lead-${Math.random()}`;
+          if (leadMap.has(authorId)) continue;
+
+          const rawAuthorStr = typeof rawAuthor === "string" ? rawAuthor.trim() : "";
+          const fullName =
+            rawAuthorStr ||
+            authorDetails.name ||
+            authorObj.name ||
+            [authorDetails.first_name || authorObj.first_name, authorDetails.last_name || authorObj.last_name].filter(Boolean).join(" ") ||
+            "Decisor en LinkedIn";
+
+          const headline = authorDetails.headline || authorObj.headline || "";
+          const location = authorDetails.location || authorObj.location || "";
+          const commentText = comment.text || "";
+
+          if (isWesternCountry) {
+            const leadText = `${fullName} ${headline} ${commentText}`;
+            if (NON_LATIN_SCRIPTS.some((script) => script.test(leadText))) {
+              console.log(`[GlobalScan] Descartado lead "${fullName}" por idioma/alfabeto incompatible con ${countryDef?.name || countryCode}`);
+              continue;
+            }
+          }
+
+          if (
+            targetEntities.length > 0 &&
+            isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)
+          ) {
+            continue;
+          }
+
+          if (cleanTitles.length > 0 && !matchesIcp(headline, cleanTitles)) {
+            continue;
+          }
+
+          const linkedinUrl =
+            authorDetails.profile_url ||
+            authorObj.profile_url ||
+            (authorDetails.public_identifier
+              ? `https://www.linkedin.com/in/${authorDetails.public_identifier}`
+              : authorObj.public_identifier
+              ? `https://www.linkedin.com/in/${authorObj.public_identifier}`
+              : "");
+
+          const pubId = authorDetails.public_identifier || authorObj.public_identifier;
+
+          const { isMatch: isLocMatch, resolvedLocation } = await verifyLeadLocation({
+            headline,
+            commentLocation: location,
+            profileUrl: linkedinUrl,
+            publicIdentifier: pubId,
+          });
+
+          if (countryDef && targetKeywords.length > 0 && !isLocMatch) {
+            console.log(`[GlobalScan] Descartado lead "${fullName}" (${headline}) por no coincidir con el país ${countryDef.name}. Ubicación: ${resolvedLocation}`);
+            continue;
+          }
+
+          const rawPic = extractUnipilePictureUrl(authorDetails, authorObj);
+          const avatarUrl =
+            lookupCachedAvatarUrl(db, { linkedinUrl, providerId: authorId }) ||
+            rawPic ||
+            undefined;
+
+          const detectedLang = countryDef
+            ? countryDef.primaryLanguage
+            : detectLeadLanguage({
+                fullName,
+                headline,
+                location: resolvedLocation,
+                linkedinUrl,
+                signalSnippet: commentText,
+              });
+
+          leadMap.set(authorId, {
+            providerId: authorId,
+            fullName,
+            headline: headline || "Decisor en LinkedIn",
+            company: "",
+            location: resolvedLocation !== "No verificado" ? resolvedLocation : `${countryDef?.name || "Global"}`,
+            linkedinUrl,
+            avatarUrl,
+            signalSnippet: `Comentó en publicación sobre ${primaryTerm}: “${commentText.slice(0, 120)}${commentText.length > 120 ? "..." : ""}”`,
+            signalType: "comment",
+            intentLevel: "medium_high",
+            intentScore: 90,
+            connectionDegree: authorDetails.network_distance || authorObj.network_distance || "2nd",
+            sourcePostId: post.social_id || post.id,
+            sourcePostUrl: postShareUrl,
+            sourcePostTitle: (post.text || cleanQuery).slice(0, 100),
+            sourceAuthorName: postAuthorName || "Autor en LinkedIn",
+            language: detectedLang,
+          });
+        }
+
+        // B. Procesar reacciones solo si aún falta cupo
+        if (trackLikes && !reactionsExhaustedAlready && leadMap.size < harvestCap) {
+          const remainingNeeded = harvestCap - leadMap.size;
+          const pageLimit = Math.min(HARVEST_PAGE_SIZE, Math.max(10, remainingNeeded));
+          const reactionsRes = await unipile
+            .getPostReactions(postId, accountId, pageLimit, savedCursor?.reactionsCursor || undefined)
+            .catch(() => ({ items: [], cursor: null }));
+          postReactions = reactionsRes?.items || [];
+          nextReactionsCursor = reactionsRes?.cursor || null;
+          reactionsQueried = true;
+
+          for (const reaction of postReactions) {
+            if (leadMap.size >= harvestCap) break;
+            const author = reaction.author;
+            if (!author?.id || leadMap.has(author.id)) continue;
+
+            const fullName = author.name || "Miembro de LinkedIn";
+            const headline = author.headline || "";
+            const location = (author as any).location || "";
+
+            if (isWesternCountry) {
+              const leadText = `${fullName} ${headline}`;
+              if (NON_LATIN_SCRIPTS.some((script) => script.test(leadText))) {
+                continue;
+              }
+            }
+
+            if (
+              targetEntities.length > 0 &&
+              isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)
+            ) {
+              continue;
+            }
+
+            if (cleanTitles.length > 0 && !matchesIcp(headline, cleanTitles)) {
+              continue;
+            }
+
+            const linkedinUrl =
+              author.profile_url ||
+              (author.public_identifier
+                ? `https://www.linkedin.com/in/${author.public_identifier}`
+                : "");
+
+            const { isMatch: isLocMatch, resolvedLocation } = await verifyLeadLocation({
+              headline,
+              commentLocation: location,
+              profileUrl: linkedinUrl,
+              publicIdentifier: author.public_identifier,
+            });
+
+            if (countryDef && targetKeywords.length > 0 && !isLocMatch) {
+              continue;
+            }
+
+            const rawPic = extractUnipilePictureUrl(author, (reaction as any).author_details);
+            const avatarUrl =
+              lookupCachedAvatarUrl(db, { linkedinUrl, providerId: author.id }) ||
+              rawPic ||
+              undefined;
+
+            const detectedLang = countryDef
+              ? countryDef.primaryLanguage
+              : detectLeadLanguage({
+                  fullName,
+                  headline,
+                  location: resolvedLocation,
+                  linkedinUrl,
+                  signalSnippet: headline,
+                });
+
+            leadMap.set(author.id, {
+              providerId: author.id,
+              fullName,
+              headline: headline || "Decisor en LinkedIn",
+              company: "",
+              location: resolvedLocation !== "No verificado" ? resolvedLocation : `${countryDef?.name || "Global"}`,
+              linkedinUrl,
+              avatarUrl,
+              signalSnippet: `Reaccionó al post sobre ${primaryTerm}: “${(post.text || cleanQuery).slice(0, 80)}...”`,
+              signalType: "reaction",
+              intentLevel: "medium",
+              intentScore: 80,
+              connectionDegree: (author as any).network_distance || "2nd",
+              sourcePostId: post.social_id || post.id,
+              sourcePostUrl: postShareUrl,
+              sourcePostTitle: (post.text || cleanQuery).slice(0, 100),
+              sourceAuthorName: postAuthorName || "Autor en LinkedIn",
+              language: detectedLang,
+            });
+          }
+        }
+
+        const totalAvailable = Math.max(
+          Number(post.comment_counter ?? post.comments_count ?? 0) +
+            Number(post.reaction_counter ?? post.reactions_count ?? 0),
+          postComments.length + postReactions.length
+        );
+        const commentsDone = !trackComments || (commentsQueried && !nextCommentsCursor) || commentsExhaustedAlready;
+        const reactionsDone = !trackLikes || (reactionsQueried && !nextReactionsCursor) || reactionsExhaustedAlready;
+        const isExhausted =
+          commentsDone &&
+          reactionsDone &&
+          (postComments.length > 0 || postReactions.length > 0 || Boolean(savedCursor));
+
+        savePostCursor(db, {
+          workspaceId: auth.workspaceId,
+          monitorId: globalMonitorId,
+          postId,
+          postLabel: String(post.text || cleanQuery || "").slice(0, 120),
+          commentsCursor: nextCommentsCursor,
+          reactionsCursor: nextReactionsCursor,
+          totalAvailable,
+          newlyHarvested: postComments.length + postReactions.length,
+          exhausted: isExhausted,
+        });
+        continue;
+      }
+
+      // Procesar comentarios embebidos (respaldo verificado)
+      analyzedPostsCount++;
       const postAuthorName = typeof post.author === "string" ? post.author : post.author?.name || "";
       const postAuthorCompany = post.author?.headline || "";
       const targetEntities = [postAuthorName, postAuthorCompany].filter(Boolean);
@@ -1288,50 +1553,24 @@ export async function POST(req: NextRequest) {
         post.share_url ||
         `https://www.linkedin.com/feed/update/${encodeURIComponent(post.social_id || post.id)}`;
 
-      // A. Procesar comentaristas (Intención Alta / Debate Activo)
-      for (const comment of item.comments) {
-        if (leadMap.size >= effectiveLimit) break;
+      for (const comment of postComments) {
+        if (leadMap.size >= harvestCap) break;
         const rawAuthor: any = comment.author;
         const authorDetails: any = (comment as any).author_details || {};
         const authorObj: any = typeof rawAuthor === "object" && rawAuthor !== null ? rawAuthor : {};
-
         const authorId = authorDetails.id || authorObj.id || (comment as any).author_id || `lead-${Math.random()}`;
         if (leadMap.has(authorId)) continue;
-
-        const rawAuthorStr = typeof rawAuthor === "string" ? rawAuthor.trim() : "";
         const fullName =
-          rawAuthorStr ||
+          (typeof rawAuthor === "string" ? rawAuthor.trim() : "") ||
           authorDetails.name ||
           authorObj.name ||
-          [authorDetails.first_name || authorObj.first_name, authorDetails.last_name || authorObj.last_name].filter(Boolean).join(" ") ||
           "Decisor en LinkedIn";
-
         const headline = authorDetails.headline || authorObj.headline || "";
         const location = authorDetails.location || authorObj.location || "";
         const commentText = comment.text || "";
-
-        // Descartar si el nombre, titular o comentario tiene caracteres cirílicos/vietnamitas en país occidental
-        if (isWesternCountry) {
-          const leadText = `${fullName} ${headline} ${commentText}`;
-          if (NON_LATIN_SCRIPTS.some((script) => script.test(leadText))) {
-            console.log(`[GlobalScan] Descartado lead "${fullName}" por idioma/alfabeto incompatible con ${countryDef?.name || countryCode}`);
-            continue;
-          }
-        }
-
-        // Filtro Anti-Empleados del autor del post
-        if (
-          targetEntities.length > 0 &&
-          isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)
-        ) {
-          continue;
-        }
-
-        // Filtro ICP por Cargo (si se especificó alguno)
-        if (cleanTitles.length > 0 && !matchesIcp(headline, cleanTitles)) {
-          continue;
-        }
-
+        if (isWesternCountry && NON_LATIN_SCRIPTS.some((s) => s.test(`${fullName} ${headline} ${commentText}`))) continue;
+        if (targetEntities.length > 0 && isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)) continue;
+        if (cleanTitles.length > 0 && !matchesIcp(headline, cleanTitles)) continue;
         const linkedinUrl =
           authorDetails.profile_url ||
           authorObj.profile_url ||
@@ -1340,39 +1579,18 @@ export async function POST(req: NextRequest) {
             : authorObj.public_identifier
             ? `https://www.linkedin.com/in/${authorObj.public_identifier}`
             : "");
-
         const pubId = authorDetails.public_identifier || authorObj.public_identifier;
-
-        // Verificación Estricta de la Ubicación de la Persona
         const { isMatch: isLocMatch, resolvedLocation } = await verifyLeadLocation({
           headline,
           commentLocation: location,
           profileUrl: linkedinUrl,
           publicIdentifier: pubId,
         });
-
-        // Si se especificó un país concreto, DESCARTAR si no coincide
-        if (countryDef && targetKeywords.length > 0 && !isLocMatch) {
-          console.log(`[GlobalScan] Descartado lead "${fullName}" (${headline}) por no coincidir con el país ${countryDef.name}. Ubicación: ${resolvedLocation}`);
-          continue;
-        }
-
-        const rawPic = extractUnipilePictureUrl(authorDetails, authorObj);
+        if (countryDef && targetKeywords.length > 0 && !isLocMatch) continue;
         const avatarUrl =
-          lookupCachedAvatarUrl(getSocialSellingDb(), { linkedinUrl, providerId: authorId }) ||
-          rawPic ||
+          lookupCachedAvatarUrl(db, { linkedinUrl, providerId: authorId }) ||
+          extractUnipilePictureUrl(authorDetails, authorObj) ||
           undefined;
-
-        const detectedLang = countryDef
-          ? countryDef.primaryLanguage
-          : detectLeadLanguage({
-              fullName,
-              headline,
-              location: resolvedLocation,
-              linkedinUrl,
-              signalSnippet: commentText,
-            });
-
         leadMap.set(authorId, {
           providerId: authorId,
           fullName,
@@ -1390,104 +1608,22 @@ export async function POST(req: NextRequest) {
           sourcePostUrl: postShareUrl,
           sourcePostTitle: (post.text || cleanQuery).slice(0, 100),
           sourceAuthorName: postAuthorName || "Autor en LinkedIn",
-          language: detectedLang,
-        });
-      }
-
-      // B. Procesar reacciones si faltan leads y el usuario lo solicitó
-      if (trackLikes && leadMap.size < effectiveLimit) {
-        for (const reaction of item.reactions) {
-          if (leadMap.size >= effectiveLimit) break;
-          const author = reaction.author;
-          if (!author?.id || leadMap.has(author.id)) continue;
-
-          const fullName = author.name || "Miembro de LinkedIn";
-          const headline = author.headline || "";
-          const location = (author as any).location || "";
-
-          // Descartar alfabetos cirílicos o ajenos
-          if (isWesternCountry) {
-            const leadText = `${fullName} ${headline}`;
-            if (NON_LATIN_SCRIPTS.some((script) => script.test(leadText))) {
-              continue;
-            }
-          }
-
-          if (
-            targetEntities.length > 0 &&
-            isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)
-          ) {
-            continue;
-          }
-
-          if (cleanTitles.length > 0 && !matchesIcp(headline, cleanTitles)) {
-            continue;
-          }
-
-          const linkedinUrl =
-            author.profile_url ||
-            (author.public_identifier
-              ? `https://www.linkedin.com/in/${author.public_identifier}`
-              : "");
-
-          // Verificación Estricta de Ubicación
-          const { isMatch: isLocMatch, resolvedLocation } = await verifyLeadLocation({
-            headline,
-            commentLocation: location,
-            profileUrl: linkedinUrl,
-            publicIdentifier: author.public_identifier,
-          });
-
-          if (countryDef && targetKeywords.length > 0 && !isLocMatch) {
-            continue;
-          }
-
-          const rawPic = extractUnipilePictureUrl(author, (reaction as any).author_details);
-          const avatarUrl =
-            lookupCachedAvatarUrl(getSocialSellingDb(), { linkedinUrl, providerId: author.id }) ||
-            rawPic ||
-            undefined;
-
-          const detectedLang = countryDef
+          language: countryDef
             ? countryDef.primaryLanguage
-            : detectLeadLanguage({
-                fullName,
-                headline,
-                location: resolvedLocation,
-                linkedinUrl,
-                signalSnippet: headline,
-              });
-
-          leadMap.set(author.id, {
-            providerId: author.id,
-            fullName,
-            headline: headline || "Decisor en LinkedIn",
-            company: "",
-            location: resolvedLocation !== "No verificado" ? resolvedLocation : `${countryDef?.name || "Global"}`,
-            linkedinUrl,
-            avatarUrl,
-            signalSnippet: `Reaccionó al post sobre ${primaryTerm}: “${(post.text || cleanQuery).slice(0, 80)}...”`,
-            signalType: "reaction",
-            intentLevel: "medium",
-            intentScore: 80,
-            connectionDegree: (author as any).network_distance || "2nd",
-            sourcePostId: post.social_id || post.id,
-            sourcePostUrl: postShareUrl,
-            sourcePostTitle: (post.text || cleanQuery).slice(0, 100),
-            sourceAuthorName: postAuthorName || "Autor en LinkedIn",
-            language: detectedLang,
-          });
-        }
+            : detectLeadLanguage({ fullName, headline, location: resolvedLocation, linkedinUrl, signalSnippet: commentText }),
+        });
       }
     }
 
     // No inyectar leads ficticios si no se encontraron interacciones reales en vivo
 
-    const db = getSocialSellingDb();
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
     const rawItems = Array.from(leadMap.values());
     const filtered = filterProtectedProspects(db, registryWs, rawItems);
     const items = filtered.kept;
+    if (items.length > 0) {
+      incrementAccountDailyHarvest(db, auth.workspaceId, accountId, items.length);
+    }
     scheduleAvatarCaching(
       items
         .filter(
@@ -1507,10 +1643,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       items,
-      totalPostsAnalyzed: postsToProcess.length,
+      totalPostsAnalyzed: analyzedPostsCount || postsToProcess.length,
       totalLeadsFound: items.length,
       skippedProtectedCount: filtered.skipped,
       selectedPosts,
+      rotationMode: "round_robin",
       mode: unipile.isSandboxMode() ? "sandbox" : "live",
     });
   } catch (err: any) {
