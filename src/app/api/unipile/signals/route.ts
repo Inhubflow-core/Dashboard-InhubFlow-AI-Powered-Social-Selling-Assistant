@@ -6,6 +6,7 @@ import { getSocialSellingDb } from '@/lib/persistence/db';
 import {
   getAccountDailyValueComments,
   incrementAccountDailyValueComments,
+  recordCommentedPost,
 } from '@/lib/ai/workspace-value-prop';
 import {
   extractUnipilePictureUrl,
@@ -116,6 +117,15 @@ export async function POST(req: NextRequest) {
       const updatedQuota = isValueAssistant
         ? incrementAccountDailyValueComments(db, auth.workspaceId, cleanAccountId)
         : null;
+      const commentedPostKey = isValueAssistant
+        ? recordCommentedPost(db, {
+            workspaceId: auth.workspaceId,
+            accountId: cleanAccountId,
+            postIdOrUrl: postId,
+            postUrl: typeof body.postUrl === 'string' ? body.postUrl : String(rawPostId),
+            commentText: text.trim(),
+          })
+        : '';
       return NextResponse.json({
         ok: true,
         action: 'comment',
@@ -124,6 +134,7 @@ export async function POST(req: NextRequest) {
           ? {
               dailyCommentsUsed: updatedQuota.used,
               dailyCommentsLimit: updatedQuota.limit,
+              commentedPostKey,
             }
           : {}),
         mode: unipile.isSandboxMode() ? 'sandbox' : 'live',

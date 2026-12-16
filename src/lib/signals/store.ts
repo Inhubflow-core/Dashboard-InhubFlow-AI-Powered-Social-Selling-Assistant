@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   claudiaCuriRealPosts,
-  viralPostsB2B,
-  verifiedUsaOutreachScannedPosts,
   initialDiscoveredLeads,
   initialLevel1Monitors,
   initialLevel2Monitors,
@@ -436,13 +434,12 @@ export function getStoredLevel3Monitors(): Level3GlobalMonitor[] {
 
               if (cleanPosts.length > 0) {
                 updated.lastScannedPosts = cleanPosts;
-              } else if (country === "US") {
-                updated.lastScannedPosts = verifiedUsaOutreachScannedPosts;
+              } else {
+                updated.lastScannedPosts = [];
               }
             }
-          } else if (country === "US") {
-            hadModifications = true;
-            updated.lastScannedPosts = verifiedUsaOutreachScannedPosts;
+          } else {
+            updated.lastScannedPosts = [];
           }
         }
 

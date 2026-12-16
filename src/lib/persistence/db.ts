@@ -792,6 +792,18 @@ export function ensureValueCommentsSchema(db: Database.Database): void {
       updated_at TEXT NOT NULL,
       PRIMARY KEY (workspace_id, account_id, action_date)
     );
+
+    CREATE TABLE IF NOT EXISTS value_commented_posts_v1 (
+      workspace_id TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      post_key TEXT NOT NULL,
+      post_url TEXT,
+      comment_preview TEXT,
+      commented_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, account_id, post_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_value_commented_ws_acc
+      ON value_commented_posts_v1(workspace_id, account_id);
   `);
 }
 

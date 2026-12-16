@@ -5,8 +5,36 @@ import { resolveWorkspaceUnipileAccountId } from "@/lib/unipile/workspace-accoun
 import { generateValueCommentSuggestions } from "@/lib/ai/post-comment-generator";
 import {
   getAccountDailyValueComments,
+  getCommentedPostKeys,
   getWorkspaceValueProposition,
 } from "@/lib/ai/workspace-value-prop";
+
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+
+  try {
+    const { searchParams } = new URL(req.url);
+    const rawAccountId = searchParams.get("accountId")?.trim() || undefined;
+    const db = getSocialSellingDb();
+    const resolvedAcc = resolveWorkspaceUnipileAccountId(auth, rawAccountId, {
+      allowScannerFallback: false,
+    });
+    const cleanAccId = resolvedAcc.accountId || rawAccountId?.replace(/^acc-li-/, "") || "default";
+    const dailyQuota = getAccountDailyValueComments(db, auth.workspaceId, cleanAccId);
+    const commentedPostKeys = getCommentedPostKeys(db, auth.workspaceId, cleanAccId);
+
+    return NextResponse.json({
+      ok: true,
+      commentedPostKeys,
+      dailyCommentsUsed: dailyQuota.used,
+      dailyCommentsLimit: dailyQuota.limit,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Error consultando historial de comentarios";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);

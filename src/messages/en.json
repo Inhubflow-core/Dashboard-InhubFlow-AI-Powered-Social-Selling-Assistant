@@ -1885,7 +1885,36 @@
       "freqDailyDesc": "Daily (Every 24 hours - Platform Standard)",
       "freqManualDesc": "Manual Only (Upon clicking \"Scan\")",
       "readyToScan": "Ready to scan",
-      "newlyCreated": "Newly created"
+      "newlyCreated": "Newly created",
+      "commentWithAi": "Comment with AI",
+      "commentedBadge": "Commented ✓"
+    },
+    "valueComment": {
+      "title": "Value Comment (Inhub AI)",
+      "subtitle": "Connect with the post idea and subtly weave in your value proposition to spark curiosity (1-click human review).",
+      "defaultAuthor": "LinkedIn Author",
+      "viewOnLinkedIn": "View on LinkedIn",
+      "activeValueProp": "Active value prop ({company}):",
+      "genericValuePropNotice": "Generic value proposition active. Configure your value proposition in AI SDR Assistant → Knowledge for best results.",
+      "todayQuota": "Today: {used}/{limit}",
+      "customFocusPlaceholder": "Optional angle (e.g., focus on time savings or B2B prospecting)...",
+      "regenerate": "Regenerate",
+      "generating": "Drafting 3 value angles aligned with your value proposition...",
+      "angleExperience": "Practical Experience",
+      "angleComplement": "The Missing Piece",
+      "angleCuriosity": "Insight & Debate",
+      "finalCommentLabel": "Your final comment (editable before publishing):",
+      "charsCount": "{count} characters",
+      "draftPlaceholder": "Select an option or write your value comment...",
+      "publishedSuccess": "Comment published on LinkedIn successfully.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "publishButton": "Publish comment on LinkedIn",
+      "publishedButton": "Published on LinkedIn",
+      "dailyLimitReached": "Daily limit ({limit}) reached",
+      "connectAccountError": "Connect or select an active LinkedIn account before publishing.",
+      "generateError": "Could not generate comments.",
+      "publishError": "Could not publish comment on LinkedIn."
     }
   },
   "campaigns": {

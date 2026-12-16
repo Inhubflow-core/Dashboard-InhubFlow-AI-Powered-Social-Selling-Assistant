@@ -173,3 +173,73 @@ export function incrementAccountDailyValueComments(
 
   return getAccountDailyValueComments(db, workspaceId, cleanId, today);
 }
+
+/**
+ * Normaliza un ID o URL de publicación de LinkedIn a una clave estable (`urn:li:...` o URL limpia).
+ */
+export function normalizeCommentPostKey(postIdOrUrl: string): string {
+  const raw = String(postIdOrUrl || "").trim();
+  if (!raw) return "";
+
+  const urnMatch = raw.match(/urn:li:(activity|share|ugcPost):(\d+)/i);
+  if (urnMatch) {
+    return `urn:li:${urnMatch[1].toLowerCase()}:${urnMatch[2]}`;
+  }
+
+  const activityMatch = raw.match(/activity-(\d{10,25})/i);
+  if (activityMatch) {
+    return `urn:li:activity:${activityMatch[1]}`;
+  }
+
+  const numMatch = raw.match(/^(\d{10,25})$/);
+  if (numMatch) {
+    return `urn:li:activity:${numMatch[1]}`;
+  }
+
+  return raw.toLowerCase().split("?")[0].replace(/\/+$/, "");
+}
+
+export function recordCommentedPost(
+  db: Database.Database,
+  params: {
+    workspaceId: string;
+    accountId?: string | null;
+    postIdOrUrl: string;
+    postUrl?: string | null;
+    commentText?: string | null;
+  }
+): string {
+  const cleanId = cleanAccountId(params.accountId);
+  const postKey = normalizeCommentPostKey(params.postIdOrUrl) || normalizeCommentPostKey(params.postUrl || "");
+  if (!postKey) return "";
+
+  const nowIso = new Date().toISOString();
+  const preview = typeof params.commentText === "string" ? params.commentText.trim().slice(0, 180) : null;
+
+  db.prepare(
+    `INSERT OR REPLACE INTO value_commented_posts_v1 (
+       workspace_id, account_id, post_key, post_url, comment_preview, commented_at
+     ) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(params.workspaceId, cleanId, postKey, params.postUrl || null, preview, nowIso);
+
+  return postKey;
+}
+
+export function getCommentedPostKeys(
+  db: Database.Database,
+  workspaceId: string,
+  accountId?: string | null
+): string[] {
+  const rawAcc = (accountId || "").trim().replace(/^acc-li-/, "");
+  const rows = rawAcc
+    ? (db
+        .prepare(
+          "SELECT post_key FROM value_commented_posts_v1 WHERE workspace_id = ? AND account_id = ?"
+        )
+        .all(workspaceId, rawAcc) as Array<{ post_key: string }>)
+    : (db
+        .prepare("SELECT DISTINCT post_key FROM value_commented_posts_v1 WHERE workspace_id = ?")
+        .all(workspaceId) as Array<{ post_key: string }>);
+
+  return rows.map((r) => r.post_key).filter(Boolean);
+}

@@ -24,7 +24,6 @@ import { Link } from "@/i18n/navigation";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useTranslations } from "next-intl";
-import { viralPostsB2B, verifiedUsaOutreachScannedPosts } from "@/lib/signals/mock-data";
 import { Pencil, X, TrendingUp, MessageSquarePlus } from "lucide-react";
 import ValueCommentModal, { type ValueCommentTargetPost } from "@/components/signals/ValueCommentModal";
 
@@ -504,6 +503,38 @@ export default function GlobalSignalsView({
   const [selectedBatchSize, setSelectedBatchSize] = useState<Record<string, 25 | 50 | 100>>({});
   const [isScanningId, setIsScanningId] = useState<string | null>(null);
   const [commentTargetPost, setCommentTargetPost] = useState<(ValueCommentTargetPost & { topic?: string }) | null>(null);
+  const [commentedPostKeys, setCommentedPostKeys] = useState<Set<string>>(new Set());
+
+  const normalizeLocalPostKey = (raw?: string | null) => {
+    const val = String(raw || "").trim();
+    if (!val) return "";
+    const urnMatch = val.match(/urn:li:(activity|share|ugcPost):(\d+)/i);
+    if (urnMatch) return `urn:li:${urnMatch[1].toLowerCase()}:${urnMatch[2]}`;
+    const actMatch = val.match(/activity-(\d{10,25})/i);
+    if (actMatch) return `urn:li:activity:${actMatch[1]}`;
+    const numMatch = val.match(/^(\d{10,25})$/);
+    if (numMatch) return `urn:li:activity:${numMatch[1]}`;
+    return val.toLowerCase().split("?")[0].replace(/\/+$/, "");
+  };
+
+  const isPostCommented = (post: { id?: string; url?: string }) => {
+    const k1 = normalizeLocalPostKey(post.id);
+    const k2 = normalizeLocalPostKey(post.url);
+    return (k1 && commentedPostKeys.has(k1)) || (k2 && commentedPostKeys.has(k2));
+  };
+
+  useEffect(() => {
+    const accId = (activeAccount as any)?.unipileAccountId || activeAccount?.id || "";
+    const query = accId ? `?accountId=${encodeURIComponent(accId)}` : "";
+    fetch(`/api/ai/value-comments${query}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.ok && Array.isArray(data.commentedPostKeys)) {
+          setCommentedPostKeys(new Set(data.commentedPostKeys));
+        }
+      })
+      .catch(() => {});
+  }, [activeAccount]);
   const [scanFeedback, setScanFeedback] = useState<{ type: "success" | "error"; text: string; listId?: string } | null>(null);
 
   // Form states de la Opción B: Cazador de Publicaciones Virales
@@ -601,12 +632,7 @@ export default function GlobalSignalsView({
       lastScanAtIso: new Date().toISOString(),
       scanFrequency: "daily",
       createdAt: new Date().toISOString(),
-      lastScannedPosts:
-        selectedCountry.code === "US"
-          ? verifiedUsaOutreachScannedPosts
-          : selectedCountry.code === "ES" || selectedCountry.code === "LATAM"
-          ? viralPostsB2B
-          : [],
+      lastScannedPosts: [],
     };
 
     addLevel3Monitor(newMonitor);
@@ -853,12 +879,11 @@ export default function GlobalSignalsView({
           );
         });
         if (clean.length > 0) return clean;
-        if (country === "US") return verifiedUsaOutreachScannedPosts;
+        return [];
       }
       return rule.lastScannedPosts;
     }
-    if (country === "US") return verifiedUsaOutreachScannedPosts;
-    return viralPostsB2B;
+    return [];
   };
 
   const currentDisplayName = activeAccount?.name || currentUser.name || "Cuenta Principal de LinkedIn";
@@ -1471,6 +1496,11 @@ export default function GlobalSignalsView({
                                     </div>
 
                                     <div className="flex items-center gap-2 shrink-0">
+                                      {isPostCommented(post) && (
+                                        <span className="inline-flex items-center rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                          {tCommon("commentedBadge")}
+                                        </span>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -1485,7 +1515,7 @@ export default function GlobalSignalsView({
                                         className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 transition shadow-xs"
                                       >
                                         <MessageSquarePlus className="h-3.5 w-3.5" />
-                                        <span>Comentar con IA</span>
+                                        <span>{tCommon("commentWithAi")}</span>
                                       </button>
                                       <a
                                         href={post.url}
@@ -1759,6 +1789,22 @@ export default function GlobalSignalsView({
         post={commentTargetPost}
         topic={commentTargetPost?.topic}
         accountId={(activeAccount as any)?.unipileAccountId || activeAccount?.id || ""}
+        onPublished={(publishedKey) => {
+          setCommentedPostKeys((prev) => {
+            const next = new Set(prev);
+            const norm = normalizeLocalPostKey(publishedKey);
+            if (norm) next.add(norm);
+            if (commentTargetPost?.id) {
+              const kId = normalizeLocalPostKey(commentTargetPost.id);
+              if (kId) next.add(kId);
+            }
+            if (commentTargetPost?.url) {
+              const kUrl = normalizeLocalPostKey(commentTargetPost.url);
+              if (kUrl) next.add(kUrl);
+            }
+            return next;
+          });
+        }}
       />
     </div>
   );

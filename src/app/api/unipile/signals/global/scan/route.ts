@@ -24,10 +24,13 @@ const GLOBAL_POST_SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const globalPostSearchCache = new Map<string, { expiresAt: number; posts: any[] }>();
 import {
   getAccountDailyHarvest,
+  getPendingQueueCount,
   getPostCursor,
+  getWorkspaceHarvestStatus,
   HARVEST_PAGE_SIZE,
   incrementAccountDailyHarvest,
   orderPostsRoundRobin,
+  QUEUE_FULL_THRESHOLD,
   savePostCursor,
 } from "@/lib/signals/harvest-budget";
 
@@ -1073,6 +1076,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const db = getSocialSellingDb();
+    const isAutoMode = body?.autoMode === true || body?.isSilent === true;
+    const pendingInQueue = getPendingQueueCount(db, auth.workspaceId);
+    const budget = getAccountDailyHarvest(db, auth.workspaceId, accountId);
+
+    if (isAutoMode && (pendingInQueue >= QUEUE_FULL_THRESHOLD || budget.remaining <= 0)) {
+      return NextResponse.json({
+        success: true,
+        items: [],
+        pausedByBudget: true,
+        pauseReason: pendingInQueue >= QUEUE_FULL_THRESHOLD ? "queue_full" : "daily_budget_reached",
+        totalPostsAnalyzed: 0,
+        totalLeadsFound: 0,
+        selectedPosts: [],
+        harvestStatus: getWorkspaceHarvestStatus(db, auth.workspaceId),
+        source: "budget_guard",
+      });
+    }
+
     // 1. Limpieza y preparación inteligente de keywords de búsqueda
     // Si el usuario introduce "Outreach B2B, Outbound B2B", limpiar comas y extraer términos limpios
     const tokens = cleanQuery
@@ -1188,11 +1210,9 @@ export async function POST(req: NextRequest) {
       return bReactions - aReactions;
     });
 
-    const db = getSocialSellingDb();
     const globalMonitorId = `global:${normalizeText(primaryTerm || cleanQuery || "default").slice(0, 60)}`;
-    const budget = getAccountDailyHarvest(db, auth.workspaceId, accountId);
     const harvestCap =
-      body?.autoMode === true
+      isAutoMode
         ? Math.min(effectiveLimit, Math.max(0, budget.remaining))
         : Math.min(effectiveLimit, Math.max(10, budget.remaining || 25));
 

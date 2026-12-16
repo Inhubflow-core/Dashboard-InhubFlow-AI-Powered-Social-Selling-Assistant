@@ -1885,7 +1885,36 @@
       "freqDailyDesc": "Diária (A cada 24 horas - Padrão da Plataforma)",
       "freqManualDesc": "Apenas Manual (Ao clicar em \"Escanear\")",
       "readyToScan": "Pronto para escanear",
-      "newlyCreated": "Recém-criado"
+      "newlyCreated": "Recém-criado",
+      "commentWithAi": "Comentar com IA",
+      "commentedBadge": "Comentado ✓"
+    },
+    "valueComment": {
+      "title": "Comentar com Valor (Inhub IA)",
+      "subtitle": "Conecte-se com a ideia do post e integre sutilmente sua proposta de valor para gerar curiosidade (revisão humana em 1 clique).",
+      "defaultAuthor": "Autor no LinkedIn",
+      "viewOnLinkedIn": "Ver no LinkedIn",
+      "activeValueProp": "Proposta ativa ({company}):",
+      "genericValuePropNotice": "Proposta genérica ativa. Configure sua proposta em Assistente SDR IA → Conhecimento para máxima precisão.",
+      "todayQuota": "Hoje: {used}/{limit}",
+      "customFocusPlaceholder": "Detalhe opcional (ex: foco em economia de tempo ou prospecção B2B)...",
+      "regenerate": "Regenerar",
+      "generating": "Redigindo 3 ângulos de valor conectados com sua proposta...",
+      "angleExperience": "Experiência prática",
+      "angleComplement": "A peça que falta",
+      "angleCuriosity": "Perspectiva e debate",
+      "finalCommentLabel": "Seu comentário final (editável antes de publicar):",
+      "charsCount": "{count} caracteres",
+      "draftPlaceholder": "Selecione uma opção ou escreva seu comentário de valor...",
+      "publishedSuccess": "Comentário publicado no LinkedIn com sucesso.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "publishButton": "Publicar comentário no LinkedIn",
+      "publishedButton": "Publicado no LinkedIn",
+      "dailyLimitReached": "Limite diário ({limit}) atingido",
+      "connectAccountError": "Conecte ou selecione uma conta ativa do LinkedIn antes de publicar.",
+      "generateError": "Não foi possível gerar os comentários.",
+      "publishError": "Não foi possível publicar o comentário no LinkedIn."
     }
   },
   "campaigns": {
