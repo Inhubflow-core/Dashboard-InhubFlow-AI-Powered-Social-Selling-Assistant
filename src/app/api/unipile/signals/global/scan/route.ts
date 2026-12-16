@@ -15,6 +15,14 @@ import {
 import { detectLeadLanguage } from "@/lib/signals/language-detector";
 import { isAuthorEmployeeOrAffiliate, normalizeText } from "@/lib/signals/employee-filter";
 import {
+  isExcludedCorporateAuthor,
+  isFreelanceOrServiceSpam,
+  isJobRelatedPost,
+} from "@/lib/viral-posts/filters";
+
+const GLOBAL_POST_SEARCH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const globalPostSearchCache = new Map<string, { expiresAt: number; posts: any[] }>();
+import {
   getAccountDailyHarvest,
   getPostCursor,
   HARVEST_PAGE_SIZE,
@@ -917,9 +925,23 @@ function isPostHighQualityDebate(
     return { valid: false, reason: "Aviso de contratación / oferta de empleo descartado" };
   }
 
-  const authorHeadline = typeof post.author === "object" ? post.author?.headline || "" : "";
+  const authorName = typeof post.author === "object" ? post.author?.name || post.author?.display_name || "" : String(post.author || "");
+  const authorHeadline = typeof post.author === "object" ? post.author?.headline || post.author?.description || "" : "";
+  const authorPublicId = typeof post.author === "object" ? post.author?.public_identifier || "" : "";
   const authorLocation = typeof post.author === "object" ? (post.author as any)?.location || "" : "";
   const authorBio = `${authorHeadline} ${authorLocation}`;
+
+  if (isJobRelatedPost(text, authorHeadline)) {
+    return { valid: false, reason: "Publicación de empleo / reclutamiento descartada" };
+  }
+
+  if (isFreelanceOrServiceSpam(text, authorHeadline)) {
+    return { valid: false, reason: "Publicación de spam comercial / autopromoción descartada" };
+  }
+
+  if (isExcludedCorporateAuthor(authorName, authorPublicId)) {
+    return { valid: false, reason: "Autor corporativo o medio genérico descartado" };
+  }
 
   if (/\b(recruiter|recruitment lead|talent acquisition|headhunter)\b/i.test(authorHeadline)) {
     if (/\b(lead|position|role|join|apply|cv|resume|vacante|job)\b/i.test(text)) {
@@ -988,8 +1010,11 @@ export async function POST(req: NextRequest) {
       interactionTypes = ["comments"],
       timePeriod = "past_week",
       minPostReactions = 10,
+      excludeAuthorEmployees = true,
       limit = 50,
     } = body;
+
+    const shouldExcludeEmployees = excludeAuthorEmployees !== false;
 
     const effectiveLimit = Math.max(1, Math.min(100, Number(limit) || 50));
 
@@ -1066,48 +1091,74 @@ export async function POST(req: NextRequest) {
 
     console.log(`[GlobalScan] Buscando publicaciones en LinkedIn: "${queryWithCountry}" (cuenta: ${accountId}, país: ${countryDef ? countryDef.name : "Global"})...`);
 
-    let rawPosts: any[] = [];
-    try {
-      const searchPromise = unipile.searchLinkedIn({
-        account_id: accountId,
-        category: "posts",
-        keywords: queryWithCountry,
-        limit: Math.min(25, Math.max(10, Number(limit) || 15)),
-      });
-      const timeoutPromise = new Promise<any>((_, reject) =>
-        setTimeout(() => reject(new Error("Timeout en búsqueda en LinkedIn (12s)")), 12000)
-      );
-      const searchRes = await Promise.race([searchPromise, timeoutPromise]);
-      rawPosts = Array.isArray(searchRes?.items) ? searchRes.items : [];
+    const datePosted =
+      timePeriod === "past_24h"
+        ? "PAST_24H"
+        : timePeriod === "past_month"
+        ? "PAST_MONTH"
+        : timePeriod === "past_week"
+        ? "PAST_WEEK"
+        : "PAST_MONTH";
 
-      // Si la búsqueda contextualizada arrojó pocos resultados, buscar también con el término limpio directo
-      if (rawPosts.length < 5 && secondaryTerm) {
-        const query2 = countryDef ? `${secondaryTerm} ${geoContext}` : secondaryTerm;
-        const res2Promise = unipile.searchLinkedIn({
+    const searchCacheKey = `${cleanQuery.toLowerCase()}::${countryCode}::${datePosted}`;
+    const cachedSearch = globalPostSearchCache.get(searchCacheKey);
+    let rawPosts: any[] = [];
+
+    if (cachedSearch && cachedSearch.expiresAt > Date.now() && cachedSearch.posts.length > 0) {
+      rawPosts = cachedSearch.posts;
+      console.log(`[GlobalScan] Usando caché de búsqueda (${rawPosts.length} posts) para "${queryWithCountry}".`);
+    } else {
+      try {
+        const searchPromise = unipile.searchLinkedIn({
           account_id: accountId,
           category: "posts",
-          keywords: query2,
-          limit: 10,
-        });
-        const timeoutRes2 = new Promise<any>((_, reject) =>
-          setTimeout(() => reject(new Error("Timeout en búsqueda secundaria (6s)")), 6000)
+          keywords: queryWithCountry,
+          date_posted: datePosted,
+          limit: Math.min(25, Math.max(10, Number(limit) || 15)),
+        } as any);
+        const timeoutPromise = new Promise<any>((_, reject) =>
+          setTimeout(() => reject(new Error("Timeout en búsqueda en LinkedIn (12s)")), 12000)
         );
-        const res2 = await Promise.race([res2Promise, timeoutRes2]).catch(() => null);
-        const posts2 = Array.isArray(res2?.items) ? res2.items : [];
-        const seen = new Set(rawPosts.map((p: any) => p.social_id || p.id));
-        for (const p of posts2) {
-          const pid = (p as any).social_id || (p as any).id;
-          if (pid && !seen.has(pid)) {
-            seen.add(pid);
-            rawPosts.push(p);
+        const searchRes = await Promise.race([searchPromise, timeoutPromise]);
+        rawPosts = Array.isArray(searchRes?.items) ? searchRes.items : [];
+
+        // Si la búsqueda contextualizada arrojó pocos resultados, buscar también con el término limpio directo
+        if (rawPosts.length < 5 && secondaryTerm) {
+          const query2 = countryDef ? `${secondaryTerm} ${geoContext}` : secondaryTerm;
+          const res2Promise = unipile.searchLinkedIn({
+            account_id: accountId,
+            category: "posts",
+            keywords: query2,
+            date_posted: datePosted,
+            limit: 10,
+          } as any);
+          const timeoutRes2 = new Promise<any>((_, reject) =>
+            setTimeout(() => reject(new Error("Timeout en búsqueda secundaria (6s)")), 6000)
+          );
+          const res2 = await Promise.race([res2Promise, timeoutRes2]).catch(() => null);
+          const posts2 = Array.isArray(res2?.items) ? res2.items : [];
+          const seen = new Set(rawPosts.map((p: any) => p.social_id || p.id));
+          for (const p of posts2) {
+            const pid = (p as any).social_id || (p as any).id;
+            if (pid && !seen.has(pid)) {
+              seen.add(pid);
+              rawPosts.push(p);
+            }
           }
         }
+
+        if (rawPosts.length > 0) {
+          globalPostSearchCache.set(searchCacheKey, {
+            expiresAt: Date.now() + GLOBAL_POST_SEARCH_CACHE_TTL_MS,
+            posts: rawPosts,
+          });
+        }
+      } catch (searchErr: any) {
+        console.warn(`[GlobalScan] Error o timeout en búsqueda de posts para "${cleanQuery}":`, searchErr?.message || searchErr);
       }
-    } catch (searchErr: any) {
-      console.warn(`[GlobalScan] Error o timeout en búsqueda de posts para "${cleanQuery}":`, searchErr?.message || searchErr);
     }
 
-    // 2. Filtrado riguroso de calidad: descartar ofertas de empleo, alfabetos ajenos y posts sin interacciones
+    // 2. Filtrado riguroso de calidad: descartar ofertas de empleo, spam, alfabetos ajenos y posts sin tracción suficiente
     const targetMinReactions = Number(minPostReactions) || 10;
     const qualifiedPosts: any[] = [];
 
@@ -1122,10 +1173,20 @@ export async function POST(req: NextRequest) {
       const comments = Number(post.comment_counter ?? post.comments_count ?? 0);
       const totalEngagement = reactions + (comments * 2);
 
-      if (totalEngagement >= targetMinReactions || comments >= 5 || reactions >= targetMinReactions) {
+      if (comments >= targetMinReactions || totalEngagement >= targetMinReactions * 2) {
         qualifiedPosts.push(post);
       }
     }
+
+    // Priorizar posts con mayor volumen real de comentarios antes de rotar en Round-Robin
+    qualifiedPosts.sort((a, b) => {
+      const aComments = Number(a.comment_counter ?? a.comments_count ?? 0);
+      const bComments = Number(b.comment_counter ?? b.comments_count ?? 0);
+      if (bComments !== aComments) return bComments - aComments;
+      const aReactions = Number(a.reaction_counter ?? a.reactions_count ?? 0);
+      const bReactions = Number(b.reaction_counter ?? b.reactions_count ?? 0);
+      return bReactions - aReactions;
+    });
 
     const db = getSocialSellingDb();
     const globalMonitorId = `global:${normalizeText(primaryTerm || cleanQuery || "default").slice(0, 60)}`;
@@ -1355,6 +1416,7 @@ export async function POST(req: NextRequest) {
           }
 
           if (
+            shouldExcludeEmployees &&
             targetEntities.length > 0 &&
             isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)
           ) {
@@ -1453,6 +1515,7 @@ export async function POST(req: NextRequest) {
             }
 
             if (
+              shouldExcludeEmployees &&
               targetEntities.length > 0 &&
               isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)
             ) {
@@ -1569,7 +1632,7 @@ export async function POST(req: NextRequest) {
         const location = authorDetails.location || authorObj.location || "";
         const commentText = comment.text || "";
         if (isWesternCountry && NON_LATIN_SCRIPTS.some((s) => s.test(`${fullName} ${headline} ${commentText}`))) continue;
-        if (targetEntities.length > 0 && isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)) continue;
+        if (shouldExcludeEmployees && targetEntities.length > 0 && isAuthorEmployeeOrAffiliate({ fullName, headline }, targetEntities)) continue;
         if (cleanTitles.length > 0 && !matchesIcp(headline, cleanTitles)) continue;
         const linkedinUrl =
           authorDetails.profile_url ||

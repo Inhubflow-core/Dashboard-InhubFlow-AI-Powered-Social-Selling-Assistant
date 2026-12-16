@@ -49,6 +49,7 @@ function isAccountHealthy(acc: any): boolean {
 import {
   extractCompanyFromHeadline,
   isAuthorEmployeeOrAffiliate,
+  normalizeText,
 } from "@/lib/signals/employee-filter";
 import { detectLeadLanguage } from "@/lib/signals/language-detector";
 
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
       ? body.keywordsFilter.split(",")
       : [];
     const keywordsFilter = rawKeywords
-      .map((k: string) => String(k || "").trim().toLowerCase())
+      .map((k: string) => normalizeText(String(k || "").trim()))
       .filter(Boolean);
 
     if (!unipile.isConfigured()) {
@@ -196,26 +197,46 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Si se especificaron palabras clave, priorizar publicaciones que contengan alguno de los términos
+    // Si se especificaron palabras clave, filtrar publicaciones que contengan alguno de los términos (sin acentos/mayúsculas)
     let matchingPosts = keywordsFilter.length > 0
       ? posts.filter((post) => {
-          const text = String(post.text || "").toLowerCase();
+          const text = normalizeText(String(post.text || ""));
           return keywordsFilter.some((kw: string) => text.includes(kw));
         })
       : posts;
 
-    // Si se especificó umbral mínimo de comentarios (tracción mínima), filtrar publicaciones
+    if (keywordsFilter.length > 0 && matchingPosts.length === 0) {
+      return NextResponse.json({
+        items: [],
+        postsScanned: 0,
+        scannedPosts: [],
+        leadsExtractedCount: 0,
+        harvestStatus: getWorkspaceHarvestStatus(db, auth.workspaceId),
+        source: "unipile_live",
+        message: `Ninguna publicación reciente de "${competitorName}" coincide con las palabras clave filtradas.`,
+      });
+    }
+
+    // Si se especificó umbral mínimo de comentarios (tracción mínima), respetar estrictamente el umbral
     if (minCommentThreshold > 0) {
-      const postsMeetingThreshold = matchingPosts.filter((post) => {
+      matchingPosts = matchingPosts.filter((post) => {
         const comments = Number(post.comments_count ?? post.commentsCount ?? (post as any).comments ?? post.num_comments ?? 0);
         return comments >= minCommentThreshold;
       });
-      if (postsMeetingThreshold.length > 0) {
-        matchingPosts = postsMeetingThreshold;
+      if (matchingPosts.length === 0) {
+        return NextResponse.json({
+          items: [],
+          postsScanned: 0,
+          scannedPosts: [],
+          leadsExtractedCount: 0,
+          harvestStatus: getWorkspaceHarvestStatus(db, auth.workspaceId),
+          source: "unipile_live",
+          message: `Ninguna publicación reciente de "${competitorName}" alcanza el mínimo de ${minCommentThreshold} comentarios.`,
+        });
       }
     }
 
-    const postsToProcess = matchingPosts.length > 0 ? matchingPosts : posts;
+    const postsToProcess = matchingPosts;
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
     const protectedUrls = getProtectedUrlSet(db, registryWs);
 

@@ -380,11 +380,21 @@ export default function MyPostsSignalRadarView({
       const data = await res.json();
       const rawComments: any[] = Array.isArray(data.comments) ? data.comments : [];
 
-      const kw = mon.keyword.toUpperCase();
+      const normalizeKw = (val: string) =>
+        val
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toUpperCase()
+          .trim();
+      const keywordsList = normalizeKw(mon.keyword || "")
+        .split(/[,;]+/)
+        .map((k) => k.trim())
+        .filter(Boolean);
       const matchingComments = rawComments
         .filter((c: any) => {
-          const text = String(c.text || "").toUpperCase();
-          return text.includes(kw);
+          if (keywordsList.length === 0) return true;
+          const text = normalizeKw(String(c.text || ""));
+          return keywordsList.some((kw) => text.includes(kw));
         })
         .slice(0, effectiveBatch);
 

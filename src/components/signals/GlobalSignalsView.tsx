@@ -647,6 +647,8 @@ export default function GlobalSignalsView({
           interactionTypes: rule.interactionTypes || ["comments", "likes"],
           timePeriod: rule.timePeriod || "past_week",
           minPostReactions: rule.minPostReactions || 15,
+          icpTitles: (rule as any).icpTitles || [],
+          excludeAuthorEmployees: (rule as any).excludeAuthorEmployees !== false,
           limit: effectiveLimit,
         }),
       });
