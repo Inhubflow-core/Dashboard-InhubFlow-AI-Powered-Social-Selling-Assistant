@@ -46,6 +46,7 @@ import {
   SdrRiskLevel,
   KnowledgeSource,
   KnowledgeCategory,
+  SdrProductProfile,
   SdrPendingAction,
   SdrDecisionLog,
   PromotionGate,
@@ -60,6 +61,8 @@ import {
   saveStoredSdrConfig,
   getStoredKnowledgeSources,
   saveStoredKnowledgeSources,
+  getStoredProductProfiles,
+  saveStoredProductProfiles,
   getStoredPendingActions,
   saveStoredPendingActions,
   getStoredDecisionLogs,
@@ -72,8 +75,9 @@ import { INITIAL_KNOWLEDGE_SOURCES } from "@/lib/sdr/knowledge-data";
 import { runSdrDecision, SdrSimulationOutput } from "@/lib/sdr/simulation-engine";
 import { getVisibleAccountsForUser } from "@/lib/unipile/store";
 import { sendMessageToConversation } from "@/lib/inbox/store";
+import ProductProfilesManager from "@/components/sdr/ProductProfilesManager";
 
-type SdrTab = "approvals" | "knowledge" | "policies";
+type SdrTab = "approvals" | "products" | "knowledge" | "policies";
 
 export default function SdrAgentPage() {
   const t = useTranslations("sdr");
@@ -85,6 +89,7 @@ export default function SdrAgentPage() {
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
   const [config, setConfig] = useState<SdrAgentConfig>(DEFAULT_SDR_CONFIG);
   const [knowledge, setKnowledge] = useState<KnowledgeSource[]>(INITIAL_KNOWLEDGE_SOURCES);
+  const [products, setProducts] = useState<SdrProductProfile[]>([]);
   const [pendingActions, setPendingActions] = useState<SdrPendingAction[]>([]);
   const [decisionLogs, setDecisionLogs] = useState<SdrDecisionLog[]>([]);
   const [gates, setGates] = useState<PromotionGate[]>(INITIAL_PROMOTION_GATES);
@@ -110,6 +115,7 @@ export default function SdrAgentPage() {
   const [newKbTitle, setNewKbTitle] = useState("");
   const [newKbCategory, setNewKbCategory] = useState<KnowledgeCategory>("value_prop");
   const [newKbContent, setNewKbContent] = useState("");
+  const [newKbProductId, setNewKbProductId] = useState<string>("");
   const [editingKnowledge, setEditingKnowledge] = useState<KnowledgeSource | null>(null);
 
   // Simulator state
@@ -123,11 +129,13 @@ export default function SdrAgentPage() {
   const refreshData = () => {
     const loadedConfig = getStoredSdrConfig();
     const loadedKnowledge = getStoredKnowledgeSources();
+    const loadedProducts = getStoredProductProfiles();
     const loadedLogs = getStoredDecisionLogs();
     const allPending = getStoredPendingActions();
 
     setConfig(loadedConfig);
     setKnowledge(loadedKnowledge);
+    setProducts(loadedProducts);
     setDecisionLogs(loadedLogs);
     setGates(getStoredPromotionGates());
     setStats(getSdrStats());
@@ -287,6 +295,7 @@ export default function SdrAgentPage() {
       category: newKbCategory,
       content: newKbContent.trim(),
       status: "approved",
+      productId: newKbProductId || null,
       updatedAt: new Date().toISOString(),
     };
 
@@ -296,6 +305,7 @@ export default function SdrAgentPage() {
     setIsAddKnowledgeOpen(false);
     setNewKbTitle("");
     setNewKbContent("");
+    setNewKbProductId("");
     refreshData();
     showToast(t("toastDocAdded", { title: newSource.title }));
   };
@@ -617,6 +627,19 @@ export default function SdrAgentPage() {
 
           <button
             type="button"
+            onClick={() => setActiveTab("products")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors ${
+              activeTab === "products"
+                ? "border-[#0099ff] text-[#0099ff]"
+                : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            }`}
+          >
+            <Layers className="size-4" />
+            <span>{t("tabs.products", { count: products.length })}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab("knowledge")}
             className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors ${
               activeTab === "knowledge"
@@ -642,6 +665,24 @@ export default function SdrAgentPage() {
           </button>
         </div>
       </div>
+
+      {/* ── TAB 1B: PRODUCTOS / OFERTAS MULTI-SLOT ── */}
+      {activeTab === "products" && (
+        <ProductProfilesManager
+          products={products}
+          accounts={getVisibleAccountsForUser(currentUser).map((a) => ({
+            id: a.id,
+            name: a.name,
+            status: a.status,
+          }))}
+          readOnly={isMember}
+          onSave={(next) => {
+            saveStoredProductProfiles(next);
+            setProducts(next);
+            showToast(t("products.toastSaved"));
+          }}
+        />
+      )}
 
       {/* ── TAB 1: SUPERVISIÓN & COLA DE APROBACIONES ── */}
       {activeTab === "approvals" && (
@@ -965,9 +1006,18 @@ export default function SdrAgentPage() {
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <span className="rounded-lg bg-[#0099ff]/10 px-2 py-0.5 text-xs font-semibold text-[#0099ff] uppercase">
-                        {item.category.replace("_", " ")}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-lg bg-[#0099ff]/10 px-2 py-0.5 text-xs font-semibold text-[#0099ff] uppercase">
+                          {item.category.replace("_", " ")}
+                        </span>
+                        {products.length > 0 && (
+                          <span className="rounded-lg border border-gray-200 bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                            {item.productId
+                              ? products.find((p) => p.id === item.productId)?.name || t("products.globalScope")
+                              : t("products.globalScope")}
+                          </span>
+                        )}
+                      </div>
                       <h4 className="mt-2 text-base font-semibold text-gray-900 dark:text-white">
                         {item.title}
                       </h4>
@@ -1066,6 +1116,26 @@ export default function SdrAgentPage() {
                       </select>
                     </div>
                   </div>
+
+                  {products.length > 0 && (
+                    <div>
+                      <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        {t("products.docProductLabel")}
+                      </label>
+                      <select
+                        value={newKbProductId}
+                        onChange={(e) => setNewKbProductId(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:outline-hidden focus:border-[#0099ff] dark:border-gray-800 dark:bg-gray-950 dark:text-white"
+                      >
+                        <option value="">{t("products.globalScopeOption")}</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   <div>
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -1186,6 +1256,31 @@ export default function SdrAgentPage() {
                       </select>
                     </div>
                   </div>
+
+                  {products.length > 0 && (
+                    <div>
+                      <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        {t("products.docProductLabel")}
+                      </label>
+                      <select
+                        value={editingKnowledge.productId || ""}
+                        onChange={(e) =>
+                          setEditingKnowledge({
+                            ...editingKnowledge,
+                            productId: e.target.value || null,
+                          })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-gray-900 focus:outline-hidden focus:border-[#0099ff] dark:border-gray-800 dark:bg-gray-950 dark:text-white"
+                      >
+                        <option value="">{t("products.globalScopeOption")}</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   <div>
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300">

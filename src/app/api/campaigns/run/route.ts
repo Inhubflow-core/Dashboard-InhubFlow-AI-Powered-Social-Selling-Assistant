@@ -218,7 +218,10 @@ export async function POST(req: NextRequest) {
     let wsCompanyName: string | undefined;
     let wsValueProp: string | undefined;
     try {
-      const vp = getWorkspaceValueProposition(getSocialSellingDb(), activeWs);
+      const vp = getWorkspaceValueProposition(getSocialSellingDb(), activeWs, {
+        accountId: typeof body.accountId === "string" ? body.accountId : undefined,
+        campaignId: typeof body.campaignId === "string" ? body.campaignId : undefined,
+      });
       wsCompanyName = vp.companyName;
       if (vp.hasCustomValueProp) {
         wsValueProp = vp.valueProposition;

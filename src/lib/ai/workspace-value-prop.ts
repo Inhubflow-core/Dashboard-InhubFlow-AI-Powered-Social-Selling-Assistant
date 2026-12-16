@@ -1,5 +1,6 @@
 import "server-only";
 import type Database from "better-sqlite3";
+import { resolveSdrProductContext } from "@/lib/sdr/product-resolver";
 
 export const DAILY_VALUE_COMMENTS_LIMIT = 12;
 
@@ -34,7 +35,13 @@ const CATEGORY_PRIORITY: Record<string, number> = {
  */
 export function getWorkspaceValueProposition(
   db: Database.Database,
-  workspaceId: string
+  workspaceId: string,
+  options?: {
+    accountId?: string;
+    campaignId?: string;
+    productKey?: string;
+    productId?: string;
+  }
 ): WorkspaceValuePropContext {
   let companyName = "Nuestra empresa";
 
@@ -81,8 +88,20 @@ export function getWorkspaceValueProposition(
     // Tabla vacía o sin registros
   }
 
+  const resolvedProduct = options
+    ? resolveSdrProductContext(db, workspaceId, options)
+    : null;
+  const activeProduct = resolvedProduct?.product || null;
+
   const activeDocs = knowledgeDocs
-    .filter((doc) => doc && doc.status !== "archived")
+    .filter((doc) => {
+      if (!doc || doc.status === "archived" || doc.status === "retired") return false;
+      const docProdId = typeof doc.productId === "string" ? doc.productId.trim() : "";
+      if (activeProduct) {
+        return !docProdId || docProdId === activeProduct.id;
+      }
+      return true;
+    })
     .sort((a, b) => {
       const pA = CATEGORY_PRIORITY[String(a.category || "general")] ?? 99;
       const pB = CATEGORY_PRIORITY[String(b.category || "general")] ?? 99;
@@ -91,7 +110,15 @@ export function getWorkspaceValueProposition(
 
   const parts: string[] = [];
 
-  if (sdrConfigObj) {
+  if (activeProduct) {
+    parts.push(`Producto / Oferta: ${activeProduct.name}`);
+    if (activeProduct.valueProposition?.trim()) {
+      parts.push(activeProduct.valueProposition.trim());
+    }
+    if (activeProduct.targetAudience?.trim()) {
+      parts.push(`Audiencia objetivo: ${activeProduct.targetAudience.trim()}`);
+    }
+  } else if (sdrConfigObj) {
     const configFields = [
       sdrConfigObj.valueProposition,
       sdrConfigObj.offerSummary,

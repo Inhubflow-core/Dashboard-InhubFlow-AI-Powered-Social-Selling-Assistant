@@ -2393,6 +2393,54 @@
     "statZeroHallucinations": "Zero hallucinations",
     "tabOverview": "Overview & Status",
     "tabApprovals": "Supervision & Approvals ({count})",
+    "tabs": {
+      "products": "Products / Offers ({count})"
+    },
+    "products": {
+      "title": "Team Products / Offers",
+      "subtitle": "Configure distinct product lines and assign which LinkedIn accounts (slots) sell each one without mixing context.",
+      "addButton": "New Product / Offer",
+      "resolutionHint": "Automatic AI SDR resolution: 1) Prospect's origin campaign/product → 2) LinkedIn account (slot) that received the message → 3) Default product or global settings.",
+      "createTitle": "Create Product / Offer",
+      "editTitle": "Edit Product / Offer",
+      "editButton": "Edit",
+      "deleteButton": "Delete",
+      "save": "Save Product",
+      "cancel": "Cancel",
+      "defaultBadge": "Default",
+      "assignedSlotsLabel": "Slots assigned to this product",
+      "noSlotsAssigned": "No fixed slots assigned (matched by campaign or default only).",
+      "noAccountsAvailable": "No LinkedIn accounts connected in this workspace yet.",
+      "emptyTitle": "No products configured yet",
+      "emptyDesc": "If your company sells multiple products across different reps, create each offer here so the AI never mixes pricing, pitches, or links.",
+      "globalScope": "Global",
+      "globalScopeOption": "Global (applies to all products)",
+      "docProductLabel": "Associated product",
+      "toastSaved": "Products and slot assignments saved.",
+      "fields": {
+        "name": "Product / Offer Name",
+        "audience": "Target Audience / ICP",
+        "valueProp": "Value Proposition & Pain Points Solved",
+        "goalType": "Conversion Goal",
+        "conversionUrl": "Calendar / Demo / Product URL",
+        "ctaPitch": "Suggested CTA Text",
+        "instructions": "Product-Specific AI Instructions",
+        "assignedAccounts": "LinkedIn Accounts (Slots) selling this product",
+        "isDefault": "Use as default product when a lead has no campaign or slot assigned"
+      },
+      "placeholders": {
+        "name": "e.g. Enterprise ERP Suite",
+        "audience": "e.g. CFOs at 50-500 employee companies",
+        "valueProp": "We automate bank reconciliation and tax reporting in real time...",
+        "ctaPitch": "Here is the direct link to this product's demo:",
+        "instructions": "e.g. Do not mention annual discounts unless asked about volume."
+      },
+      "goals": {
+        "send_landing_demo": "Send Landing / Video Demo",
+        "schedule_meeting": "Schedule Meeting (Booking Link)",
+        "custom_link": "Send Custom Link"
+      }
+    },
     "tabKnowledge": "Knowledge Base",
     "tabPolicies": "Assistant Settings",
     "tabSimulator": "Interactive Simulator",

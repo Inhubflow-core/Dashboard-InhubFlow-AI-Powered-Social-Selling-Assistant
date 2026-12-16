@@ -2393,6 +2393,54 @@
     "statZeroHallucinations": "Cero alucinaciones",
     "tabOverview": "Resumen & Estado",
     "tabApprovals": "Supervisión & Aprobaciones ({count})",
+    "tabs": {
+      "products": "Productos / Ofertas ({count})"
+    },
+    "products": {
+      "title": "Productos / Ofertas del Equipo",
+      "subtitle": "Configura distintas líneas de producto y asigna qué cuentas de LinkedIn (slots) venden cada una sin mezclar información.",
+      "addButton": "Nuevo Producto / Oferta",
+      "resolutionHint": "Resolución automática del Asistente SDR IA: 1) Campaña o producto de origen del prospecto → 2) Cuenta de LinkedIn (slot) que recibió el mensaje → 3) Producto por defecto o configuración global.",
+      "createTitle": "Crear Producto / Oferta",
+      "editTitle": "Editar Producto / Oferta",
+      "editButton": "Editar",
+      "deleteButton": "Eliminar",
+      "save": "Guardar Producto",
+      "cancel": "Cancelar",
+      "defaultBadge": "Por defecto",
+      "assignedSlotsLabel": "Slots asignados a este producto",
+      "noSlotsAssigned": "Sin slots fijos asignados (solo por campaña o por defecto).",
+      "noAccountsAvailable": "Aún no hay cuentas de LinkedIn conectadas en este workspace.",
+      "emptyTitle": "Aún no hay productos configurados",
+      "emptyDesc": "Si tu empresa vende múltiples productos con distintos vendedores, crea aquí cada oferta para que la IA nunca mezcle precios, propuestas ni enlaces.",
+      "globalScope": "Global",
+      "globalScopeOption": "Global (aplica a todos los productos)",
+      "docProductLabel": "Producto asociado",
+      "toastSaved": "Productos y asignación de slots guardados.",
+      "fields": {
+        "name": "Nombre del Producto / Oferta",
+        "audience": "Audiencia / Perfil Ideal (ICP)",
+        "valueProp": "Propuesta de Valor y Dolores que Resuelve",
+        "goalType": "Objetivo de Conversión",
+        "conversionUrl": "Enlace de Agenda / Demo / Producto",
+        "ctaPitch": "Texto CTA Sugerido",
+        "instructions": "Instrucciones Específicas para la IA",
+        "assignedAccounts": "Cuentas de LinkedIn (Slots) que venden este producto",
+        "isDefault": "Usar como producto por defecto si un lead no tiene campaña o slot asignado"
+      },
+      "placeholders": {
+        "name": "Ej. Suite Enterprise ERP",
+        "audience": "Ej. Directores Financieros en empresas de 50-500 empleados",
+        "valueProp": "Automatizamos la conciliación bancaria y reportes fiscales en tiempo real...",
+        "ctaPitch": "Te comparto el enlace directo a la demo de este producto:",
+        "instructions": "Ej. No mencionar descuentos anuales salvo que pregunten por volumen."
+      },
+      "goals": {
+        "send_landing_demo": "Enviar Landing / Video Demo",
+        "schedule_meeting": "Agendar Reunión (Link de Agenda)",
+        "custom_link": "Enviar Enlace Personalizado"
+      }
+    },
     "tabKnowledge": "Base de Conocimiento",
     "tabPolicies": "Configuración del Asistente",
     "tabSimulator": "Simulador Interactivo",

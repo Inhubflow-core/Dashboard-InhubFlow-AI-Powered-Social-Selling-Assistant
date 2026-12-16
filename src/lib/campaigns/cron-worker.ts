@@ -340,7 +340,16 @@ export async function executeLinearCampaignsCronTick(
       const healthyById = new Map(healthyAccounts.map((a) => [a.remoteId, a]));
       const defaultAccInfo = resolveWorkspaceAccountForCampaign(ws, liveByRemoteId) || healthyAccounts[0];
       const hydratedAccounts = new Set<string>();
-      const wsValueProp = getWorkspaceValueProposition(db, ws);
+      const valuePropCache = new Map<string, ReturnType<typeof getWorkspaceValueProposition>>();
+      const getScopedValueProp = (accountId: string, campaignId: string) => {
+        const cacheKey = `${campaignId}:${accountId}`;
+        let cached = valuePropCache.get(cacheKey);
+        if (!cached) {
+          cached = getWorkspaceValueProposition(db, ws, { accountId, campaignId });
+          valuePropCache.set(cacheKey, cached);
+        }
+        return cached;
+      };
 
       const listRows = db
         .prepare("SELECT id, assigned_campaign, signal_level FROM crm_lead_lists WHERE workspace_id = ?")
@@ -555,8 +564,13 @@ export async function executeLinearCampaignsCronTick(
           workspaceId: ws,
           sourcePostId: leadMeta.sourcePostId,
           sourceCommentId: leadMeta.sourceCommentId,
-          companyName: wsValueProp.companyName,
-          valueProposition: wsValueProp.hasCustomValueProp ? wsValueProp.valueProposition : undefined,
+          ...(() => {
+            const vp = getScopedValueProp(accInfo.remoteId, matchedCampaign.id);
+            return {
+              companyName: vp.companyName,
+              valueProposition: vp.hasCustomValueProp ? vp.valueProposition : undefined,
+            };
+          })(),
         };
 
         try {

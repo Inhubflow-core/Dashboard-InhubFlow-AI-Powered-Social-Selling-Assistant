@@ -7,6 +7,10 @@ import {
 import { isResendConfigured, sendResendEmail } from "@/lib/email/resend";
 import { createNotification } from "@/lib/notifications/service";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import {
+  applyProductProfileToSdr,
+  resolveSdrProductContext,
+} from "@/lib/sdr/product-resolver";
 import { INITIAL_KNOWLEDGE_SOURCES } from "@/lib/sdr/knowledge-data";
 import { runSdrDecision, type SdrSimulationOutput } from "@/lib/sdr/simulation-engine";
 import { DEFAULT_SDR_CONFIG } from "@/lib/sdr/store";
@@ -22,7 +26,7 @@ import type {
 import type { SupportedLanguage } from "@/lib/signals/language-detector";
 import { unipile } from "@/lib/unipile/client";
 
-export type SdrStateKey = "config" | "knowledge" | "pending" | "logs";
+export type SdrStateKey = "config" | "knowledge" | "pending" | "logs" | "products";
 
 export function readSdrStateKey<T>(workspaceId: string, key: SdrStateKey, fallback: T): T {
   const ws = (workspaceId || "default").trim() || "default";
@@ -81,6 +85,7 @@ export interface SdrAutonomousEvaluationInput {
   senderLinkedinUrl?: string;
   senderProviderId?: string;
   journeyContext?: ProspectJourneyContext | null;
+  activeProductName?: string;
   config: SdrAgentConfig;
   knowledgeSources: KnowledgeSource[];
 }
@@ -370,7 +375,12 @@ ${input.config.systemPrompt || ""}
 
 CONTEXTO DE LA EMPRESA CLIENTE:
 ${input.config.companyContext || "Empresa B2B"}
-
+${
+  input.activeProductName
+    ? `\nPRODUCTO / OFERTA ACTIVA PARA ESTE PROSPECTO: ${input.activeProductName}
+- Responde EXCLUSIVAMENTE sobre esta oferta y su enlace de conversión; no menciones otros productos de la empresa salvo que el prospecto pregunte explícitamente.\n`
+    : ""
+}
 INSTRUCCIONES PERSONALIZADAS:
 ${input.config.customInstructions || "Sé conciso, ejecutivo y natural."}
 
@@ -697,9 +707,20 @@ export async function processInboundMessageWithSdr(params: {
   }
 
   const storedKnowledge = readSdrStateKey<KnowledgeSource[]>(ws, "knowledge", INITIAL_KNOWLEDGE_SOURCES);
-  const knowledgeSources = Array.isArray(storedKnowledge) && storedKnowledge.length > 0
+  const baseKnowledge = Array.isArray(storedKnowledge) && storedKnowledge.length > 0
     ? storedKnowledge
     : INITIAL_KNOWLEDGE_SOURCES;
+
+  const db = getSocialSellingDb();
+  const resolvedProduct = resolveSdrProductContext(db, ws, {
+    accountId: params.accountId,
+    leadId: params.leadId,
+  });
+  const scoped = applyProductProfileToSdr(
+    config,
+    baseKnowledge,
+    resolvedProduct?.product || null
+  );
 
   const history = params.conversationHistory || [];
   const decision = await evaluateSdrDecisionWithGemini({
@@ -710,8 +731,9 @@ export async function processInboundMessageWithSdr(params: {
     senderCompany: params.senderCompany,
     senderHeadline: params.senderHeadline,
     senderLocation: params.senderLocation,
-    config,
-    knowledgeSources,
+    activeProductName: scoped.activeProductName,
+    config: scoped.config,
+    knowledgeSources: scoped.knowledgeSources,
   });
 
   // Aplicar guardrails del workspace
@@ -734,7 +756,6 @@ export async function processInboundMessageWithSdr(params: {
     reasonCode = "max_auto_turns_reached";
   }
 
-  const db = getSocialSellingDb();
   const nowIso = new Date().toISOString();
 
   // Efectos en CRM Leads 360°

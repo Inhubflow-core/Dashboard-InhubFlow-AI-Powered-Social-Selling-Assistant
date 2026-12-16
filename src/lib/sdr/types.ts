@@ -40,6 +40,24 @@ export interface KnowledgeSource {
   category: KnowledgeCategory;
   content: string;
   status: "approved" | "draft" | "retired";
+  productId?: string | null; // null/undefined = documento global de la empresa
+  updatedAt: string;
+}
+
+export interface SdrProductProfile {
+  id: string;
+  name: string;
+  slug: string;
+  valueProposition: string;
+  targetAudience?: string;
+  customInstructions?: string;
+  conversionGoalType: SdrConversionGoalType;
+  bookingLink?: string;
+  targetUrl?: string;
+  targetUrlTitle?: string;
+  ctaPitchText?: string;
+  assignedAccountIds: string[];
+  isDefault?: boolean;
   updatedAt: string;
 }
 

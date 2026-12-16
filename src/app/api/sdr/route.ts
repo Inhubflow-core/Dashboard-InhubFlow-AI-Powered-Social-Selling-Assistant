@@ -2,7 +2,7 @@ import { requireAuth } from "@/lib/auth/session";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
-const ALLOWED_KEYS = new Set(["config", "knowledge", "pending", "logs"]);
+const ALLOWED_KEYS = new Set(["config", "knowledge", "pending", "logs", "products"]);
 
 function toScopedKey(workspaceId: string, logicalKey: string): string {
   return workspaceId === "default" ? logicalKey : `${workspaceId}:${logicalKey}`;

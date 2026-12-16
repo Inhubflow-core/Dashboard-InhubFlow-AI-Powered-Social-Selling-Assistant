@@ -5,6 +5,10 @@ import {
   type ConversationTurn,
 } from "@/lib/sdr/autonomous-engine";
 import type { KnowledgeSource, SdrAgentConfig } from "@/lib/sdr/types";
+import {
+  applyProductProfileToSdr,
+  resolveSdrProductContext,
+} from "@/lib/sdr/product-resolver";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { createNotification } from "@/lib/notifications/service";
 
@@ -28,6 +32,10 @@ export async function POST(req: NextRequest) {
     const knowledgeSources = (Array.isArray(body.knowledgeSources)
       ? body.knowledgeSources
       : []) as KnowledgeSource[];
+    const accountId = typeof body.accountId === "string" ? body.accountId : undefined;
+    const campaignId = typeof body.campaignId === "string" ? body.campaignId : undefined;
+    const productId = typeof body.productId === "string" ? body.productId : undefined;
+    const leadId = typeof body.leadId === "string" ? body.leadId : undefined;
 
     if (!inboundText || !config) {
       return NextResponse.json(
@@ -35,6 +43,19 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const db = getSocialSellingDb();
+    const resolvedProduct = resolveSdrProductContext(db, auth.workspaceId, {
+      productId,
+      campaignId,
+      accountId,
+      leadId,
+    });
+    const scoped = applyProductProfileToSdr(
+      config,
+      knowledgeSources,
+      resolvedProduct?.product || null
+    );
 
     const decision = await evaluateSdrDecisionWithGemini({
       workspaceId: auth.workspaceId,
@@ -46,8 +67,9 @@ export async function POST(req: NextRequest) {
       senderLocation,
       senderLinkedinUrl,
       senderProviderId,
-      config,
-      knowledgeSources,
+      activeProductName: scoped.activeProductName,
+      config: scoped.config,
+      knowledgeSources: scoped.knowledgeSources,
     });
 
     if (!body?.dryRun) {

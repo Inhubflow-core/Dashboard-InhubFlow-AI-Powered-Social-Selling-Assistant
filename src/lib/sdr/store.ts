@@ -2,6 +2,7 @@ import {
   SdrAgentConfig,
   SdrPendingAction,
   KnowledgeSource,
+  SdrProductProfile,
   PromotionGate,
   SdrDecisionLog,
   SdrStats,
@@ -12,9 +13,13 @@ const SDR_CONFIG_KEY = "inhubflow_sdr_config_v1";
 const SDR_KNOWLEDGE_KEY = "inhubflow_sdr_knowledge_v1";
 const SDR_PENDING_KEY = "inhubflow_sdr_pending_actions_v1";
 const SDR_LOGS_KEY = "inhubflow_sdr_decision_logs_v1";
+const SDR_PRODUCTS_KEY = "inhubflow_sdr_products_v1";
 export const SDR_CHANGE_EVENT = "inhubflow:sdr-updated";
 
-function syncSdrStateToDb(key: "config" | "knowledge" | "pending" | "logs", data: unknown): void {
+function syncSdrStateToDb(
+  key: "config" | "knowledge" | "pending" | "logs" | "products",
+  data: unknown
+): void {
   if (typeof window === "undefined") return;
   try {
     window.dispatchEvent(new CustomEvent(SDR_CHANGE_EVENT));
@@ -201,6 +206,24 @@ export function saveStoredKnowledgeSources(sources: KnowledgeSource[]): void {
   if (typeof window === "undefined") return;
   localStorage.setItem(SDR_KNOWLEDGE_KEY, JSON.stringify(sources));
   syncSdrStateToDb("knowledge", sources);
+}
+
+export function getStoredProductProfiles(): SdrProductProfile[] {
+  if (typeof window === "undefined") return [];
+  const raw = localStorage.getItem(SDR_PRODUCTS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SdrProductProfile[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveStoredProductProfiles(products: SdrProductProfile[]): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(SDR_PRODUCTS_KEY, JSON.stringify(products));
+  syncSdrStateToDb("products", products);
 }
 
 export function getStoredPendingActions(accountId?: string): SdrPendingAction[] {
@@ -447,6 +470,10 @@ export async function hydrateSdrStateFromDb(): Promise<boolean> {
     }
     if (Array.isArray(st.logs)) {
       localStorage.setItem(SDR_LOGS_KEY, JSON.stringify(st.logs));
+      changed = true;
+    }
+    if (Array.isArray(st.products)) {
+      localStorage.setItem(SDR_PRODUCTS_KEY, JSON.stringify(st.products));
       changed = true;
     }
 

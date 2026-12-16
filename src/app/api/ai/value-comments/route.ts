@@ -56,12 +56,13 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
-    const valueProp = getWorkspaceValueProposition(db, auth.workspaceId);
-
     const resolvedAcc = resolveWorkspaceUnipileAccountId(auth, rawAccountId, {
       allowScannerFallback: false,
     });
     const cleanAccId = resolvedAcc.accountId || rawAccountId?.replace(/^acc-li-/, "") || "default";
+    const valueProp = getWorkspaceValueProposition(db, auth.workspaceId, {
+      accountId: cleanAccId,
+    });
     const dailyQuota = getAccountDailyValueComments(db, auth.workspaceId, cleanAccId);
 
     const suggestions = await generateValueCommentSuggestions({
