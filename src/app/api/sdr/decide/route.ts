@@ -19,6 +19,8 @@ export async function POST(req: NextRequest) {
     const senderCompany = typeof body.senderCompany === "string" ? body.senderCompany : undefined;
     const senderHeadline = typeof body.senderHeadline === "string" ? body.senderHeadline : undefined;
     const senderLocation = typeof body.senderLocation === "string" ? body.senderLocation : undefined;
+    const senderLinkedinUrl = typeof body.senderLinkedinUrl === "string" ? body.senderLinkedinUrl : undefined;
+    const senderProviderId = typeof body.providerId === "string" ? body.providerId : undefined;
     const conversationHistory = Array.isArray(body.conversationHistory)
       ? (body.conversationHistory as ConversationTurn[])
       : undefined;
@@ -42,6 +44,8 @@ export async function POST(req: NextRequest) {
       senderCompany,
       senderHeadline,
       senderLocation,
+      senderLinkedinUrl,
+      senderProviderId,
       config,
       knowledgeSources,
     });

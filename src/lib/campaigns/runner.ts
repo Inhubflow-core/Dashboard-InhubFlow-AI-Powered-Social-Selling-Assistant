@@ -3,7 +3,11 @@ import type { Node, Edge } from "@xyflow/react";
 import type { NodeConfigData, CampaignWorkflow, LinearSequenceCampaign, SequenceStepItem } from "./types";
 import { getStoredWorkflow, saveStoredWorkflow } from "./store";
 import { translateOutreachMessage } from "@/lib/ai/outreach-translator";
-import { generateSmartCommentReply, generateSmartPostComment } from "@/lib/ai/post-comment-generator";
+import {
+  generateContextualSequenceDm,
+  generateSmartCommentReply,
+  generateSmartPostComment,
+} from "@/lib/ai/post-comment-generator";
 import { generateSmartConnectionNote } from "@/lib/ai/connection-note-generator";
 import { getActiveAccountId } from "@/lib/unipile/store";
 import { getSocialSellingDb } from "@/lib/persistence/db";
@@ -1739,6 +1743,31 @@ export async function executeLinearSequenceStepForLead(params: {
     case "message_followup":
     case "message_value_prop":
     default: {
+      // Espera inteligente: no intentar enviar DM si el prospecto aún no aceptó la invitación (salvo si ya hay chatId o es 1st grado)
+      if (!isDry && leadState.connectionDegree !== "1st" && !leadState.hasAcceptedInvite && !leadState.chatId) {
+        const log: CampaignExecutionLog = {
+          id: generateLogId("log-seq"),
+          campaignId: campaign.id,
+          leadId: leadState.leadId,
+          leadName: leadState.leadName,
+          nodeId: currentStep.id,
+          nodeLabel: currentStep.title,
+          nodeType: currentStep.type,
+          timestamp: new Date().toISOString(),
+          status: "delayed",
+          message: `Esperando aceptación de conexión en LinkedIn antes de enviar ${currentStep.title} a ${leadState.leadName}.`,
+          details: { waitingConnectionAcceptance: true, stepOrder: stepIndex + 1 },
+        };
+        recordExecutionLog(log);
+        return {
+          success: false,
+          newState: { ...leadState, state: "waiting_delay" },
+          log,
+          isSequenceCompleted: false,
+          nextStepIndex: stepIndex,
+        };
+      }
+
       let messageTemplate = currentStep.messageTemplate || "Hola {{first_name}}";
       if (leadState.language && leadState.language !== "es") {
         try {
@@ -1747,13 +1776,47 @@ export async function executeLinearSequenceStepForLead(params: {
       }
 
       const resourceName = currentStep.attachedResource || currentStep.attachmentName || "recurso";
-      const messageBody = messageTemplate
+      let messageBody = messageTemplate
         .replace(/{{first_name}}/gi, leadState.leadName.split(" ")[0])
         .replace(/{{company}}/gi, companyVal)
         .replace(/{{topic}}/gi, topicVal)
         .replace(/{{author_name}}/gi, leadState.sourceAuthorName || "el autor")
         .replace(/{{keyword}}/gi, keywordVal)
         .replace(/{{attached_resource}}/gi, resourceName);
+
+      if (
+        !isDry &&
+        (currentStep.type === "message_icebreaker" ||
+          currentStep.type === "message_followup" ||
+          currentStep.type === "message_value_prop") &&
+        (leadState.valueProposition || (currentStep.type === "message_icebreaker" && leadState.leadCommentText))
+      ) {
+        const dmStage =
+          currentStep.type === "message_icebreaker"
+            ? "dm1"
+            : currentStep.type === "message_followup"
+            ? "dm2"
+            : "dm3";
+        try {
+          const aiDm = await generateContextualSequenceDm({
+            dmStage,
+            leadName: leadState.leadName,
+            company: companyVal,
+            topic: topicVal,
+            leadCommentText: leadState.leadCommentText,
+            sourceAuthorName: leadState.sourceAuthorName,
+            companyName: leadState.companyName,
+            valueProposition: leadState.valueProposition,
+            fallbackTemplate: messageBody,
+            language: leadState.language,
+          });
+          if (aiDm) {
+            messageBody = aiDm;
+          }
+        } catch {
+          // Mantener plantilla con variables como respaldo
+        }
+      }
 
       if (!isDry) {
         const maxMessages = getEffectiveDailyLimit({

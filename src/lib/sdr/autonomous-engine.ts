@@ -59,6 +59,17 @@ export interface ConversationTurn {
   timestamp?: string;
 }
 
+export interface ProspectJourneyContext {
+  lastSequenceStep: "connect" | "dm1" | "dm2" | "dm3" | "unknown";
+  stage?: string;
+  signalSource?: string;
+  signalSnippet?: string;
+  leadCommentText?: string;
+  sourceAuthorName?: string;
+  warmupStepsCompleted: string[];
+  lastOutboundSummary?: string;
+}
+
 export interface SdrAutonomousEvaluationInput {
   workspaceId: string;
   inboundText: string;
@@ -67,8 +78,136 @@ export interface SdrAutonomousEvaluationInput {
   senderCompany?: string;
   senderHeadline?: string;
   senderLocation?: string;
+  senderLinkedinUrl?: string;
+  senderProviderId?: string;
+  journeyContext?: ProspectJourneyContext | null;
   config: SdrAgentConfig;
   knowledgeSources: KnowledgeSource[];
+}
+
+function normalizeUrlSlug(url?: string | null): string {
+  const raw = String(url || "").trim().toLowerCase();
+  const match = raw.match(/linkedin\.com\/in\/([^/?#&]+)/i);
+  return match?.[1] ? match[1] : raw.replace(/\/+$/, "");
+}
+
+/**
+ * Construye el expediente completo del recorrido del prospecto en Campañas y Signal Radar
+ * desde `crm_leads_360` para que Inhub SDR IA sepa en qué DM respondió y qué calentamiento hubo.
+ */
+export function resolveProspectJourneyContext(
+  workspaceId: string,
+  hints: { senderName?: string; linkedinUrl?: string; providerId?: string }
+): ProspectJourneyContext | null {
+  try {
+    const db = getSocialSellingDb();
+    const rows = db
+      .prepare(
+        "SELECT full_name, linkedin_url, stage, metadata_json FROM crm_leads_360 WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT 300"
+      )
+      .all(workspaceId) as Array<{
+      full_name: string;
+      linkedin_url: string | null;
+      stage: string;
+      metadata_json: string;
+    }>;
+
+    const targetSlug = normalizeUrlSlug(hints.linkedinUrl);
+    const targetName = (hints.senderName || "").trim().toLowerCase();
+    const targetPid = (hints.providerId || "").trim();
+
+    let matchedRow: (typeof rows)[number] | undefined;
+    for (const r of rows) {
+      let meta: Record<string, any> = {};
+      try {
+        meta = r.metadata_json ? JSON.parse(r.metadata_json) : {};
+      } catch {
+        meta = {};
+      }
+      if (targetPid && meta.providerId === targetPid) {
+        matchedRow = r;
+        break;
+      }
+      if (targetSlug && normalizeUrlSlug(r.linkedin_url) === targetSlug) {
+        matchedRow = r;
+        break;
+      }
+      if (targetName && (r.full_name || "").trim().toLowerCase() === targetName) {
+        matchedRow = r;
+        break;
+      }
+    }
+
+    if (!matchedRow) return null;
+
+    let meta: Record<string, any> = {};
+    try {
+      meta = matchedRow.metadata_json ? JSON.parse(matchedRow.metadata_json) : {};
+    } catch {
+      meta = {};
+    }
+
+    const stepHistory: string[] = Array.isArray(meta.stepHistory)
+      ? meta.stepHistory.map((s: unknown) => String(s))
+      : [];
+    const timeline: Array<{ title?: string; detail?: string }> = Array.isArray(meta.timeline)
+      ? meta.timeline
+      : [];
+
+    const warmupStepsCompleted: string[] = [];
+    const allLabels = [
+      ...stepHistory,
+      ...timeline.map((t) => `${t.title || ""} ${t.detail || ""}`),
+    ]
+      .join(" | ")
+      .toLowerCase();
+
+    if (allLabels.includes("visit") || allLabels.includes("visitar")) {
+      warmupStepsCompleted.push("Visita al perfil");
+    }
+    if (allLabels.includes("like") || allLabels.includes("comentario")) {
+      warmupStepsCompleted.push("Like/Comentario en post propio");
+    }
+    if (allLabels.includes("reply") || allLabels.includes("respuesta a su comentario")) {
+      warmupStepsCompleted.push("Reply a su comentario");
+    }
+    if (allLabels.includes("connect") || allLabels.includes("conectar")) {
+      warmupStepsCompleted.push("Seguir + Conectar");
+    }
+
+    let lastSequenceStep: ProspectJourneyContext["lastSequenceStep"] = "unknown";
+    const lastHist = (stepHistory[stepHistory.length - 1] || "").toLowerCase();
+    const latestTimelineTitle = (timeline[0]?.title || "").toLowerCase();
+    const stepProbe = `${lastHist} ${latestTimelineTitle}`;
+
+    if (stepProbe.includes("06") || stepProbe.includes("dm 03") || stepProbe.includes("value_prop")) {
+      lastSequenceStep = "dm3";
+    } else if (stepProbe.includes("05") || stepProbe.includes("dm 02") || stepProbe.includes("followup")) {
+      lastSequenceStep = "dm2";
+    } else if (stepProbe.includes("04") || stepProbe.includes("dm 01") || stepProbe.includes("icebreaker")) {
+      lastSequenceStep = "dm1";
+    } else if (stepProbe.includes("03") || stepProbe.includes("connect") || stepProbe.includes("conectar")) {
+      lastSequenceStep = "connect";
+    } else if (typeof meta.currentStepIndex === "number") {
+      if (meta.currentStepIndex >= 6) lastSequenceStep = "dm3";
+      else if (meta.currentStepIndex === 5) lastSequenceStep = "dm2";
+      else if (meta.currentStepIndex === 4) lastSequenceStep = "dm1";
+      else if (meta.currentStepIndex >= 3) lastSequenceStep = "connect";
+    }
+
+    return {
+      lastSequenceStep,
+      stage: matchedRow.stage,
+      signalSource: typeof meta.signalSource === "string" ? meta.signalSource : undefined,
+      signalSnippet: typeof meta.signalSnippet === "string" ? meta.signalSnippet : undefined,
+      leadCommentText: typeof meta.leadCommentText === "string" ? meta.leadCommentText : undefined,
+      sourceAuthorName: typeof meta.sourceAuthorName === "string" ? meta.sourceAuthorName : undefined,
+      warmupStepsCompleted,
+      lastOutboundSummary: timeline[0]?.detail ? String(timeline[0].detail).slice(0, 160) : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface SdrAutonomousEvaluationOutput extends SdrSimulationOutput {
@@ -205,6 +344,27 @@ export async function evaluateSdrDecisionWithGemini(
 - Responde dudas y objeciones con claridad y, cuando haya interés, dirige al prospecto al enlace oficial: ${targetUrl || "(solicita al equipo el enlace si falta)"}
 - Texto CTA sugerido: ${input.config.ctaPitchText || "Te comparto el enlace directo para que puedas evaluarlo:"}`;
 
+  const journey =
+    input.journeyContext !== undefined
+      ? input.journeyContext
+      : resolveProspectJourneyContext(input.workspaceId, {
+          senderName: input.senderName,
+          linkedinUrl: input.senderLinkedinUrl,
+          providerId: input.senderProviderId,
+        });
+
+  let journeyStageGuidance = "";
+  if (journey?.lastSequenceStep === "dm1" || journey?.lastSequenceStep === "connect") {
+    journeyStageGuidance =
+      "ETAPA ACTUAL DEL EMBUDO: El prospecto respondió al DM 1 (reconexión cálida sin preguntas). NO lances el pitch ni el link de agenda todavía (a menos que pida reunión o info explícitamente). Responde de forma humana a lo que dijo y haz la transición suave hacia una PREGUNTA DE DIAGNÓSTICO (objetivo de DM 2) para saber si tiene el dolor que resolvemos.";
+  } else if (journey?.lastSequenceStep === "dm2") {
+    journeyStageGuidance =
+      "ETAPA ACTUAL DEL EMBUDO: El prospecto respondió a la fase de DIAGNÓSTICO (DM 2). Valida su respuesta sobre el reto/dolor; si falta claridad haz 1 pregunta breve más, y si confirma el dolor enlázalo con nuestra Propuesta de Valor + CTA suave (objetivo de DM 3: ofrecer VSL/presentación/página de producto o proponer reunión de 15 min).";
+  } else if (journey?.lastSequenceStep === "dm3") {
+    journeyStageGuidance =
+      "ETAPA ACTUAL DEL EMBUDO: El prospecto respondió tras la Propuesta de Valor (DM 3). Resuelve objeciones/dudas, comparte el enlace o recurso solicitado de la Base de Conocimiento, o propone horarios concretos para agendar.";
+  }
+
   const systemPrompt = `Eres un motor de decisión SDR B2B en LinkedIn de máxima precisión.
 ${input.config.systemPrompt || ""}
 
@@ -216,6 +376,7 @@ ${input.config.customInstructions || "Sé conciso, ejecutivo y natural."}
 
 ${conversionRules}
 
+${journeyStageGuidance ? `CONDUCCIÓN POR ETAPA DE SECUENCIA:\n${journeyStageGuidance}\n` : ""}
 BASE DE CONOCIMIENTO APROBADA (ÚNICA FUENTE DE VERDAD):
 ${docsText || "Sin documentos adicionales aprobados."}
 
@@ -240,11 +401,19 @@ REGLAS ESTRICTAS DE SALIDA (JSON):
   "suggestedPipelineStage": "qualified | meeting_booked | not_interested | null"
 }`;
 
+  const journeyBlock = journey
+    ? `\nEXPEDIENTE Y RECORRIDO DEL PROSPECTO:
+- Último paso alcanzado en secuencia: ${journey.lastSequenceStep.toUpperCase()}
+- Señal de origen: ${journey.signalSource || "N/A"}
+- Comentario previo del prospecto: ${journey.leadCommentText ? `"${journey.leadCommentText.slice(0, 260)}"` : "N/A"}
+- Calentamiento previo completado: ${journey.warmupStepsCompleted.length > 0 ? journey.warmupStepsCompleted.join(", ") : "N/A"}`
+    : "";
+
   const userPrompt = `PERFIL DEL PROSPECTO:
 - Nombre: ${input.senderName || "Prospecto"}
 - Empresa: ${input.senderCompany || "No especificada"}
 - Cargo/Titular: ${input.senderHeadline || "No especificado"}
-- Ubicación: ${input.senderLocation || "No especificada"}
+- Ubicación: ${input.senderLocation || "No especificada"}${journeyBlock}
 
 HISTORIAL PREVIO DEL CHAT:
 ${historyLines || "(Sin mensajes previos)"}

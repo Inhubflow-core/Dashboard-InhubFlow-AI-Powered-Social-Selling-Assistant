@@ -579,6 +579,13 @@ export async function executeLinearCampaignsCronTick(
                 stepId: stepLockId,
               });
             }
+            if (stepRes.log.status === "delayed" && stepRes.log.details?.waitingConnectionAcceptance) {
+              const retryAt = new Date(Date.now() + 86_400_000).toISOString();
+              leadMeta.nextStepAt = retryAt;
+              db.prepare(
+                "UPDATE crm_leads_360 SET metadata_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+              ).run(JSON.stringify(leadMeta), nowIso, leadRow.id, ws);
+            }
             if (stepRes.log.status === "rate_limited") {
               accountStepsUsed.set(accInfo.remoteId, MAX_STEPS_PER_ACCOUNT_PER_TICK);
               try {

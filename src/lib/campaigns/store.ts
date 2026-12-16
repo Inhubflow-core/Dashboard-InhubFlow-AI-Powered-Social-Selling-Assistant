@@ -55,28 +55,28 @@ export const defaultListsSequenceSteps: SequenceStepItem[] = [
     order: 4,
     type: "message_icebreaker",
     title: "Mensaje DM 01 'Icebreakers'",
-    description: "Mensaje inicial contextualizado desde el monitor inteligente de Signal Radar.",
+    description: "Reconexión cálida ligada al comentario/reply previo, sin preguntas ni venta.",
     delayDaysBefore: 1,
     isInheritedFromMonitor: true,
-    messageTemplate: "Hola {{first_name}}, vi tu interacción en la publicación sobre {{topic}} de {{author_name}} y me pareció un punto clave. ¿Cómo lo están abordando en {{company}}?",
+    messageTemplate: "Hola {{first_name}}, me gustó conectar contigo a raíz de tu actividad sobre {{topic}}. ¡Qué gusto que ahora estemos conectados!",
   },
   {
     id: "step-lists-05",
     order: 5,
     type: "message_followup",
     title: "Mensaje DM 02 'Follow-up'",
-    description: "Seguimiento consultivo y profundización en el reto comercial o dolor inicial.",
-    delayDaysBefore: 1,
-    messageTemplate: "Hola {{first_name}}, te comparto este caso breve sobre cómo resolver {{topic}} sin quemar tu dominio ni depender de prospección invasiva. ¿Te hace sentido?",
+    description: "Pregunta breve de diagnóstico para detectar si tiene el dolor que resolvemos.",
+    delayDaysBefore: 2,
+    messageTemplate: "Hola {{first_name}}, aprovechando que estamos conectados, por curiosidad: ¿hoy cómo están resolviendo los retos de {{topic}} en {{company}}?",
   },
   {
     id: "step-lists-06",
     order: 6,
     type: "message_value_prop",
     title: "Mensaje DM 03 'Value Prop'",
-    description: "Mensaje final con la Propuesta de valor y llamada a la acción.",
-    delayDaysBefore: 1,
-    messageTemplate: "Hola {{first_name}}, si estás evaluando optimizar este trimestre el pipeline de {{company}}, me encantaría compartirte una demo rápida de 15 min de nuestro sistema. ¿Cómo ves tu agenda este jueves?",
+    description: "Propuesta de valor y CTA suave (enlace de VSL/producto o reunión de 15 min).",
+    delayDaysBefore: 3,
+    messageTemplate: "Hola {{first_name}}, para no quitarte tiempo, armamos un resumen breve sobre cómo ayudamos a equipos como {{company}} a resolver {{topic}}. ¿Te sirve si te paso el enlace por aquí o prefieres verlo en 15 min?",
   },
 ];
 
@@ -300,10 +300,6 @@ export function sanitizeLinearCampaign(campaign: LinearSequenceCampaign): Linear
         const clean = sanitizeSequenceStep(s);
         if (idx === 0) {
           return { ...clean, delayDaysBefore: 0 };
-        }
-        // Retardo por defecto unificado en 1 día si proviene de plantillas iniciales con 2 o 3 días
-        if (clean.delayDaysBefore > 1 && (clean.id.startsWith("step-lists-") || clean.id.startsWith("step-magnet-"))) {
-          return { ...clean, delayDaysBefore: 1 };
         }
         return clean;
       })

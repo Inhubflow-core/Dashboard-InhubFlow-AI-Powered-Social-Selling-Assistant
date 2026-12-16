@@ -401,3 +401,101 @@ ${cleanComment.slice(0, 1000)}
 
   return null;
 }
+
+export interface GenerateContextualDmParams {
+  dmStage: "dm1" | "dm2" | "dm3";
+  leadName: string;
+  company?: string;
+  topic?: string;
+  leadCommentText?: string;
+  sourceAuthorName?: string;
+  warmupSummary?: string;
+  companyName?: string;
+  valueProposition?: string;
+  fallbackTemplate: string;
+  language?: string;
+}
+
+/**
+ * Redacta DM 1 (reconexión cálida sin preguntas), DM 2 (pregunta de diagnóstico)
+ * o DM 3 (propuesta de valor + CTA suave) usando la propuesta de valor del workspace.
+ */
+export async function generateContextualSequenceDm(
+  params: GenerateContextualDmParams
+): Promise<string | null> {
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return null;
+
+  const firstName = (params.leadName || "").trim().split(/\s+/)[0] || "Hola";
+  const langLabel =
+    params.language === "en" ? "inglés" : params.language === "pt" ? "portugués" : "español";
+
+  const stageRules: Record<GenerateContextualDmParams["dmStage"], string> = {
+    dm1: `ETAPA: DM 1 — RECONEXIÓN CÁLIDA (0% VENTA, 0 PREGUNTAS).
+- Conecta en 1 frase con el comentario o publicación previa del prospecto${params.warmupSummary ? ` (${params.warmupSummary})` : ""}.
+- Cierra ÚNICAMENTE con una frase amable de bienvenida tipo "¡Qué gusto que ahora estemos conectados!".
+- ESTRICTAMENTE PROHIBIDO hacer preguntas (NO uses signos de interrogación "?"), prohibido ofrecer demos, enlaces o vender.
+- Máximo 35 palabras.`,
+    dm2: `ETAPA: DM 2 — PREGUNTA DE DIAGNÓSTICO.
+- Saludo breve con el nombre (${firstName}) + 1 SOLA pregunta directa y amigable de diagnóstico para saber si sufre el dolor específico que resuelve la propuesta de valor.
+- NO menciones producto, precio ni pidas reunión todavía.
+- Máximo 40 palabras.`,
+    dm3: `ETAPA: DM 3 — PROPUESTA DE VALOR + CTA SUAVE.
+- Conecta brevemente el dolor/tema con lo que resuelve ${params.companyName || "nuestro equipo"}.
+- Ofrece enviarle un enlace breve (VSL / presentación / página de producto) o coordinar 15 min, pidiendo permiso sin presión.
+- Máximo 55 palabras.`,
+  };
+
+  const prompt = `Eres un asesor B2B escribiendo un mensaje directo humano y breve en LinkedIn para ${firstName}${params.company ? ` (${params.company})` : ""}.
+
+${stageRules[params.dmStage]}
+
+CONTEXTO DEL PROSPECTO:
+- Tema / Señal: ${params.topic || "Social Selling / Negocio"}
+- Autor del post original (si aplica): ${params.sourceAuthorName || "N/A"}
+- Comentario previo del prospecto (si aplica): ${params.leadCommentText ? `"${params.leadCommentText.slice(0, 350)}"` : "N/A"}
+
+PROPUESTA DE VALOR DEL USUARIO (${params.companyName || "nuestro equipo"}):
+"""
+${(params.valueProposition || "").slice(0, 900)}
+"""
+
+PLANTILLA BASE DE REFERENCIA:
+"""
+${params.fallbackTemplate}
+"""
+
+REGLAS GENERALES:
+- Escribe en ${langLabel} natural y cercano.
+- Cero frases robóticas, cero hashtags, cero comillas envolventes.
+- Devuelve ÚNICAMENTE el texto final del mensaje listo para enviar.`;
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.55 },
+        }),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (!raw || raw.length < 15) continue;
+      const cleaned = raw.replace(/^["'«“]|["'»”]$/g, "").trim();
+      // Garantía dura: DM1 nunca debe llevar signos de interrogación
+      if (params.dmStage === "dm1" && cleaned.includes("?")) {
+        continue;
+      }
+      return cleaned;
+    } catch {
+      // Probar siguiente modelo
+    }
+  }
+
+  return null;
+}
