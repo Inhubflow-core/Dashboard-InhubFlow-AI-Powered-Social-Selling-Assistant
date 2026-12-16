@@ -14,6 +14,12 @@ export type LiveActivityCategory =
   | "posts"
   | "system";
 
+export interface LiveActivityAccountOption {
+  id: string;
+  name: string;
+  status: string;
+}
+
 export interface LiveActivityItem {
   id: string;
   category: LiveActivityCategory;
@@ -23,6 +29,8 @@ export interface LiveActivityItem {
   detail: string;
   timestamp: string;
   actionUrl?: string;
+  accountId?: string;
+  accountName?: string;
 }
 
 const VALID_CATEGORIES = new Set<string>([
@@ -34,6 +42,12 @@ const VALID_CATEGORIES = new Set<string>([
   "posts",
   "system",
 ]);
+
+function cleanAccountId(raw?: unknown): string {
+  return String(raw || "")
+    .trim()
+    .replace(/^acc-li-/, "");
+}
 
 function normalizeIsoTimestamp(raw: unknown): string | null {
   if (typeof raw !== "string" && typeof raw !== "number") return null;
@@ -86,17 +100,93 @@ export async function GET(req: NextRequest) {
 
     const db = getSocialSellingDb();
     const ws = auth.workspaceId;
+
+    // Mapa de cuentas de LinkedIn (slots) del workspace
+    const accountMap = new Map<string, LiveActivityAccountOption>();
+    const workspaceAccounts: LiveActivityAccountOption[] = [];
+    const seenCanonical = new Set<string>();
+
+    try {
+      const accRows = db
+        .prepare(
+          `SELECT id, unipile_account_id, name, status
+           FROM linkedin_accounts_v2
+           WHERE workspace_id = ?
+           ORDER BY name ASC`
+        )
+        .all(ws) as Array<{
+        id: string;
+        unipile_account_id: string | null;
+        name: string | null;
+        status: string | null;
+      }>;
+
+      for (const row of accRows) {
+        const idClean = cleanAccountId(row.id);
+        const unipileClean = cleanAccountId(row.unipile_account_id);
+        const canonicalId = unipileClean || idClean;
+        if (!canonicalId) continue;
+
+        const option: LiveActivityAccountOption = {
+          id: canonicalId,
+          name: (row.name || "").trim() || canonicalId,
+          status: (row.status || "UNKNOWN").toUpperCase(),
+        };
+
+        if (idClean) accountMap.set(idClean, option);
+        if (unipileClean) accountMap.set(unipileClean, option);
+        if (!seenCanonical.has(canonicalId)) {
+          seenCanonical.add(canonicalId);
+          workspaceAccounts.push(option);
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    const resolveAccount = (rawId?: unknown): { accountId?: string; accountName?: string } => {
+      const cleaned = cleanAccountId(rawId);
+      if (!cleaned) return {};
+      const match = accountMap.get(cleaned);
+      if (match) {
+        return { accountId: match.id, accountName: match.name };
+      }
+      return { accountId: cleaned };
+    };
+
+    // Mapa auxiliar campaign_id -> accountId para logs que no incluyan accountId en details_json
+    const campaignAccountMap = new Map<string, string>();
+    try {
+      const campRows = db
+        .prepare("SELECT id, metadata_json FROM linear_campaigns WHERE workspace_id = ?")
+        .all(ws) as Array<{ id: string; metadata_json: string | null }>;
+      for (const c of campRows) {
+        if (!c.metadata_json) continue;
+        try {
+          const meta = JSON.parse(c.metadata_json) as Record<string, unknown>;
+          const acc = cleanAccountId(
+            meta.accountId || meta.senderAccountId || meta.linkedinAccountId || meta.assignedAccountId
+          );
+          if (acc) campaignAccountMap.set(c.id, acc);
+        } catch {
+          // ignore
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     const events: LiveActivityItem[] = [];
 
     // 1. Logs de ejecución de campañas (acciones del Asistente IA y Plataforma)
     try {
       const rows = db
         .prepare(
-          `SELECT id, campaign_id, lead_name, node_label, node_type, timestamp, status, message
+          `SELECT id, campaign_id, lead_name, node_label, node_type, timestamp, status, message, details_json
            FROM campaign_execution_logs_v2
            WHERE workspace_id = ?
            ORDER BY timestamp DESC
-           LIMIT 25`
+           LIMIT 40`
         )
         .all(ws) as Array<{
         id: string;
@@ -107,11 +197,26 @@ export async function GET(req: NextRequest) {
         timestamp: string;
         status: string;
         message: string | null;
+        details_json: string | null;
       }>;
 
       for (const r of rows) {
         const ts = normalizeIsoTimestamp(r.timestamp);
         if (!ts) continue;
+        let details: Record<string, unknown> = {};
+        if (r.details_json) {
+          try {
+            details = JSON.parse(r.details_json) as Record<string, unknown>;
+          } catch {
+            details = {};
+          }
+        }
+        const rawAcc =
+          details.accountId ||
+          details.senderAccountId ||
+          details.unipileAccountId ||
+          (r.campaign_id ? campaignAccountMap.get(r.campaign_id) : undefined);
+
         const stepTitle = r.node_label || r.node_type || "Paso de campaña";
         const leadLabel = r.lead_name || "Prospecto";
         events.push({
@@ -123,6 +228,7 @@ export async function GET(req: NextRequest) {
           detail: r.message || r.campaign_id || "Ejecución de secuencia",
           timestamp: ts,
           actionUrl: "/campaigns",
+          ...resolveAccount(rawAcc),
         });
       }
     } catch {
@@ -139,7 +245,7 @@ export async function GET(req: NextRequest) {
       if (logsRow?.payload_json) {
         const parsedLogs = JSON.parse(logsRow.payload_json);
         if (Array.isArray(parsedLogs)) {
-          const recentLogs = parsedLogs.slice(-20);
+          const recentLogs = parsedLogs.slice(-25);
           for (let i = 0; i < recentLogs.length; i++) {
             const item = recentLogs[i] as Record<string, unknown> | null;
             if (!item || typeof item !== "object") continue;
@@ -159,6 +265,7 @@ export async function GET(req: NextRequest) {
               detail,
               timestamp: ts,
               actionUrl: "/sdr-assistant",
+              ...resolveAccount(item.accountId || item.unipileAccountId || item.linkedinAccountId),
             });
           }
         }
@@ -173,8 +280,11 @@ export async function GET(req: NextRequest) {
         const parsedPend = JSON.parse(pendRow.payload_json);
         if (Array.isArray(parsedPend)) {
           const pendingItems = parsedPend
-            .filter((p: unknown) => p && typeof p === "object" && (p as Record<string, unknown>).status === "pending")
-            .slice(0, 10) as Array<Record<string, unknown>>;
+            .filter(
+              (p: unknown) =>
+                p && typeof p === "object" && (p as Record<string, unknown>).status === "pending"
+            )
+            .slice(0, 15) as Array<Record<string, unknown>>;
 
           for (let i = 0; i < pendingItems.length; i++) {
             const p = pendingItems[i];
@@ -194,6 +304,7 @@ export async function GET(req: NextRequest) {
               detail,
               timestamp: ts,
               actionUrl: "/sdr-assistant",
+              ...resolveAccount(p.accountId || p.unipileAccountId || p.linkedinAccountId),
             });
           }
         }
@@ -206,13 +317,14 @@ export async function GET(req: NextRequest) {
     try {
       const commentRows = db
         .prepare(
-          `SELECT post_key, post_url, comment_preview, commented_at
+          `SELECT account_id, post_key, post_url, comment_preview, commented_at
            FROM value_commented_posts_v1
            WHERE workspace_id = ?
            ORDER BY commented_at DESC
-           LIMIT 15`
+           LIMIT 20`
         )
         .all(ws) as Array<{
+        account_id: string | null;
         post_key: string;
         post_url: string | null;
         comment_preview: string | null;
@@ -234,6 +346,7 @@ export async function GET(req: NextRequest) {
           detail: c.post_url || c.post_key,
           timestamp: ts,
           actionUrl: "/signals/competitors",
+          ...resolveAccount(c.account_id),
         });
       }
     } catch {
@@ -248,7 +361,7 @@ export async function GET(req: NextRequest) {
            FROM crm_leads_360
            WHERE workspace_id = ?
            ORDER BY created_at DESC
-           LIMIT 15`
+           LIMIT 25`
         )
         .all(ws) as Array<{
         id: string;
@@ -278,6 +391,9 @@ export async function GET(req: NextRequest) {
           detail,
           timestamp: ts,
           actionUrl: "/leads",
+          ...resolveAccount(
+            meta.accountId || meta.assignedAccountId || meta.ownerAccountId || meta.unipileAccountId
+          ),
         });
       }
     } catch {
@@ -288,11 +404,11 @@ export async function GET(req: NextRequest) {
     try {
       const postRows = db
         .prepare(
-          `SELECT id, title, status, scheduled_at, published_at, created_at
+          `SELECT id, title, status, scheduled_at, published_at, created_at, target_account_id
            FROM viral_posts
            WHERE workspace_id = ?
            ORDER BY COALESCE(published_at, scheduled_at, created_at) DESC
-           LIMIT 10`
+           LIMIT 15`
         )
         .all(ws) as Array<{
         id: string;
@@ -301,6 +417,7 @@ export async function GET(req: NextRequest) {
         scheduled_at: string | null;
         published_at: string | null;
         created_at: string;
+        target_account_id: string | null;
       }>;
 
       for (const p of postRows) {
@@ -318,6 +435,7 @@ export async function GET(req: NextRequest) {
           detail: st,
           timestamp: ts,
           actionUrl: "/viral-posts/radar",
+          ...resolveAccount(p.target_account_id),
         });
       }
     } catch {
@@ -328,14 +446,15 @@ export async function GET(req: NextRequest) {
     try {
       const notifRows = db
         .prepare(
-          `SELECT id, severity, title, message, action_url, created_at
+          `SELECT id, target_account_id, severity, title, message, action_url, created_at
            FROM workspace_notifications_v1
            WHERE workspace_id = ?
            ORDER BY created_at DESC
-           LIMIT 15`
+           LIMIT 20`
         )
         .all(ws) as Array<{
         id: string;
+        target_account_id: string | null;
         severity: string | null;
         title: string;
         message: string;
@@ -355,6 +474,7 @@ export async function GET(req: NextRequest) {
           detail: n.message,
           timestamp: ts,
           actionUrl: n.action_url || undefined,
+          ...resolveAccount(n.target_account_id),
         });
       }
     } catch {
@@ -363,8 +483,25 @@ export async function GET(req: NextRequest) {
 
     events.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
 
+    // Control por rol: un miembro con slot asignado solo ve la actividad de su cuenta
+    const isMemberScoped =
+      !auth.isSuperAdmin &&
+      auth.effectiveUser.role === "member" &&
+      Boolean(auth.effectiveUser.assignedAccountId);
+    const forcedAccountId = isMemberScoped
+      ? cleanAccountId(auth.effectiveUser.assignedAccountId)
+      : "";
+    const requestedAccountId = cleanAccountId(searchParams.get("accountId"));
+    const effectiveAccountFilter =
+      forcedAccountId ||
+      (requestedAccountId && requestedAccountId !== "all" ? requestedAccountId : "");
+
+    const accountFilteredEvents = effectiveAccountFilter
+      ? events.filter((item) => item.accountId === effectiveAccountFilter)
+      : events;
+
     const counts: Record<"all" | LiveActivityCategory, number> = {
-      all: events.length,
+      all: accountFilteredEvents.length,
       campaigns: 0,
       sdr: 0,
       signals: 0,
@@ -372,18 +509,25 @@ export async function GET(req: NextRequest) {
       posts: 0,
       system: 0,
     };
-    for (const item of events) {
+    for (const item of accountFilteredEvents) {
       counts[item.category] += 1;
     }
 
     const filtered =
       categoryFilter === "all"
-        ? events
-        : events.filter((item) => item.category === categoryFilter);
+        ? accountFilteredEvents
+        : accountFilteredEvents.filter((item) => item.category === categoryFilter);
+
+    const visibleAccounts = isMemberScoped
+      ? workspaceAccounts.filter((acc) => acc.id === forcedAccountId)
+      : workspaceAccounts;
 
     return NextResponse.json({
       ok: true,
       updatedAt: new Date().toISOString(),
+      accounts: visibleAccounts,
+      isMemberScoped,
+      activeAccountId: effectiveAccountFilter || "all",
       counts,
       items: filtered.slice(0, limit),
     });

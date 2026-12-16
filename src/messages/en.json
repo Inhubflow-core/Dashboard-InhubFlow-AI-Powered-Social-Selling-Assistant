@@ -1144,6 +1144,9 @@
       "liveBadge": "Live",
       "refresh": "Refresh",
       "lastUpdated": "Updated {time}",
+      "allAccounts": "All accounts ({count})",
+      "accountFilterLabel": "Filter by LinkedIn account",
+      "myAccountBadge": "Account: {name}",
       "filters": {
         "all": "All",
         "campaigns": "Campaigns",

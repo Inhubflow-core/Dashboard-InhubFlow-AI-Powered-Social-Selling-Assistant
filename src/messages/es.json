@@ -1144,6 +1144,9 @@
       "liveBadge": "En vivo",
       "refresh": "Actualizar",
       "lastUpdated": "Actualizado {time}",
+      "allAccounts": "Todas las cuentas ({count})",
+      "accountFilterLabel": "Filtrar por cuenta de LinkedIn",
+      "myAccountBadge": "Cuenta: {name}",
       "filters": {
         "all": "Todo",
         "campaigns": "Campañas",

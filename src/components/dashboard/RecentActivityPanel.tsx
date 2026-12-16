@@ -14,6 +14,12 @@ type ActivityCategory =
 
 type FilterKey = "all" | ActivityCategory;
 
+interface AccountOption {
+  id: string;
+  name: string;
+  status: string;
+}
+
 interface LiveActivityItem {
   id: string;
   category: ActivityCategory;
@@ -23,11 +29,16 @@ interface LiveActivityItem {
   detail: string;
   timestamp: string;
   actionUrl?: string;
+  accountId?: string;
+  accountName?: string;
 }
 
 interface ActivityApiResponse {
   ok: boolean;
   updatedAt?: string;
+  accounts?: AccountOption[];
+  isMemberScoped?: boolean;
+  activeAccountId?: string;
   counts?: Record<FilterKey, number>;
   items?: LiveActivityItem[];
 }
@@ -69,6 +80,9 @@ export default function RecentActivityPanel() {
   const locale = useLocale();
 
   const [items, setItems] = useState<LiveActivityItem[]>([]);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState<string>("all");
+  const [isMemberScoped, setIsMemberScoped] = useState<boolean>(false);
   const [counts, setCounts] = useState<Record<FilterKey, number>>({
     all: 0,
     campaigns: 0,
@@ -83,26 +97,36 @@ export default function RecentActivityPanel() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [lastUpdated, setLastUpdated] = useState<string>("");
 
-  const fetchActivity = useCallback(async (isManual = false) => {
-    if (isManual) setRefreshing(true);
-    try {
-      const res = await fetch("/api/dashboard/activity?limit=50", {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as ActivityApiResponse;
-      if (data.ok) {
-        setItems(Array.isArray(data.items) ? data.items : []);
-        if (data.counts) setCounts(data.counts);
-        if (data.updatedAt) setLastUpdated(data.updatedAt);
+  const fetchActivity = useCallback(
+    async (isManual = false, accountIdOverride?: string) => {
+      if (isManual) setRefreshing(true);
+      const targetAccount = accountIdOverride ?? selectedAccountId;
+      const accountQuery =
+        targetAccount && targetAccount !== "all"
+          ? `&accountId=${encodeURIComponent(targetAccount)}`
+          : "";
+      try {
+        const res = await fetch(`/api/dashboard/activity?limit=50${accountQuery}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as ActivityApiResponse;
+        if (data.ok) {
+          setItems(Array.isArray(data.items) ? data.items : []);
+          if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+          setIsMemberScoped(Boolean(data.isMemberScoped));
+          if (data.counts) setCounts(data.counts);
+          if (data.updatedAt) setLastUpdated(data.updatedAt);
+        }
+      } catch {
+        // silent retry on next interval
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } catch {
-      // silent retry on next interval
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+    },
+    [selectedAccountId]
+  );
 
   useEffect(() => {
     fetchActivity(false);
@@ -177,7 +201,33 @@ export default function RecentActivityPanel() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {!isMemberScoped && accounts.length > 1 && (
+            <select
+              aria-label={t("accountFilterLabel")}
+              value={selectedAccountId}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedAccountId(next);
+                fetchActivity(true, next);
+              }}
+              className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 focus:border-brand-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+            >
+              <option value="all">{t("allAccounts", { count: accounts.length })}</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {isMemberScoped && accounts.length > 0 && (
+            <span className="inline-flex items-center rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1 text-[11px] font-semibold text-cyan-800 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300">
+              {t("myAccountBadge", { name: accounts[0].name })}
+            </span>
+          )}
+
           {lastUpdated && (
             <span className="text-[11px] text-gray-500 dark:text-gray-400">
               {t("lastUpdated", {
@@ -292,6 +342,23 @@ export default function RecentActivityPanel() {
                     >
                       {t(`filters.${item.category}`)}
                     </span>
+                    {item.accountName && (
+                      <span className="inline-flex items-center gap-1 rounded border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-[10px] font-semibold text-cyan-800 dark:border-cyan-800 dark:bg-cyan-950/60 dark:text-cyan-300">
+                        <svg
+                          className="h-2.5 w-2.5 shrink-0"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                        {item.accountName}
+                      </span>
+                    )}
                     <span className="truncate text-xs font-semibold text-gray-900 dark:text-white">
                       {item.title}
                     </span>
