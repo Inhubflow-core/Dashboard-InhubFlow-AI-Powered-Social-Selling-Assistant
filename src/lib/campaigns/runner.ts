@@ -3,11 +3,42 @@ import type { Node, Edge } from "@xyflow/react";
 import type { NodeConfigData, CampaignWorkflow, LinearSequenceCampaign, SequenceStepItem } from "./types";
 import { getStoredWorkflow, saveStoredWorkflow } from "./store";
 import { translateOutreachMessage } from "@/lib/ai/outreach-translator";
-import { generateSmartPostComment } from "@/lib/ai/post-comment-generator";
+import { generateSmartCommentReply, generateSmartPostComment } from "@/lib/ai/post-comment-generator";
 import { generateSmartConnectionNote } from "@/lib/ai/connection-note-generator";
 import { getActiveAccountId } from "@/lib/unipile/store";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { getEffectiveDailyLimit } from "./weekly-pacing";
+
+const MAX_POST_AGE_DAYS = 45;
+const MAX_THREAD_REPLIES_PER_POST = 3;
+const postThreadReplyCounts = new Map<string, number>();
+
+function isRecentLinkedInPost(post: any, maxAgeDays: number = MAX_POST_AGE_DAYS): boolean {
+  if (!post || typeof post !== "object") return false;
+  const rawDate = post.date || post.created_at || post.timestamp || post.published_at;
+  if (!rawDate) return true; // Si el proveedor no envía fecha, no descartar por falta de metadato
+  const parsed = Date.parse(String(rawDate));
+  if (!Number.isFinite(parsed)) return true;
+  const ageMs = Date.now() - parsed;
+  return ageMs <= maxAgeDays * 86_400_000;
+}
+
+function threadReplyKey(accountId: string, postId: string): string {
+  const cleanAcc = (accountId || "").replace(/^acc-li-/, "").trim();
+  const normPost = String(postId || "").trim().toLowerCase();
+  return `${cleanAcc}::${normPost}`;
+}
+
+function canReplyToThread(accountId: string, postId: string): boolean {
+  if (!postId) return false;
+  const count = postThreadReplyCounts.get(threadReplyKey(accountId, postId)) || 0;
+  return count < MAX_THREAD_REPLIES_PER_POST;
+}
+
+function incrementThreadReplyCount(accountId: string, postId: string): void {
+  const key = threadReplyKey(accountId, postId);
+  postThreadReplyCounts.set(key, (postThreadReplyCounts.get(key) || 0) + 1);
+}
 
 function resolveAccountDailyLimit(
   accountId: string,
@@ -74,6 +105,11 @@ export interface LeadCampaignState {
   signalType?: "reaction" | "like" | "comment" | "keyword" | "repost";
   sourceAuthorName?: string;
   leadCommentText?: string;
+  workspaceId?: string;
+  sourcePostId?: string;
+  sourceCommentId?: string;
+  companyName?: string;
+  valueProposition?: string;
 }
 
 function extractProfileAvatar(profile: any): string | undefined {
@@ -328,20 +364,49 @@ export async function executeCampaignStepForLead(params: {
     }
 
     case "action_like_comment": {
-      let targetPostId = `post_target_${leadState.leadId}`;
+      let targetPostId = "";
       let rawPostText = "";
       try {
         const posts = await unipile.getUserPosts({
           account_id: accountId,
           identifier: leadState.providerId || leadState.leadId,
-          limit: 1,
+          limit: 3,
         });
-        if (posts && posts.length > 0 && posts[0].id) {
-          targetPostId = posts[0].id;
-          rawPostText = posts[0].text || (posts[0] as any).content || "";
+        const recentPost = (posts || []).find((p) => p?.id && isRecentLinkedInPost(p));
+        if (recentPost?.id) {
+          targetPostId = recentPost.social_id || recentPost.id;
+          rawPostText = recentPost.text || (recentPost as any).content || "";
         }
       } catch (err) {
-        console.warn("[Runner] No se pudieron obtener posts del prospecto, usando post de referencia:", err);
+        console.warn("[Runner] No se pudieron obtener posts del prospecto:", err);
+      }
+
+      if (!targetPostId) {
+        const nextEdge = edges.find((e) => e.source === currentNode.id);
+        const nextNodeId = nextEdge ? nextEdge.target : null;
+        const log: CampaignExecutionLog = {
+          id: generateLogId("log-run"),
+          campaignId: workflow.id,
+          leadId: leadState.leadId,
+          leadName: leadState.leadName,
+          nodeId: currentNode.id,
+          nodeLabel: nodeData.label,
+          nodeType: nodeData.nodeType,
+          timestamp: new Date().toISOString(),
+          status: "success",
+          message: `${leadState.leadName} no tiene publicaciones recientes (≤45 días). Paso omitido limpiamente.`,
+        };
+        recordExecutionLog(log);
+        return {
+          success: true,
+          newState: {
+            ...leadState,
+            currentNodeId: nextNodeId || currentNode.id,
+            state: nextNodeId ? "in_progress" : "completed",
+            history: [...leadState.history, currentNode.id],
+          },
+          log,
+        };
       }
 
       // Reacción Like
@@ -355,56 +420,38 @@ export async function executeCampaignStepForLead(params: {
         console.warn("[Runner] Advertencia al reaccionar al post:", error);
       }
 
-      // Comentario contextual: lectura profunda con Asistente SDR IA Gemini o plantilla de fallback
-      let commentBody = (nodeData.commentText || "Gran aporte {{first_name}}, excelente punto de vista.").replace(
-        /{{first_name}}/gi,
-        leadState.leadName.split(" ")[0]
-      );
-      let isAiGeneratedComment = false;
-
+      // Comentario contextual con IA + propuesta de valor (sin clichés si la IA no genera)
+      let commentBody = "";
       if (nodeData.useAiComment !== false && rawPostText && rawPostText.trim().length > 30) {
         try {
           const smartComment = await generateSmartPostComment({
             postText: rawPostText,
             leadName: leadState.leadName,
+            company: leadState.company,
+            companyName: leadState.companyName,
+            valueProposition: leadState.valueProposition,
             language: leadState.language,
           });
           if (smartComment) {
             commentBody = smartComment;
-            isAiGeneratedComment = true;
           }
         } catch (aiErr) {
           console.warn("[Runner] Fallback en generación de comentario SDR IA:", aiErr);
         }
-      } else if (leadState.language && leadState.language !== "es") {
-        try {
-          commentBody = await translateOutreachMessage(commentBody, leadState.language);
-        } catch (e) {
-          console.warn("[Runner] Fallback en traducción de comentario:", e);
-        }
+      } else if (nodeData.useAiComment === false && nodeData.commentText) {
+        commentBody = nodeData.commentText.replace(/{{first_name}}/gi, leadState.leadName.split(" ")[0]);
       }
 
-      try {
-        await unipile.commentOnPost({
-          account_id: accountId,
-          post_id: targetPostId,
-          text: commentBody,
-        });
-      } catch (error) {
-        const log: CampaignExecutionLog = {
-          id: generateLogId("log-run"),
-          campaignId: workflow.id,
-          leadId: leadState.leadId,
-          leadName: leadState.leadName,
-          nodeId: currentNode.id,
-          nodeLabel: nodeData.label,
-          nodeType: nodeData.nodeType,
-          timestamp: new Date().toISOString(),
-          status: "error",
-          message: error instanceof Error ? error.message : "No se pudo publicar el comentario en el post de LinkedIn.",
-        };
-        recordExecutionLog(log);
-        return { success: false, newState: { ...leadState, state: "failed" }, log };
+      if (commentBody) {
+        try {
+          await unipile.commentOnPost({
+            account_id: accountId,
+            post_id: targetPostId,
+            text: commentBody,
+          });
+        } catch (error) {
+          console.warn("[Runner] Advertencia al comentar post en workflow:", error);
+        }
       }
 
       const nextEdge = edges.find((e) => e.source === currentNode.id);
@@ -1240,141 +1287,209 @@ export async function executeLinearSequenceStepForLead(params: {
     }
 
     case "like_comment": {
-      let commentTemplate =
-        currentStep.commentTemplate ||
-        currentStep.messageTemplate ||
-        "Gran perspectiva {{first_name}}, totalmente alineado con este enfoque.";
-      if (leadState.language && leadState.language !== "es") {
-        try {
-          commentTemplate = await translateOutreachMessage(commentTemplate, leadState.language);
-        } catch {}
-      }
-      let commentText = commentTemplate
-        .replace(/{{first_name}}/gi, leadState.leadName.split(" ")[0])
-        .replace(/{{company}}/gi, companyVal)
-        .replace(/{{topic}}/gi, topicVal)
-        .replace(/{{keyword}}/gi, keywordVal);
-
+      let commentText = "";
       let isAiGeneratedComment = false;
+      let didLikeOwnPost = false;
+      let didCommentOwnPost = false;
+      let didReplyToLeadComment = false;
+      let replyText = "";
 
-      if (!isDry) {
-        let targetPostId = "";
-        try {
-          const posts = await unipile.getUserPosts({
-            account_id: accountId,
-            identifier: leadState.providerId || leadState.leadId,
-            limit: 1,
-          });
-          if (posts && posts.length > 0) {
-            const firstPost = posts[0];
-            targetPostId = firstPost.social_id || firstPost.id;
-            if (targetPostId && !targetPostId.startsWith("urn:li:")) {
-              targetPostId = `urn:li:ugcPost:${targetPostId}`;
-            }
+      if (isDry) {
+        const hasOwnSimulated = true;
+        const hasCommentReplySimulated = Boolean(
+          leadState.sourcePostId &&
+            leadState.sourceCommentId &&
+            (leadState.leadCommentText || "").trim().length >= 25
+        );
+        const simMsg =
+          hasOwnSimulated && hasCommentReplySimulated
+            ? `[SIMULACIÓN] Paso ${stepIndex + 1} (${currentStep.title}): Calentamiento dual (Like + Comentario en post propio + Respuesta a su comentario) para ${leadState.leadName}.`
+            : `[SIMULACIÓN] Paso ${stepIndex + 1} (${currentStep.title}): Like y comentario contextual simulados para ${leadState.leadName}.`;
+        const log: CampaignExecutionLog = {
+          id: generateLogId("log-seq"),
+          campaignId: campaign.id,
+          leadId: leadState.leadId,
+          leadName: leadState.leadName,
+          nodeId: currentStep.id,
+          nodeLabel: currentStep.title,
+          nodeType: currentStep.type,
+          timestamp: new Date().toISOString(),
+          status: "success",
+          message: simMsg,
+          details: { stepOrder: stepIndex + 1, dryRun: true },
+        };
+        recordExecutionLog(log);
+        const nextIndex = stepIndex + 1;
+        const isDone = nextIndex >= campaign.steps.length;
+        return {
+          success: true,
+          newState: {
+            ...leadState,
+            state: isDone ? "completed" : "in_progress",
+            history: [...leadState.history, currentStep.id],
+          },
+          log,
+          isSequenceCompleted: isDone,
+          nextStepIndex: nextIndex,
+        };
+      }
 
-            // Lectura profunda con IA Gemini para generar comentario contextual de alto valor
-            const rawPostText = firstPost.text || (firstPost as any).content || "";
-            if (currentStep.useAiComment !== false && rawPostText && rawPostText.trim().length > 30) {
-              try {
-                const smartComment = await generateSmartPostComment({
-                  postText: rawPostText,
-                  leadName: leadState.leadName,
-                  company: companyVal,
-                  language: leadState.language,
-                });
-                if (smartComment) {
-                  commentText = smartComment;
-                  isAiGeneratedComment = true;
-                }
-              } catch (aiErr) {
-                console.warn("[Runner] Fallback en generacion de comentario IA:", aiErr);
-              }
-            }
+      // BLOQUE A: Post propio reciente del prospecto (≤ 45 días)
+      let targetPostId = "";
+      try {
+        const posts = await unipile.getUserPosts({
+          account_id: accountId,
+          identifier: leadState.providerId || leadState.leadId,
+          limit: 3,
+        });
+        const recentPost = (posts || []).find((p) => isRecentLinkedInPost(p));
+        if (recentPost) {
+          targetPostId = recentPost.social_id || recentPost.id;
+          if (targetPostId && !targetPostId.startsWith("urn:li:")) {
+            targetPostId = `urn:li:ugcPost:${targetPostId}`;
           }
-        } catch (err) {
-          console.warn("[Runner] Fallback en post de prospecto:", err);
-        }
 
-        if (!targetPostId) {
-          const log: CampaignExecutionLog = {
-            id: generateLogId("log-seq"),
-            campaignId: campaign.id,
-            leadId: leadState.leadId,
-            leadName: leadState.leadName,
-            nodeId: currentStep.id,
-            nodeLabel: currentStep.title,
-            nodeType: currentStep.type,
-            timestamp: new Date().toISOString(),
-            status: "success",
-            message: `Paso ${stepIndex + 1} (${currentStep.title}): ${leadState.leadName} no tiene publicaciones recientes públicas accesibles. Se omite este paso y la secuencia avanza.`,
-            details: { noPostsFound: true, stepOrder: stepIndex + 1, dryRun: isDry },
-          };
-          recordExecutionLog(log);
-          const nextIndex = stepIndex + 1;
-          const isDone = nextIndex >= campaign.steps.length;
-          return {
-            success: true,
-            newState: {
-              ...leadState,
-              state: isDone ? "completed" : "in_progress",
-              history: [...leadState.history, currentStep.id],
-            },
-            log,
-            isSequenceCompleted: isDone,
-            nextStepIndex: nextIndex,
-          };
+          const rawPostText = recentPost.text || (recentPost as any).content || "";
+          if (currentStep.useAiComment !== false && rawPostText && rawPostText.trim().length > 30) {
+            try {
+              const smartComment = await generateSmartPostComment({
+                postText: rawPostText,
+                leadName: leadState.leadName,
+                company: companyVal,
+                companyName: leadState.companyName,
+                valueProposition: leadState.valueProposition,
+                language: leadState.language,
+              });
+              if (smartComment) {
+                commentText = smartComment;
+                isAiGeneratedComment = true;
+              }
+            } catch (aiErr) {
+              console.warn("[Runner] Fallback en generación de comentario IA:", aiErr);
+            }
+          } else if (currentStep.useAiComment === false && currentStep.commentTemplate) {
+            let tpl = currentStep.commentTemplate;
+            if (leadState.language && leadState.language !== "es") {
+              try {
+                tpl = await translateOutreachMessage(tpl, leadState.language);
+              } catch {}
+            }
+            commentText = tpl
+              .replace(/{{first_name}}/gi, leadState.leadName.split(" ")[0])
+              .replace(/{{company}}/gi, companyVal)
+              .replace(/{{topic}}/gi, topicVal)
+              .replace(/{{keyword}}/gi, keywordVal);
+          }
         }
+      } catch (err) {
+        console.warn("[Runner] No se pudieron consultar posts propios del prospecto:", err);
+      }
 
-        let didLike = false;
-        let didComment = false;
+      if (targetPostId) {
         try {
           await unipile.reactToPost({
             account_id: accountId,
             post_id: targetPostId,
             reaction_type: "like",
           });
-          didLike = true;
+          didLikeOwnPost = true;
         } catch (likeErr) {
           console.warn("[Runner] Advertencia en like:", likeErr);
         }
 
-        try {
-          await unipile.commentOnPost({
-            account_id: accountId,
-            post_id: targetPostId,
-            text: commentText,
-          });
-          didComment = true;
-        } catch (commentErr: any) {
-          console.warn("[Runner] Advertencia en comentario:", commentErr);
-          if (!didLike) {
-            const errorMsg = commentErr?.message || String(commentErr);
-            const log: CampaignExecutionLog = {
-              id: generateLogId("log-seq"),
-              campaignId: campaign.id,
-              leadId: leadState.leadId,
-              leadName: leadState.leadName,
-              nodeId: currentStep.id,
-              nodeLabel: currentStep.title,
-              nodeType: currentStep.type,
-              timestamp: new Date().toISOString(),
-              status: "error",
-              message: `Error al interactuar con el post de ${leadState.leadName}: ${errorMsg}`,
-              details: { error: errorMsg, dryRun: isDry },
-            };
-            recordExecutionLog(log);
-            return {
-              success: false,
-              newState: { ...leadState, state: "failed" },
-              log,
-              isSequenceCompleted: false,
-              nextStepIndex: stepIndex,
-            };
+        if (commentText.trim()) {
+          try {
+            await unipile.commentOnPost({
+              account_id: accountId,
+              post_id: targetPostId,
+              text: commentText.trim(),
+            });
+            didCommentOwnPost = true;
+          } catch (commentErr) {
+            console.warn("[Runner] Advertencia en comentario a post propio:", commentErr);
           }
         }
       }
 
-      const logAiTag = isAiGeneratedComment ? " (redactado por Asistente SDR IA tras analizar el post)" : "";
+      // BLOQUE B: Responder al comentario del prospecto en otro post (se ejecuta SIEMPRE que aplique, incluso si Bloque A ocurrió)
+      const leadComment = (leadState.leadCommentText || "").trim();
+      if (
+        leadState.sourcePostId &&
+        leadState.sourceCommentId &&
+        leadComment.length >= 25 &&
+        canReplyToThread(accountId, leadState.sourcePostId)
+      ) {
+        if (didLikeOwnPost || didCommentOwnPost) {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+        try {
+          const generatedReply = await generateSmartCommentReply({
+            commentText: leadComment,
+            postTitle: topicVal,
+            leadName: leadState.leadName,
+            company: companyVal,
+            companyName: leadState.companyName,
+            valueProposition: leadState.valueProposition,
+            language: leadState.language,
+          });
+          if (generatedReply) {
+            await unipile.replyToComment({
+              account_id: accountId,
+              post_id: leadState.sourcePostId,
+              comment_id: leadState.sourceCommentId,
+              text: generatedReply,
+            });
+            incrementThreadReplyCount(accountId, leadState.sourcePostId);
+            didReplyToLeadComment = true;
+            replyText = generatedReply;
+          }
+        } catch (replyErr) {
+          console.warn("[Runner] Advertencia al responder comentario del prospecto:", replyErr);
+        }
+      }
+
+      const anyWarmupExecuted = didLikeOwnPost || didCommentOwnPost || didReplyToLeadComment;
+      const nextIndex = stepIndex + 1;
+      const isDone = nextIndex >= campaign.steps.length;
+
+      if (!anyWarmupExecuted) {
+        const log: CampaignExecutionLog = {
+          id: generateLogId("log-seq"),
+          campaignId: campaign.id,
+          leadId: leadState.leadId,
+          leadName: leadState.leadName,
+          nodeId: currentStep.id,
+          nodeLabel: currentStep.title,
+          nodeType: currentStep.type,
+          timestamp: new Date().toISOString(),
+          status: "success",
+          message: `Paso ${stepIndex + 1} (${currentStep.title}): ${leadState.leadName} no tiene publicación reciente (≤45 días) ni comentario elegible. Avanzando a Seguir + Conectar.`,
+          details: { noPostsFound: true, stepOrder: stepIndex + 1, dryRun: isDry },
+        };
+        recordExecutionLog(log);
+        return {
+          success: true,
+          newState: {
+            ...leadState,
+            state: isDone ? "completed" : "in_progress",
+            history: [...leadState.history, currentStep.id],
+          },
+          log,
+          isSequenceCompleted: isDone,
+          nextStepIndex: nextIndex,
+        };
+      }
+
+      const summaryParts: string[] = [];
+      if (didLikeOwnPost && didCommentOwnPost) {
+        summaryParts.push(`Like + Comentario en post propio ("${commentText.slice(0, 55)}...")`);
+      } else if (didLikeOwnPost) {
+        summaryParts.push("Like en post propio reciente");
+      }
+      if (didReplyToLeadComment) {
+        summaryParts.push(`Respuesta a su comentario en otro post ("${replyText.slice(0, 55)}...")`);
+      }
+
       const log: CampaignExecutionLog = {
         id: generateLogId("log-seq"),
         campaignId: campaign.id,
@@ -1385,11 +1500,13 @@ export async function executeLinearSequenceStepForLead(params: {
         nodeType: currentStep.type,
         timestamp: new Date().toISOString(),
         status: "success",
-        message: isDry
-          ? `[SIMULACIÓN] Paso ${stepIndex + 1} (${currentStep.title}): Like y comentario simulados ("${commentText.slice(0, 50)}...") para ${leadState.leadName}.`
-          : `Paso ${stepIndex + 1} (${currentStep.title}): Like y comentario${logAiTag} publicados con éxito en el post más reciente de ${leadState.leadName}: "${commentText.slice(0, 85)}..."`,
+        message: `Paso ${stepIndex + 1} (${currentStep.title}): ${summaryParts.join(" + ")} para ${leadState.leadName}.`,
         details: {
-          comment: commentText,
+          comment: commentText || undefined,
+          reply: replyText || undefined,
+          didLikeOwnPost,
+          didCommentOwnPost,
+          didReplyToLeadComment,
           isAiGeneratedComment,
           stepOrder: stepIndex + 1,
           dryRun: isDry,
@@ -1397,8 +1514,6 @@ export async function executeLinearSequenceStepForLead(params: {
       };
       recordExecutionLog(log);
 
-      const nextIndex = stepIndex + 1;
-      const isDone = nextIndex >= campaign.steps.length;
       return {
         success: true,
         newState: {

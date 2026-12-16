@@ -1,5 +1,6 @@
 import "server-only";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import { getWorkspaceValueProposition } from "@/lib/ai/workspace-value-prop";
 import { unipile } from "@/lib/unipile/client";
 import type { LinearSequenceCampaign } from "./types";
 import {
@@ -339,6 +340,7 @@ export async function executeLinearCampaignsCronTick(
       const healthyById = new Map(healthyAccounts.map((a) => [a.remoteId, a]));
       const defaultAccInfo = resolveWorkspaceAccountForCampaign(ws, liveByRemoteId) || healthyAccounts[0];
       const hydratedAccounts = new Set<string>();
+      const wsValueProp = getWorkspaceValueProposition(db, ws);
 
       const listRows = db
         .prepare("SELECT id, assigned_campaign, signal_level FROM crm_lead_lists WHERE workspace_id = ?")
@@ -550,6 +552,11 @@ export async function executeLinearCampaignsCronTick(
           language: ((leadRow.language || leadMeta.language || "es") as "en" | "es" | "pt"),
           sourceAuthorName: leadMeta.sourceAuthorName,
           leadCommentText: leadMeta.leadCommentText,
+          workspaceId: ws,
+          sourcePostId: leadMeta.sourcePostId,
+          sourceCommentId: leadMeta.sourceCommentId,
+          companyName: wsValueProp.companyName,
+          valueProposition: wsValueProp.hasCustomValueProp ? wsValueProp.valueProposition : undefined,
         };
 
         try {

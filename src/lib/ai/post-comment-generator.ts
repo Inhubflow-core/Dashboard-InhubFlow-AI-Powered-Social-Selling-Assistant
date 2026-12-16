@@ -6,6 +6,8 @@ export interface GenerateSmartCommentParams {
   postText: string;
   leadName?: string;
   company?: string;
+  companyName?: string;
+  valueProposition?: string;
   language?: string;
 }
 
@@ -23,7 +25,7 @@ const CANDIDATE_MODELS = [
 export async function generateSmartPostComment(
   params: GenerateSmartCommentParams
 ): Promise<string | null> {
-  const { postText, leadName, company, language } = params;
+  const { postText, leadName, company, companyName, valueProposition } = params;
   const cleanPost = (postText || "").trim();
 
   if (!cleanPost || cleanPost.length < 20) {
@@ -49,6 +51,11 @@ DIRECTRICES CRUCIALES DE SOCIAL SELLING:
 5. LONGITUD ESTRICTA: Debe tener OBLIGATORIAMENTE entre 42 y 46 palabras (aproximadamente entre 230 y 275 caracteres con espacios), estructurado en exactamente 2 oraciones ágiles. Asegúrate de contar las palabras antes de responder para mantenerte estrictamente en el rango de 42 a 46 palabras.
 6. FORMATO LIMPIO: NO incluyas hashtags, ni links, ni menciones con @, ni introducciones explicativas como "Aquí tienes el comentario:".
 7. SALIDA: Devuelve ÚNICAMENTE el texto final del comentario listo para publicar en LinkedIn.
+${
+  valueProposition
+    ? `\nPROPUESTA DE VALOR DEL USUARIO (${companyName || "nuestra empresa"}) — intégrala de forma sutil solo si aporta valor natural al tema (ZERO pitch directo):\n"""\n${valueProposition.slice(0, 700)}\n"""`
+    : ""
+}
 
 PUBLICACIÓN DEL PROSPECTO:
 """
@@ -317,4 +324,80 @@ Devuelve ÚNICAMENTE un JSON válido (sin markdown, sin \`\`\`json) con esta est
   }
 
   return buildFallbackValueComments(params);
+}
+
+export interface GenerateSmartCommentReplyParams {
+  commentText: string;
+  postTitle?: string;
+  leadName?: string;
+  company?: string;
+  companyName?: string;
+  valueProposition?: string;
+  language?: string;
+}
+
+/**
+ * Genera una respuesta breve y humana para responder directamente al comentario
+ * que dejó un prospecto en una publicación ajena de LinkedIn (calentamiento orgánico).
+ */
+export async function generateSmartCommentReply(
+  params: GenerateSmartCommentReplyParams
+): Promise<string | null> {
+  const cleanComment = (params.commentText || "").trim();
+  if (!cleanComment || cleanComment.length < 20) {
+    return null;
+  }
+
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
+  if (!apiKey) {
+    return null;
+  }
+
+  const firstName = params.leadName ? params.leadName.split(" ")[0] : "";
+  const companyCtx = params.company ? ` (${params.company})` : "";
+  const valuePropBlock = params.valueProposition
+    ? `\nPROPUESTA DE VALOR DEL USUARIO (${params.companyName || "nuestro equipo"}) — conéctala muy sutilmente desde la experiencia práctica sin vender ni pedir reunión:\n"""\n${params.valueProposition.slice(0, 700)}\n"""`
+    : "";
+
+  const prompt = `Eres un profesional B2B conversando de igual a igual en los comentarios de LinkedIn.
+Tu objetivo es RESPONDER directamente al comentario que dejó ${firstName || "este profesional"}${companyCtx} en una publicación${params.postTitle ? ` sobre "${params.postTitle}"` : ""}.
+
+REGLAS ESTRICTAS:
+1. CONCORDAR Y APORTAR: Valida un punto concreto de lo que comentó (demuestra que lo leíste) y suma un matiz práctico breve.
+2. CERO CLICHÉS: Prohibido usar "Excelente comentario", "Totalmente de acuerdo", "Muy buen punto", "Gran aporte", "100%".
+3. SUTIL Y NATURAL (ZERO PITCH): Si encaja naturalmente, deja entrever lo que resuelve la propuesta de valor sin vender, sin links, sin hashtags y sin @.
+4. LONGITUD BREVE: Entre 22 y 45 palabras (1 a 2 oraciones naturales, tono humano cercano).
+5. IDIOMA NATIVO: Responde en el MISMO IDIOMA exacto del comentario del prospecto.
+6. SALIDA: Devuelve ÚNICAMENTE el texto de la respuesta, sin comillas ni prefijos.
+${valuePropBlock}
+
+COMENTARIO DEL PROSPECTO:
+"""
+${cleanComment.slice(0, 1000)}
+"""`;
+
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.6 },
+        }),
+      });
+      if (!response.ok) continue;
+      const data = await response.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      if (text && text.length >= 20) {
+        return text.replace(/^["'«“]|["'»”]$/g, "").trim();
+      }
+    } catch {
+      // Intentar siguiente modelo
+    }
+  }
+
+  return null;
 }

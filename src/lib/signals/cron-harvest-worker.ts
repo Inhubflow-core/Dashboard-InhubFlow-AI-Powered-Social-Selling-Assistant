@@ -79,6 +79,8 @@ interface HarvestCandidateLead {
   intentLevel: string;
   intentScore: number;
   sourcePostId?: string;
+  sourceCommentId?: string;
+  leadCommentText?: string;
   sourcePostUrl?: string;
   sourcePostTitle?: string;
   sourceAuthorName?: string;
@@ -264,6 +266,8 @@ function persistHarvestedLeadsToCrm(
             listId,
             listName,
             sourcePostId: lead.sourcePostId,
+            sourceCommentId: lead.sourceCommentId,
+            leadCommentText: lead.leadCommentText,
             sourcePostUrl: lead.sourcePostUrl,
             sourcePostTitle: lead.sourcePostTitle,
             sourceAuthorName: lead.sourceAuthorName,
@@ -433,6 +437,8 @@ async function harvestLevel1Monitor(
       intentLevel: "high",
       intentScore: 95,
       sourcePostId: postId,
+      sourceCommentId: c.id || undefined,
+      leadCommentText: text,
       sourcePostUrl: postUrl,
       sourcePostTitle: monitor.title,
       language: detectLeadLanguage({ fullName, headline, linkedinUrl, signalSnippet: text }),
@@ -588,6 +594,8 @@ async function harvestLevel2Monitor(
           intentLevel: "medium_high",
           intentScore: 90,
           sourcePostId: postIdStr,
+          sourceCommentId: comment.id || undefined,
+          leadCommentText: String(comment.text || ""),
           sourceAuthorName: competitorName,
           language: detectLeadLanguage({ fullName, headline, linkedinUrl, competitorName }),
         });
@@ -779,6 +787,8 @@ async function harvestLevel3GlobalMonitor(
         intentLevel: "medium_high",
         intentScore: 90,
         sourcePostId: postId,
+        sourceCommentId: c.id || undefined,
+        leadCommentText: String(c.text || ""),
         sourcePostUrl: post.share_url,
         sourcePostTitle: String(post.text || primaryTerm).slice(0, 100),
         sourceAuthorName: postAuthorName || "Autor en LinkedIn",

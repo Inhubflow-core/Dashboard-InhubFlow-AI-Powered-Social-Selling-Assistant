@@ -14,6 +14,7 @@ import {
 import { getStoredWorkflow } from "@/lib/campaigns/store";
 import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { getSocialSellingDb } from "@/lib/persistence/db";
+import { getWorkspaceValueProposition } from "@/lib/ai/workspace-value-prop";
 import {
   extractUnipilePictureUrl,
   scheduleAvatarCaching,
@@ -214,6 +215,18 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
 
+    let wsCompanyName: string | undefined;
+    let wsValueProp: string | undefined;
+    try {
+      const vp = getWorkspaceValueProposition(getSocialSellingDb(), activeWs);
+      wsCompanyName = vp.companyName;
+      if (vp.hasCustomValueProp) {
+        wsValueProp = vp.valueProposition;
+      }
+    } catch {
+      // Ignorar si no hay DB disponible
+    }
+
     const isFirstDegree = body.connectionDegree === "1st";
     const sampleLead: LeadCampaignState = {
       leadId: body.leadId || `lead-sim-${Date.now()}`,
@@ -230,6 +243,12 @@ export async function POST(req: NextRequest) {
       topic: body.topic,
       keyword: body.keyword,
       sourceAuthorName: body.sourceAuthorName,
+      leadCommentText: body.leadCommentText,
+      workspaceId: activeWs,
+      sourcePostId: body.sourcePostId,
+      sourceCommentId: body.sourceCommentId,
+      companyName: wsCompanyName,
+      valueProposition: wsValueProp,
       providerId: body.providerId,
       chatId: body.chatId,
     };

@@ -752,9 +752,56 @@ export class UnipileClient {
     const rawId = (params.post_id || '').trim();
     const formattedId = rawId.startsWith('urn:li:') ? rawId : `urn:li:ugcPost:${rawId}`;
 
+    if (this.isV2() && params.account_id) {
+      return this.request(
+        `/v2/${encodeURIComponent(params.account_id)}/posts/${encodeURIComponent(formattedId)}/comments`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ text: params.text }),
+        }
+      );
+    }
+
     const body = new FormData();
     body.append('account_id', params.account_id);
     body.append('text', params.text);
+    return this.request(`/api/v1/posts/${encodeURIComponent(formattedId)}/comments`, {
+      method: 'POST',
+      body,
+    });
+  }
+
+  /**
+   * Responde directamente a un comentario específico dentro de un post de LinkedIn
+   */
+  async replyToComment(params: {
+    account_id: string;
+    post_id: string;
+    comment_id: string;
+    text: string;
+  }): Promise<{ id?: string; comment_id?: string; [key: string]: unknown }> {
+    if (this.isSandboxMode()) {
+      const id = `reply_sim_${Date.now()}`;
+      return { id, comment_id: id, simulated: true };
+    }
+
+    const rawId = (params.post_id || '').trim();
+    const formattedId = rawId.startsWith('urn:li:') ? rawId : `urn:li:ugcPost:${rawId}`;
+
+    if (this.isV2() && params.account_id) {
+      return this.request(
+        `/v2/${encodeURIComponent(params.account_id)}/posts/${encodeURIComponent(formattedId)}/comments/${encodeURIComponent(params.comment_id)}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ text: params.text }),
+        }
+      );
+    }
+
+    const body = new FormData();
+    body.append('account_id', params.account_id);
+    body.append('text', params.text);
+    body.append('comment_id', params.comment_id);
     return this.request(`/api/v1/posts/${encodeURIComponent(formattedId)}/comments`, {
       method: 'POST',
       body,

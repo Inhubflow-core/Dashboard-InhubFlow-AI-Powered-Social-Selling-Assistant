@@ -379,6 +379,8 @@ export async function POST(req: NextRequest) {
             intentLevel: "medium_high",
             intentScore: 90,
             sourcePostId: post.id,
+            sourceCommentId: comment.id || undefined,
+            leadCommentText: commentText,
             language: detectedCommentLang,
           });
         }
@@ -513,6 +515,8 @@ export async function POST(req: NextRequest) {
           intentLevel: "medium_high",
           intentScore: 90,
           sourcePostId: post.id,
+          sourceCommentId: comment.id || undefined,
+          leadCommentText: comment.text || "",
           language: detectLeadLanguage({
             fullName,
             headline,
