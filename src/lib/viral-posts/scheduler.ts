@@ -454,6 +454,21 @@ export function startViralPostsScheduler(): void {
         console.warn("[Server Cron] Error en worker de campañas lineales:", err);
       }
     }
+
+    // Cada 15 ciclos (~30 minutos), cosechar monitores activos de Signal Radar en Round-Robin
+    if (cycle % 15 === 2) {
+      try {
+        const { executeSignalRadarCronTick } = await import("@/lib/signals/cron-harvest-worker");
+        const sigResult = await executeSignalRadarCronTick();
+        if (sigResult.leadsHarvested > 0) {
+          console.log(
+            `[Server Cron] Signal Radar: ${sigResult.leadsHarvested} lead(s) cosechados en ${sigResult.monitorsScanned} monitor(es).`
+          );
+        }
+      } catch (err) {
+        console.warn("[Server Cron] Error en worker autónomo de Signal Radar:", err);
+      }
+    }
   };
 
   setTimeout(() => {
@@ -466,5 +481,5 @@ export function startViralPostsScheduler(): void {
     }
   }, INITIAL_DELAY_MS);
 
-  console.log("[Server Cron] Scheduler autónomo 24/7 activado (posts cada 2m, campañas cada 10m).");
+  console.log("[Server Cron] Scheduler autónomo 24/7 activado (posts cada 2m, campañas cada 10m, signal radar cada 30m).");
 }

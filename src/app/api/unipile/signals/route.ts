@@ -4,6 +4,11 @@ import { unipile } from '@/lib/unipile/client';
 import { resolveWorkspaceUnipileAccountId } from '@/lib/unipile/workspace-account';
 import { getSocialSellingDb } from '@/lib/persistence/db';
 import {
+  getPostCursor,
+  HARVEST_PAGE_SIZE,
+  savePostCursor,
+} from '@/lib/signals/harvest-budget';
+import {
   getAccountDailyValueComments,
   incrementAccountDailyValueComments,
   recordCommentedPost,
@@ -156,7 +161,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const rawPostId = searchParams.get('postId');
     const rawLimit = Number(searchParams.get('limit'));
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 100;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50;
+    const useCursor = searchParams.get('useCursor') === 'true';
+    const monitorId = (searchParams.get('monitorId') || 'my-posts').trim();
 
     if (!rawPostId) {
       return NextResponse.json({ error: 'Especifica el postId' }, { status: 400 });
@@ -174,15 +181,47 @@ export async function GET(req: NextRequest) {
     const cleanAccountId = resolved.accountId;
 
     const postId = extractLinkedInActivityUrn(rawPostId);
+    const db = getSocialSellingDb();
+    const savedCursor = useCursor
+      ? getPostCursor(db, auth.workspaceId, monitorId, postId)
+      : null;
+    const pageLimit = useCursor ? Math.min(HARVEST_PAGE_SIZE, limit) : limit;
+
+    if (useCursor && savedCursor?.exhausted) {
+      return NextResponse.json({
+        ok: true,
+        postId,
+        post: null,
+        totalCommentsCount: 0,
+        skippedProtectedCount: 0,
+        comments: [],
+        reactions: [],
+        exhausted: true,
+        commentsCursor: null,
+        reactionsCursor: null,
+        mode: unipile.isSandboxMode() ? 'sandbox' : 'live',
+      });
+    }
 
     const [commentsResult, reactionsResult, postResult] = await Promise.allSettled([
-      unipile.getPostComments(postId, cleanAccountId),
-      unipile.getPostReactions(postId, cleanAccountId),
+      unipile.getPostComments(
+        postId,
+        cleanAccountId,
+        pageLimit,
+        useCursor ? savedCursor?.commentsCursor || undefined : undefined
+      ),
+      unipile.getPostReactions(
+        postId,
+        cleanAccountId,
+        pageLimit,
+        useCursor ? savedCursor?.reactionsCursor || undefined : undefined
+      ),
       unipile.getPost(postId, cleanAccountId),
     ]);
 
     const rawComments = commentsResult.status === 'fulfilled' ? commentsResult.value.items || [] : [];
-    const db = getSocialSellingDb();
+    const nextCommentsCursor =
+      commentsResult.status === 'fulfilled' ? commentsResult.value.cursor || null : null;
     const avatarJobs: Array<{ linkedinUrl?: string; providerId?: string; sourceUrl?: string }> = [];
 
     const mappedComments = rawComments.map((c: any) => {
@@ -254,6 +293,8 @@ export async function GET(req: NextRequest) {
     const normalizedComments = filteredComments.kept;
 
     const rawReactions = reactionsResult.status === 'fulfilled' ? reactionsResult.value.items || [] : [];
+    const nextReactionsCursor =
+      reactionsResult.status === 'fulfilled' ? reactionsResult.value.cursor || null : null;
     const reactions = rawReactions.map((r: any) => {
       const rAuthor = r?.author || {};
       const rDetails = r?.author_details || {};
@@ -284,6 +325,29 @@ export async function GET(req: NextRequest) {
     }
     const postDetails = postResult.status === 'fulfilled' ? postResult.value : null;
 
+    if (useCursor) {
+      const totalAvailable = Math.max(
+        Number((postDetails as any)?.comment_counter ?? (postDetails as any)?.comments_count ?? 0) +
+          Number((postDetails as any)?.reaction_counter ?? (postDetails as any)?.reactions_count ?? 0),
+        rawComments.length + rawReactions.length
+      );
+      const isExhausted =
+        !nextCommentsCursor &&
+        !nextReactionsCursor &&
+        (rawComments.length > 0 || rawReactions.length > 0 || Boolean(savedCursor));
+      savePostCursor(db, {
+        workspaceId: auth.workspaceId,
+        monitorId,
+        postId,
+        postLabel: String((postDetails as any)?.text || rawPostId).slice(0, 120),
+        commentsCursor: nextCommentsCursor,
+        reactionsCursor: nextReactionsCursor,
+        totalAvailable,
+        newlyHarvested: rawComments.length + rawReactions.length,
+        exhausted: isExhausted,
+      });
+    }
+
     return NextResponse.json({
       ok: true,
       postId,
@@ -292,6 +356,16 @@ export async function GET(req: NextRequest) {
       skippedProtectedCount: filteredComments.skipped,
       comments: normalizedComments.slice(0, limit),
       reactions,
+      ...(useCursor
+        ? {
+            exhausted:
+              !nextCommentsCursor &&
+              !nextReactionsCursor &&
+              (rawComments.length > 0 || rawReactions.length > 0 || Boolean(savedCursor)),
+            commentsCursor: nextCommentsCursor,
+            reactionsCursor: nextReactionsCursor,
+          }
+        : {}),
       mode: unipile.isSandboxMode() ? 'sandbox' : 'live',
     });
   } catch (error: unknown) {
