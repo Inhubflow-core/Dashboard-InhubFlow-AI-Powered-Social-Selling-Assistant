@@ -54,21 +54,24 @@ const STYLE_DIRECTIVES: Record<AiImageStyle, string> = {
 const ANTI_CLICHE_RULE =
   "STRICT ANTI-CLICHE: Avoid glowing blue brains, holographic HUDs, neon sci-fi circuits, cheesy handshakes, robots/cyborgs/androids, people smiling stiffly at the camera, or sterile white empty offices. Every scene must feel authentic, grounded, tactile, and magazine-worthy.";
 
+const SEAMLESS_SINGLE_FRAME_RULE =
+  "ONE single continuous seamless full-frame image. Strictly NO split screen, NO diptych, NO collage, NO vertical or horizontal divider line, NO seam between subject and background.";
+
 function getSafeZoneDirective(safeZone: AiSafeZone, aspectRatio: AiAspectRatio): string {
   if (aspectRatio === "4:1" && safeZone === "auto") {
-    return BANNER_COMPOSITION_RULE;
+    return `${BANNER_COMPOSITION_RULE} ${SEAMLESS_SINGLE_FRAME_RULE}`;
   }
   switch (safeZone) {
     case "top":
-      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail in the lower 55% of the frame. Keep the TOP 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly above without touching faces.";
+      return `COMPOSITION SAFE ZONE: Frame the main subject naturally in the lower third of ONE continuous environment, leaving smooth, naturally out-of-focus open space (ceiling, sky, or soft background) in the upper area for a headline. ${SEAMLESS_SINGLE_FRAME_RULE}`;
     case "bottom":
-      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail in the upper 55% of the frame. Keep the BOTTOM 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly below without touching faces.";
+      return `COMPOSITION SAFE ZONE: Frame the main subject naturally in the upper area of ONE continuous environment, leaving smooth, naturally out-of-focus open space in the lower area for a headline. ${SEAMLESS_SINGLE_FRAME_RULE}`;
     case "left":
-      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail on the RIGHT 55% of the frame. Keep the LEFT 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly on the left without touching faces.";
+      return `COMPOSITION SAFE ZONE: Frame the main subject naturally on the right third of ONE continuous room/scene, letting the natural depth of field fall softly into calm, uncluttered background on the left side for a headline. ${SEAMLESS_SINGLE_FRAME_RULE}`;
     case "right":
-      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail on the LEFT 55% of the frame. Keep the RIGHT 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly on the right without touching faces.";
+      return `COMPOSITION SAFE ZONE: Frame the main subject naturally on the left third of ONE continuous room/scene, letting the natural depth of field fall softly into calm, uncluttered background on the right side for a headline. ${SEAMLESS_SINGLE_FRAME_RULE}`;
     default:
-      return "COMPOSITION SAFE ZONE: Use classic rule-of-thirds framing. Place the main visual focal point off-center and preserve 40% clean, softly out-of-focus negative space so an editorial template headline stays crisp and never overlaps faces.";
+      return `COMPOSITION SAFE ZONE: Use natural rule-of-thirds framing within ONE continuous room/scene, placing the main focal point off-center with generous softly out-of-focus negative space for a headline. ${SEAMLESS_SINGLE_FRAME_RULE}`;
   }
 }
 
@@ -95,8 +98,9 @@ Mandatory rules:
 1. Convert abstract business concepts into a tangible, lived-in visual scene with authentic human energy, tactile objects (wood, paper, coffee, glass, warm metal, notebooks, architecture), and emotional storytelling.
 2. Specify real lighting direction (e.g., soft golden-hour side light through tall windows, warm tungsten practicals, gentle diffused daylight) and lens feel (35mm f/1.8 or 50mm f/1.4 shallow depth of field).
 3. ${ANTI_CLICHE_RULE}
-4. Strictly NO text, letters, numbers, logos, watermarks, or readable screens.
-5. Output ONLY the visual prompt paragraph in English, nothing else.`;
+4. ${SEAMLESS_SINGLE_FRAME_RULE}
+5. Strictly NO text, letters, numbers, logos, watermarks, or readable screens.
+6. Output ONLY the visual prompt paragraph in English, nothing else.`;
 
   try {
     const res = await fetch(
