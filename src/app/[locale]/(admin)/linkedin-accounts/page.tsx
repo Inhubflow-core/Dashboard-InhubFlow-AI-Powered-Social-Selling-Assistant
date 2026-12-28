@@ -7,6 +7,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import LinkedInAccountCard from "@/components/unipile/LinkedInAccountCard";
 import ConnectLinkedInModal from "@/components/unipile/ConnectLinkedInModal";
 import ConfigureAccountLimitsModal from "@/components/unipile/ConfigureAccountLimitsModal";
+import ProfileOptimizerView from "@/components/viral-posts/ProfileOptimizerView";
 import SlotsCapacityCard from "@/components/saas/SlotsCapacityCard";
 import PlanUpgradeModal from "@/components/saas/PlanUpgradeModal";
 import { useAuth } from "@/context/AuthContext";
@@ -36,6 +37,8 @@ import {
   Filter,
   Lock,
   Sliders,
+  UserCheck,
+  Sparkles,
 } from "lucide-react";
 
 export default function LinkedInAccountsPage() {
@@ -43,6 +46,8 @@ export default function LinkedInAccountsPage() {
   const { currentUser, capacity, isSuperAdmin, canConnectAccount, refreshUserData } = useAuth();
   const [accounts, setAccounts] = useState<ConnectedLinkedInAccount[]>([]);
   const [activeId, setActiveId] = useState<string>("");
+  const [activeSection, setActiveSection] = useState<"accounts" | "optimizer">("accounts");
+  const [optimizerAccountId, setOptimizerAccountId] = useState<string>("");
   const [filterMode, setFilterMode] = useState<"all" | "mine" | "team">("all");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalInitialAccount, setModalInitialAccount] = useState<ConnectedLinkedInAccount | null>(null);
@@ -363,10 +368,85 @@ export default function LinkedInAccountsPage() {
   }, [accounts, filterMode, currentUser]);
 
   const activeAccount = displayedAccounts.find((a: ConnectedLinkedInAccount) => a.id === activeId) || displayedAccounts[0];
+  const optimizerAccount =
+    accounts.find((a) => a.id === optimizerAccountId) || activeAccount || accounts[0];
 
   return (
     <div className="w-full space-y-6">
       <PageBreadcrumb pageTitle={t("breadcrumbTitle")} />
+
+      {/* Selector de sección: Cuentas Conectadas | Optimizador de Perfil IA */}
+      <div className="flex border-b border-gray-300 dark:border-gray-800">
+        <div className="flex gap-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveSection("accounts")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors ${
+              activeSection === "accounts"
+                ? "border-[#0099ff] text-[#0099ff]"
+                : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            }`}
+          >
+            <ShieldCheck className="size-4" />
+            <span>Cuentas Conectadas ({accounts.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection("optimizer");
+              if (!optimizerAccountId && activeAccount?.id) {
+                setOptimizerAccountId(activeAccount.id);
+              }
+            }}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors ${
+              activeSection === "optimizer"
+                ? "border-[#0099ff] text-[#0099ff]"
+                : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            }`}
+          >
+            <UserCheck className="size-4" />
+            <span>Optimizador de Perfil IA</span>
+            <Sparkles className="size-3.5 text-[#0099ff]" />
+          </button>
+        </div>
+      </div>
+
+      {activeSection === "optimizer" ? (
+        <div className="space-y-4">
+          {accounts.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
+              <div className="text-xs text-gray-600 dark:text-gray-300">
+                Optimizando el perfil de:{" "}
+                <strong className="text-gray-900 dark:text-white">
+                  {optimizerAccount?.name || "Cuenta principal"}
+                </strong>
+                <span className="ml-2 text-[11px] text-gray-400">
+                  (Los datos se sincronizan automáticamente con su ADN de Voz)
+                </span>
+              </div>
+              <select
+                value={optimizerAccount?.id || ""}
+                onChange={(e) => setOptimizerAccountId(e.target.value)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-800 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              >
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <ProfileOptimizerView
+            accountId={optimizerAccount?.id}
+            accountName={optimizerAccount?.name}
+            accountHeadline={optimizerAccount?.headline}
+          />
+        </div>
+      ) : (
+        <>
 
       {/* Capacidad de Slots SaaS */}
       {!isTeamMember && (
@@ -632,6 +712,8 @@ export default function LinkedInAccountsPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal de Conexión de Cuenta */}
       <ConnectLinkedInModal

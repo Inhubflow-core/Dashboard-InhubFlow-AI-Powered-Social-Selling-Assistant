@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useLocale } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import ComponentCard from "@/components/common/ComponentCard";
+import { getAuthorVoiceDna, saveAuthorVoiceDna } from "@/lib/viral-posts/voice-dna";
 import {
   Check,
   Copy,
@@ -22,9 +23,20 @@ interface ProfileOptimizationResult {
   featuredIdeas: Array<{ title: string; description: string }>;
 }
 
-const STORAGE_KEY = "inhubflow_profile_optimizer_v1";
+interface ProfileOptimizerViewProps {
+  accountId?: string;
+  accountName?: string;
+  accountHeadline?: string;
+}
 
-export default function ProfileOptimizerView() {
+const STORAGE_PREFIX = "inhubflow_profile_optimizer_v1_";
+
+export default function ProfileOptimizerView({
+  accountId,
+  accountName,
+  accountHeadline,
+}: ProfileOptimizerViewProps = {}) {
+  const storageKey = `${STORAGE_PREFIX}${accountId || "default"}`;
   const locale = useLocale();
   const [roleOrNiche, setRoleOrNiche] = useState("");
   const [targetAudience, setTargetAudience] = useState("");
@@ -35,24 +47,30 @@ export default function ProfileOptimizerView() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [syncedToVoice, setSyncedToVoice] = useState(false);
 
   useEffect(() => {
+    setSyncedToVoice(false);
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw);
-      if (saved?.inputs) {
-        setRoleOrNiche(saved.inputs.roleOrNiche || "");
-        setTargetAudience(saved.inputs.targetAudience || "");
-        setCoreOffer(saved.inputs.coreOffer || "");
-        setProofMetrics(saved.inputs.proofMetrics || "");
-        setUniqueMethod(saved.inputs.uniqueMethod || "");
-      }
-      if (saved?.result) {
-        setResult(saved.result);
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        setRoleOrNiche(saved?.inputs?.roleOrNiche || accountHeadline || "");
+        setTargetAudience(saved?.inputs?.targetAudience || "");
+        setCoreOffer(saved?.inputs?.coreOffer || "");
+        setProofMetrics(saved?.inputs?.proofMetrics || "");
+        setUniqueMethod(saved?.inputs?.uniqueMethod || "");
+        setResult(saved?.result || null);
+        return;
       }
     } catch {}
-  }, []);
+    setRoleOrNiche(accountHeadline || "");
+    setTargetAudience("");
+    setCoreOffer("");
+    setProofMetrics("");
+    setUniqueMethod("");
+    setResult(null);
+  }, [storageKey, accountHeadline]);
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -79,8 +97,31 @@ export default function ProfileOptimizerView() {
       }
       setResult(data.result);
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ inputs, result: data.result }));
+        localStorage.setItem(storageKey, JSON.stringify({ inputs, result: data.result }));
       } catch {}
+
+      // Sincronizar automáticamente posicionamiento con el ADN de Voz de esta cuenta
+      const positioningLines = [
+        coreOffer ? `Oferta/Promesa: ${coreOffer}` : "",
+        proofMetrics ? `Prueba social: ${proofMetrics}` : "",
+        uniqueMethod ? `Método propio: ${uniqueMethod}` : "",
+      ].filter(Boolean);
+      if (positioningLines.length > 0) {
+        const currentDna = getAuthorVoiceDna(accountId);
+        const summary = positioningLines.join(" · ");
+        const stories = Array.isArray(currentDna.personalStories)
+          ? currentDna.personalStories
+          : [];
+        if (!stories.includes(summary)) {
+          saveAuthorVoiceDna(accountId, {
+            ...currentDna,
+            enabled: currentDna.enabled || Boolean(currentDna.toneSummary),
+            authorName: currentDna.authorName || accountName,
+            personalStories: [summary, ...stories].slice(0, 8),
+          });
+          setSyncedToVoice(true);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error inesperado.");
     } finally {
@@ -185,6 +226,12 @@ export default function ProfileOptimizerView() {
               )}
               <span>{isLoading ? "Optimizando perfil..." : "Optimizar Perfil con IA"}</span>
             </button>
+
+            {syncedToVoice && (
+              <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                ✓ Posicionamiento sincronizado con el ADN de Voz de {accountName || "esta cuenta"}.
+              </p>
+            )}
           </form>
         </ComponentCard>
       </div>

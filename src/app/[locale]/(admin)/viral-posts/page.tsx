@@ -4,16 +4,15 @@ import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
-import { Flame, Bot, FileText, Calendar, UserCheck } from "lucide-react";
+import { Flame, Bot, FileText, Calendar } from "lucide-react";
 import { getStoredCreatedPosts, updateStoredCreatedPost } from "@/lib/viral-posts/store";
 import { upsertLevel1MonitorFromPost } from "@/lib/signals/store";
 import ViralRadarView from "@/components/viral-posts/ViralRadarView";
 import CreateViralPostView from "@/components/viral-posts/CreateViralPostView";
 import PostsListView from "@/components/viral-posts/PostsListView";
 import EditorialCalendarView from "@/components/viral-posts/EditorialCalendarView";
-import ProfileOptimizerView from "@/components/viral-posts/ProfileOptimizerView";
 
-type ViralTab = "radar" | "create" | "list" | "calendar" | "profile";
+type ViralTab = "radar" | "create" | "list" | "calendar";
 
 function ViralPostsContent() {
   const tSidebar = useTranslations("sidebar.items");
@@ -43,10 +42,6 @@ function ViralPostsContent() {
       case "calendar":
       case "calendario":
         return "calendar";
-      case "profile":
-      case "perfil":
-      case "optimizer":
-        return "profile";
       default:
         return "radar";
     }
@@ -182,19 +177,6 @@ function ViralPostsContent() {
             <Calendar className="size-4" />
             <span>{tSidebar("editorialCalendar")}</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange("profile")}
-            className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap ${
-              activeTab === "profile"
-                ? "border-[#0099ff] text-[#0099ff]"
-                : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-            }`}
-          >
-            <UserCheck className="size-4" />
-            <span>{tSidebar("profileOptimizer")}</span>
-          </button>
         </div>
       </div>
 
@@ -224,7 +206,6 @@ function ViralPostsContent() {
             onTabChange={(tab) => handleTabChange(tab as ViralTab)}
           />
         )}
-        {activeTab === "profile" && <ProfileOptimizerView />}
       </div>
     </div>
   );
