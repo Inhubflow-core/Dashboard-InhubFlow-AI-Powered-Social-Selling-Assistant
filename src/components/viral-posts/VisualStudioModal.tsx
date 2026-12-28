@@ -423,35 +423,11 @@ export default function VisualStudioModal({
       return blank;
     }
 
-    // If we have an initial title, add a readability overlay + clean heading/subtitle adapted to the aspect ratio
-    if (initialTitle && blank.pages[0]) {
+    // Para posts de imagen única: dejar el lienzo limpio solo con la foto de stock pre-cargada
+    // (sin velos oscuros ni textos pre-insertados) para que el usuario aplique su plantilla encima.
+    if (mode === "carousel" && initialTitle && blank.pages[0]) {
       const page = blank.pages[0];
       const headingId = newId();
-
-      // Velo oscuro sutil para garantizar contraste sobre la foto de stock pre-cargada
-      page.objects.push({
-        id: newId(),
-        type: "Rect",
-        kind: "shape",
-        shapeType: "rect",
-        name: "Velo de legibilidad",
-        left: Math.round(dimensions.width / 2),
-        top: Math.round(dimensions.height / 2),
-        originX: "center",
-        originY: "center",
-        width: dimensions.width,
-        height: dimensions.height,
-        rotation: 0,
-        flipX: false,
-        flipY: false,
-        opacity: 1,
-        locked: false,
-        fill: "rgba(15, 23, 42, 0.56)",
-        stroke: null,
-        strokeWidth: 0,
-        rx: 0,
-        ry: 0,
-      } as any);
 
       page.objects.push({
         id: headingId,
@@ -474,7 +450,7 @@ export default function VisualStudioModal({
         fontSize: isBanner ? 40 : isHorizontal ? 44 : isSquare ? 52 : 56,
         fontWeight: "bold",
         fontStyle: "normal",
-        fill: "#ffffff",
+        fill: "#0f172a",
         textAlign: "center",
         lineHeight: 1.2,
         letterSpacing: 0,
@@ -501,14 +477,14 @@ export default function VisualStudioModal({
           rotation: 0,
           flipX: false,
           flipY: false,
-          opacity: 0.95,
+          opacity: 0.9,
           locked: false,
           text: initialSubtitle,
           fontFamily: "Outfit",
           fontSize: isBanner ? 22 : isHorizontal ? 24 : isSquare ? 30 : 32,
           fontWeight: "normal",
           fontStyle: "normal",
-          fill: "#e2e8f0",
+          fill: "#475569",
           textAlign: "center",
           lineHeight: 1.35,
           letterSpacing: 0,
