@@ -13,7 +13,7 @@ import styles from './Floating.module.css'
 
 const { min: MIN_PX, max: MAX_DIMENSION_PX } = CANVAS_SIDE_PX
 /** Sizes offered right in the popover. */
-const QUICK_PRESETS = ['a4', 'a5', 'letter', 'instagram-post', 'presentation', 'youtube-thumbnail']
+const QUICK_PRESETS = ['a4', 'a5', 'letter', 'instagram-post', 'linkedin-banner', 'presentation', 'youtube-thumbnail']
 const MODES: { id: ResizeMode; label: string; hint: string }[] = [
   { id: 'scale', label: t.canvasSize.scale, hint: t.canvasSize.scaleHint },
   { id: 'magic', label: t.canvasSize.magic, hint: t.canvasSize.magicHint },

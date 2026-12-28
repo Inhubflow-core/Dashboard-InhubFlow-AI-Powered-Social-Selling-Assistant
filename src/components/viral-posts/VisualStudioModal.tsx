@@ -7,6 +7,7 @@ import {
   Smartphone, 
   Square as SquareIcon, 
   RectangleHorizontal,
+  PanelTop,
   Loader2,
   BookmarkPlus,
   Download,
@@ -25,7 +26,7 @@ import { useAuth } from "@/context/AuthContext";
 import type { CarouselSlide } from "@/lib/viral-posts/types";
 import SaveGlobalTemplateModal from "./SaveGlobalTemplateModal";
 
-export type LinkedInAspectRatio = "4:5" | "1:1" | "4:3" | "1.91:1";
+export type LinkedInAspectRatio = "4:5" | "1:1" | "4:3" | "1.91:1" | "4:1";
 
 export const DRAFT_STORAGE_KEY = "inhubflow_visual_editor_draft";
 
@@ -80,6 +81,16 @@ export const LINKEDIN_SIZES: Record<LinkedInAspectRatio, LinkedInSizeConfig> = {
     ratioText: "1.91:1",
     format: "PNG/JPEG",
     description: "1200 × 627 px · 1.91:1 · Formato panorámico para desktop y artículos",
+  },
+  "4:1": {
+    ratio: "4:1",
+    label: "Banner",
+    name: "Banner de Perfil LinkedIn",
+    width: 1584,
+    height: 396,
+    ratioText: "4:1",
+    format: "PNG/JPEG",
+    description: "1584 × 396 px · 4:1 · Tamaño oficial de portada/banner para perfil de LinkedIn",
   },
 };
 
@@ -362,7 +373,8 @@ export default function VisualStudioModal({
     }
 
     const blank = createBlankDemo(dimensions.width, dimensions.height);
-    const isHorizontal = aspectRatio === "4:3" || aspectRatio === "1.91:1";
+    const isBanner = aspectRatio === "4:1";
+    const isHorizontal = aspectRatio === "4:3" || aspectRatio === "1.91:1" || isBanner;
     const isSquare = aspectRatio === "1:1";
 
     // Si es carrusel y la IA o el compositor proveyeron slides estructurados, hidratar páginas dinámicamente
@@ -389,11 +401,11 @@ export default function VisualStudioModal({
         kind: "text",
         name: "Título del Post",
         left: Math.round(dimensions.width / 2),
-        top: Math.round(dimensions.height * (isHorizontal ? 0.22 : isSquare ? 0.24 : 0.26)),
+        top: Math.round(dimensions.height * (isBanner ? 0.36 : isHorizontal ? 0.22 : isSquare ? 0.24 : 0.26)),
         originX: "center",
         originY: "center",
         width: Math.round(dimensions.width * 0.8),
-        height: isHorizontal ? 120 : 160,
+        height: isBanner ? 88 : isHorizontal ? 120 : 160,
         rotation: 0,
         flipX: false,
         flipY: false,
@@ -401,7 +413,7 @@ export default function VisualStudioModal({
         locked: false,
         text: initialTitle,
         fontFamily: "Outfit",
-        fontSize: isHorizontal ? 44 : isSquare ? 52 : 56,
+        fontSize: isBanner ? 40 : isHorizontal ? 44 : isSquare ? 52 : 56,
         fontWeight: "bold",
         fontStyle: "normal",
         fill: "#0f172a",
@@ -423,11 +435,11 @@ export default function VisualStudioModal({
           kind: "text",
           name: "Subtítulo",
           left: Math.round(dimensions.width / 2),
-          top: Math.round(dimensions.height * (isHorizontal ? 0.50 : isSquare ? 0.44 : 0.42)),
+          top: Math.round(dimensions.height * (isBanner ? 0.68 : isHorizontal ? 0.50 : isSquare ? 0.44 : 0.42)),
           originX: "center",
           originY: "center",
           width: Math.round(dimensions.width * 0.76),
-          height: 100,
+          height: isBanner ? 64 : 100,
           rotation: 0,
           flipX: false,
           flipY: false,
@@ -435,7 +447,7 @@ export default function VisualStudioModal({
           locked: false,
           text: initialSubtitle,
           fontFamily: "Outfit",
-          fontSize: isHorizontal ? 24 : isSquare ? 30 : 32,
+          fontSize: isBanner ? 22 : isHorizontal ? 24 : isSquare ? 30 : 32,
           fontWeight: "normal",
           fontStyle: "normal",
           fill: "#475569",
@@ -674,7 +686,9 @@ export default function VisualStudioModal({
         const h = page?.height ?? state.doc?.height;
         if (w && h) {
           const ratio = w / h;
-          if (Math.abs(ratio - 1200 / 900) < 0.1 || Math.abs(ratio - 1200 / 627) < 0.1) {
+          if (Math.abs(ratio - 1584 / 396) < 0.25) {
+            setAspectRatio("4:1");
+          } else if (Math.abs(ratio - 1200 / 900) < 0.1 || Math.abs(ratio - 1200 / 627) < 0.1) {
             setAspectRatio("4:3");
           } else if (Math.abs(ratio - 1) < 0.1) {
             setAspectRatio("1:1");
@@ -823,7 +837,14 @@ export default function VisualStudioModal({
       if (result) {
         const a = document.createElement("a");
         a.href = result.pdfDataUrl;
-        const ratioSlug = aspectRatio === "4:5" ? "vertical-4x5" : aspectRatio === "1:1" ? "cuadrada-1x1" : "horizontal-191x1";
+        const ratioSlug =
+          aspectRatio === "4:1"
+            ? "banner-perfil-4x1"
+            : aspectRatio === "4:5"
+            ? "vertical-4x5"
+            : aspectRatio === "1:1"
+            ? "cuadrada-1x1"
+            : "horizontal-191x1";
         a.download = `inhubflow-carrusel-${ratioSlug}-${result.pageCount}paginas-${Date.now()}.pdf`;
         document.body.appendChild(a);
         a.click();
@@ -842,8 +863,18 @@ export default function VisualStudioModal({
     if (!dataUrl) return;
     const a = document.createElement("a");
     a.href = dataUrl;
-    const ratioSlug = aspectRatio === "4:5" ? "vertical-4x5" : aspectRatio === "1:1" ? "cuadrada-1x1" : "horizontal-191x1";
-    a.download = `inhubflow-post-${ratioSlug}-${dimensions.width}x${dimensions.height}-${Date.now()}.png`;
+    const ratioSlug =
+      aspectRatio === "4:1"
+        ? "banner-perfil-4x1"
+        : aspectRatio === "4:5"
+        ? "vertical-4x5"
+        : aspectRatio === "1:1"
+        ? "cuadrada-1x1"
+        : "horizontal-191x1";
+    a.download =
+      aspectRatio === "4:1"
+        ? `inhubflow-banner-linkedin-${dimensions.width}x${dimensions.height}-${Date.now()}.png`
+        : `inhubflow-post-${ratioSlug}-${dimensions.width}x${dimensions.height}-${Date.now()}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -952,7 +983,7 @@ export default function VisualStudioModal({
         />
       </div>
 
-      {/* Switcher de los 3 Tamaños Principales de LinkedIn: Horizontal, Cuadrada, Vertical */}
+      {/* Switcher de los 4 Tamaños Oficiales de LinkedIn: Horizontal, Cuadrada, Vertical, Banner */}
       <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
         {/* Horizontal: 1200 x 900 px (4:3) */}
         <button
@@ -1000,6 +1031,22 @@ export default function VisualStudioModal({
           <Smartphone size={12} />
           <span>Vertical</span>
           <span className="text-[10px] opacity-75 hidden xl:inline font-mono">4:5</span>
+        </button>
+
+        {/* Banner de Perfil: 1584 x 396 px (4:1) */}
+        <button
+          type="button"
+          onClick={() => handleChangeRatio("4:1")}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium whitespace-nowrap transition-all ${
+            aspectRatio === "4:1"
+              ? "bg-[#0099ff] text-white shadow-sm"
+              : "text-slate-600 hover:text-slate-900 hover:bg-slate-200/50"
+          }`}
+          title="Banner de Perfil LinkedIn — 1584 × 396 px · 4:1 · PNG/JPEG"
+        >
+          <PanelTop size={13} />
+          <span>Banner</span>
+          <span className="text-[10px] opacity-75 hidden xl:inline font-mono">4:1</span>
         </button>
       </div>
     </div>

@@ -24,7 +24,7 @@ interface SaveGlobalTemplateModalProps {
   document: DoryDocument | null;
   thumbnailUrl: string | null;
   dimensions: { width: number; height: number };
-  aspectRatio: "4:5" | "1:1" | "4:3" | "1.91:1";
+  aspectRatio: "4:5" | "1:1" | "4:3" | "1.91:1" | "4:1";
   authorName?: string;
   onSuccess?: (templateTitle: string) => void;
   pageThumbnails?: Record<string, string>;
@@ -35,6 +35,7 @@ interface SaveGlobalTemplateModalProps {
 const CATEGORIES = [
   { slug: "thought-leadership", name: "Autoridad & Thought Leadership" },
   { slug: "verticals-carousels", name: "Carruseles & Slides Verticales" },
+  { slug: "profile-banners", name: "Banners de Perfil LinkedIn" },
   { slug: "launches-offers", name: "Lanzamientos & Ofertas B2B" },
   { slug: "debates-questions", name: "Preguntas, Encuestas & Debates" },
   { slug: "frameworks-tips", name: "Consejos, Pasos & Frameworks" },
