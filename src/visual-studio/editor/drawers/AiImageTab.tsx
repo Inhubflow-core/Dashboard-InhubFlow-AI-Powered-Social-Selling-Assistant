@@ -14,6 +14,15 @@ import styles from "./Drawers.module.css";
 
 type AiImageStyle = "photo" | "editorial" | "3d" | "abstract" | "cinematic";
 type AiAspectRatio = "4:5" | "1:1" | "4:3" | "1.91:1" | "4:1";
+type AiSafeZone = "auto" | "top" | "bottom" | "left" | "right";
+
+const SAFE_ZONE_OPTIONS: Array<{ id: AiSafeZone; label: string }> = [
+  { id: "auto", label: "Auto" },
+  { id: "top", label: "Arriba" },
+  { id: "bottom", label: "Abajo" },
+  { id: "left", label: "Izquierda" },
+  { id: "right", label: "Derecha" },
+];
 
 interface AiGeneratedItem {
   id: string;
@@ -122,6 +131,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
   const isCarousel = doc.pages.length > 1;
 
   const [style, setStyle] = useState<AiImageStyle>("photo");
+  const [safeZone, setSafeZone] = useState<AiSafeZone>("auto");
   const [prompt, setPrompt] = useState<string>("");
   const [items, setItems] = useState<AiGeneratedItem[]>(
     () => sessionGalleryStore.get(sessionKey) || []
@@ -190,7 +200,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
         setRegeneratingPageId(opts.overridePageId);
       } else {
         setIsGenerating(true);
-        setGeneratingLabel("Generando imagen con IA...");
+        setGeneratingLabel("Director de Arte creando escena...");
       }
 
       try {
@@ -201,6 +211,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
             postKey: postLimitKey,
             prompt: opts?.overridePrompt ?? (prompt.trim() || undefined),
             style,
+            safeZone,
             aspectRatio,
             mode: "single",
             postContext: {
@@ -263,7 +274,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
         setRegeneratingPageId(null);
       }
     },
-    [attemptsUsed, postLimitKey, activePageId, doc.pages, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]
+    [attemptsUsed, postLimitKey, activePageId, doc.pages, prompt, style, safeZone, aspectRatio, meta, editor, sessionKey, persistItems]
   );
 
   const generateCarouselSet = useCallback(async () => {
@@ -299,6 +310,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
           postKey: postLimitKey,
           prompt: prompt.trim() || undefined,
           style,
+          safeZone,
           aspectRatio,
           mode: "carousel",
           slides: slidesPayload,
@@ -356,7 +368,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
       setIsGenerating(false);
       setGeneratingLabel(null);
     }
-  }, [attemptsUsed, postLimitKey, doc.pages, generateSingle, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]);
+  }, [attemptsUsed, postLimitKey, doc.pages, generateSingle, prompt, style, safeZone, aspectRatio, meta, editor, sessionKey, persistItems]);
 
   const quickPrompts = aspectRatio === "4:1" ? BANNER_QUICK_PROMPTS : POST_QUICK_PROMPTS;
   const styleLabelMap = useMemo(
@@ -421,6 +433,24 @@ export function AiImageTab({ close: _close }: PanelProps) {
             onClick={() => setStyle(opt.id)}
           >
             {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Selector de zona libre para plantilla / texto */}
+      <p className={ed.sectionTitle} style={{ marginTop: 10 }}>
+        Zona libre para texto
+      </p>
+      <div className={styles.aiStyles} role="group" aria-label="Zona libre para texto">
+        {SAFE_ZONE_OPTIONS.map((zone) => (
+          <button
+            key={zone.id}
+            type="button"
+            className={`${styles.aiStylePill} ${safeZone === zone.id ? styles.aiStylePillActive : ""}`}
+            aria-pressed={safeZone === zone.id}
+            onClick={() => setSafeZone(zone.id)}
+          >
+            {zone.label}
           </button>
         ))}
       </div>

@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth/session";
 
 export type AiImageStyle = "photo" | "editorial" | "3d" | "abstract" | "cinematic";
 export type AiAspectRatio = "4:5" | "1:1" | "4:3" | "1.91:1" | "4:1";
+export type AiSafeZone = "auto" | "top" | "bottom" | "left" | "right";
 
 interface PostContextInput {
   title?: string;
@@ -39,16 +40,93 @@ const IMAGE_MODELS = [
 
 const STYLE_DIRECTIVES: Record<AiImageStyle, string> = {
   photo:
-    "Editorial B2B lifestyle photography, shot on a full-frame 35mm lens, natural soft lighting, shallow depth of field, authentic modern business environment, crisp high-resolution realistic photo aesthetic, refined color grading.",
+    "High-end editorial magazine photography (Monocle / Harvard Business Review / Kinfolk corporate aesthetic), shot on a full-frame 35mm f/1.8 lens, warm directional window or golden-hour side lighting, authentic candid human moment or tactile workspace, rich natural shadows, subtle organic film grain, zero plastic AI sheen, zero over-saturation.",
   editorial:
-    "Modern editorial vector-inspired illustration, clean geometric shapes, refined business magazine style (similar to Notion / The Economist / Stripe editorial art), balanced color palette, subtle grain texture, crisp minimal composition.",
+    "Award-winning contemporary editorial illustration (New Yorker / Stripe / Notion art direction), expressive refined geometric forms, cohesive muted warm-and-slate palette, subtle paper grain texture, strong storytelling metaphor, museum-quality minimal composition.",
   "3d":
-    "Clean minimalist 3D render, soft studio global illumination, smooth matte and frosted glass materials, subtle floating geometric metaphors representing business growth and technology, calm contemporary palette, ultra-clean composition.",
+    "Art-directed minimalist 3D still life render, soft architectural studio lighting, tactile matte ceramic, brushed aluminum, and frosted glass materials, subtle depth of field, calm contemporary palette, sculptural business metaphor, ultra-refined composition.",
   abstract:
-    "Sophisticated abstract corporate tech background, smooth layered gradients, subtle light ribbons, faint geometric glass textures, calm modern depth, generous open negative space ideal for clean typography overlays.",
+    "Atmospheric architectural abstract background, soft layered light gradients through ribbed glass or concrete textures, deep calm tonal harmony, refined depth, generous uncluttered negative space designed for crisp editorial typography overlays.",
   cinematic:
-    "Moody high-contrast cinematic photography, deep slate and navy shadows, subtle directional rim lighting, refined atmospheric depth, sleek executive tone, strong dark tonal space ideal for bright white overlay text.",
+    "Moody cinematic editorial photography (50mm f/1.4 anamorphic feel), deep slate, charcoal, and amber rim lighting, rich directional shadows, calm executive atmosphere, authentic film texture, strong dark tonal negative space ideal for bright white headlines.",
 };
+
+const ANTI_CLICHE_RULE =
+  "STRICT ANTI-CLICHE: Avoid glowing blue brains, holographic HUDs, neon sci-fi circuits, cheesy handshakes, robots/cyborgs/androids, people smiling stiffly at the camera, or sterile white empty offices. Every scene must feel authentic, grounded, tactile, and magazine-worthy.";
+
+function getSafeZoneDirective(safeZone: AiSafeZone, aspectRatio: AiAspectRatio): string {
+  if (aspectRatio === "4:1" && safeZone === "auto") {
+    return BANNER_COMPOSITION_RULE;
+  }
+  switch (safeZone) {
+    case "top":
+      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail in the lower 55% of the frame. Keep the TOP 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly above without touching faces.";
+    case "bottom":
+      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail in the upper 55% of the frame. Keep the BOTTOM 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly below without touching faces.";
+    case "left":
+      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail on the RIGHT 55% of the frame. Keep the LEFT 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly on the left without touching faces.";
+    case "right":
+      return "COMPOSITION SAFE ZONE: Place the main subject and visual detail on the LEFT 55% of the frame. Keep the RIGHT 45% calm, clean, softly out-of-focus with smooth uniform tone so a headline template can sit cleanly on the right without touching faces.";
+    default:
+      return "COMPOSITION SAFE ZONE: Use classic rule-of-thirds framing. Place the main visual focal point off-center and preserve 40% clean, softly out-of-focus negative space so an editorial template headline stays crisp and never overlaps faces.";
+  }
+}
+
+async function runEditorialArtDirector(params: {
+  apiKey: string;
+  sceneContext: string;
+  style: AiImageStyle;
+  aspectRatio: AiAspectRatio;
+  safeZone: AiSafeZone;
+}): Promise<string> {
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
+
+  const instruction = `You are a world-class editorial Art Director (Monocle, Stripe Press, Harvard Business Review).
+Transform the LinkedIn post context below into ONE vivid, concrete, magazine-grade English visual prompt (65-95 words) for an AI image generator.
+
+Post context: "${params.sceneContext.slice(0, 600)}"
+Chosen style: ${params.style}
+Canvas aspect ratio: ${params.aspectRatio}
+Text-free safe zone requirement: ${getSafeZoneDirective(params.safeZone, params.aspectRatio)}
+
+Mandatory rules:
+1. Convert abstract business concepts into a tangible, lived-in visual scene with authentic human energy, tactile objects (wood, paper, coffee, glass, warm metal, notebooks, architecture), and emotional storytelling.
+2. Specify real lighting direction (e.g., soft golden-hour side light through tall windows, warm tungsten practicals, gentle diffused daylight) and lens feel (35mm f/1.8 or 50mm f/1.4 shallow depth of field).
+3. ${ANTI_CLICHE_RULE}
+4. Strictly NO text, letters, numbers, logos, watermarks, or readable screens.
+5. Output ONLY the visual prompt paragraph in English, nothing else.`;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(params.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: instruction }] }],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 220,
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) return params.sceneContext;
+    const data = await res.json();
+    const text = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+    if (text.length >= 25) return text;
+  } catch {
+    // Si falla o hay timeout, usar el contexto base directamente
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  return params.sceneContext;
+}
 
 const STRICT_NO_TEXT_RULE =
   "IMPORTANT: Generate ONLY the background visual scene. Strictly NO text, NO letters, NO numbers, NO words, NO logos, NO watermarks, NO typography, NO UI screenshots with readable text of any kind. Leave clean negative space so overlay text remains highly readable.";
@@ -102,11 +180,13 @@ function composeFinalPrompt(params: {
   scenePrompt: string;
   style: AiImageStyle;
   aspectRatio: AiAspectRatio;
+  safeZone: AiSafeZone;
 }): string {
   const pieces = [
     params.scenePrompt.trim(),
     STYLE_DIRECTIVES[params.style],
-    params.aspectRatio === "4:1" ? BANNER_COMPOSITION_RULE : "",
+    getSafeZoneDirective(params.safeZone, params.aspectRatio),
+    ANTI_CLICHE_RULE,
     STRICT_NO_TEXT_RULE,
   ].filter(Boolean);
 
@@ -201,16 +281,18 @@ async function generateCarouselArtDirection(params: {
     )
     .join("\n");
 
-  const instruction = `You are a senior B2B art director designing a cohesive LinkedIn carousel background set.
+  const instruction = `You are a senior B2B editorial art director (Monocle / Stripe / Harvard Business Review) designing a cohesive LinkedIn carousel background set.
 Visual style: ${params.style}.
 Overall post context: "${cleanSnippet(params.userPrompt || params.postContext?.title || params.postContext?.text, 300)}".
 
 Slides:
 ${slideSummary}
 
-Return ONLY a JSON array of exactly ${params.slides.length} concise English scene descriptions (one per slide).
-Each description must depict a unique visual scene matching its slide while sharing ONE cohesive color palette, lighting mood, and aesthetic across the entire set.
-Do NOT ask for any text, words, letters, numbers, or logos in the scenes.`;
+Rules:
+- Return ONLY a JSON array of exactly ${params.slides.length} vivid English scene descriptions (one per slide, 30-45 words each).
+- Every slide must depict a unique, lived-in visual scene matching its content while sharing ONE cohesive color palette, real directional lighting, and photographic/editorial mood across the entire set.
+- ${ANTI_CLICHE_RULE}
+- Do NOT ask for any text, words, letters, numbers, or logos in the scenes.`;
 
   try {
     const res = await fetch(url, {
@@ -317,6 +399,12 @@ export async function POST(req: NextRequest) {
       ? ratioInput
       : "4:5";
 
+    const safeZoneInput = String(body?.safeZone || "auto") as AiSafeZone;
+    const validSafeZones: AiSafeZone[] = ["auto", "top", "bottom", "left", "right"];
+    const safeZone: AiSafeZone = validSafeZones.includes(safeZoneInput)
+      ? safeZoneInput
+      : "auto";
+
     const mode: "single" | "carousel" =
       body?.mode === "carousel" ? "carousel" : "single";
     const userPrompt = typeof body?.prompt === "string" ? body.prompt : undefined;
@@ -340,6 +428,7 @@ export async function POST(req: NextRequest) {
             scenePrompt: scenePrompts[idx],
             style,
             aspectRatio,
+            safeZone,
           });
           const dataUrl = await callGeminiImage({
             apiKey,
@@ -373,10 +462,18 @@ export async function POST(req: NextRequest) {
     }
 
     const baseScene = buildBaseContextPrompt(userPrompt, postContext);
-    const finalPrompt = composeFinalPrompt({
-      scenePrompt: baseScene,
+    const directedScene = await runEditorialArtDirector({
+      apiKey,
+      sceneContext: baseScene,
       style,
       aspectRatio,
+      safeZone,
+    });
+    const finalPrompt = composeFinalPrompt({
+      scenePrompt: directedScene,
+      style,
+      aspectRatio,
+      safeZone,
     });
 
     const dataUrl = await callGeminiImage({
@@ -390,7 +487,7 @@ export async function POST(req: NextRequest) {
       dataUrl,
       style,
       aspectRatio,
-      promptUsed: baseScene,
+      promptUsed: directedScene,
     };
 
     const nextUsed = usedAttempts + 1;
