@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/session";
+import { getSocialSellingDb } from "@/lib/persistence/db";
+import { getPlanConfig } from "@/lib/saas/plans";
 
 export type AiImageStyle = "photo" | "editorial" | "3d" | "abstract" | "cinematic";
 export type AiAspectRatio = "4:5" | "1:1" | "4:3" | "1.91:1" | "4:1";
@@ -31,6 +33,68 @@ interface GeneratedImageResult {
 
 const MAX_AI_ATTEMPTS_PER_POST = 5;
 const postAttemptsStore = new Map<string, number>();
+
+function getCurrentMonthKey(): string {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function ensureAiImageUsageSchema(): void {
+  const db = getSocialSellingDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ai_image_usage_v1 (
+      workspace_id TEXT NOT NULL,
+      month_key TEXT NOT NULL,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, month_key)
+    );
+  `);
+}
+
+function getMonthlyImageUsage(workspaceId: string, planTier: string, isSuperAdmin: boolean) {
+  ensureAiImageUsageSchema();
+  const db = getSocialSellingDb();
+  const monthKey = getCurrentMonthKey();
+  const row = db
+    .prepare("SELECT used_count FROM ai_image_usage_v1 WHERE workspace_id = ? AND month_key = ?")
+    .get(workspaceId, monthKey) as { used_count: number } | undefined;
+  const used = row?.used_count ?? 0;
+  const plan = getPlanConfig((planTier || "starter") as any);
+  const limit = plan?.limits?.aiImageGenerationMonthly ?? 25;
+  const unlimited = isSuperAdmin || planTier === "custom";
+  return {
+    used,
+    limit,
+    remaining: unlimited ? 99999 : Math.max(0, limit - used),
+    unlimited,
+    planTier: planTier || "starter",
+    monthKey,
+  };
+}
+
+function incrementMonthlyImageUsage(workspaceId: string, delta: number): void {
+  ensureAiImageUsageSchema();
+  const db = getSocialSellingDb();
+  const monthKey = getCurrentMonthKey();
+  db.prepare(`
+    INSERT INTO ai_image_usage_v1 (workspace_id, month_key, used_count, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(workspace_id, month_key)
+    DO UPDATE SET used_count = used_count + excluded.used_count, updated_at = excluded.updated_at
+  `).run(workspaceId, monthKey, delta, new Date().toISOString());
+}
+
+export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (!auth.ok) return auth.response;
+  const monthlyUsage = getMonthlyImageUsage(
+    auth.workspaceId,
+    auth.effectiveUser.planTier,
+    auth.isSuperAdmin
+  );
+  return NextResponse.json({ success: true, monthlyUsage });
+}
 
 const IMAGE_MODELS = [
   "gemini-3.1-flash-image",
@@ -375,6 +439,29 @@ export async function POST(req: NextRequest) {
       .slice(0, 120);
     const limitKey = `${auth.sessionUser.id}:${rawPostKey}`;
     const usedAttempts = postAttemptsStore.get(limitKey) ?? 0;
+    const requestedMode: "single" | "carousel" =
+      body?.mode === "carousel" ? "carousel" : "single";
+    const requestedSlidesCount =
+      requestedMode === "carousel" && Array.isArray(body?.slides) && body.slides.length > 1
+        ? Math.min(body.slides.length, 5)
+        : 1;
+
+    const monthlyBefore = getMonthlyImageUsage(
+      auth.workspaceId,
+      auth.effectiveUser.planTier,
+      auth.isSuperAdmin
+    );
+    if (!monthlyBefore.unlimited && monthlyBefore.used + requestedSlidesCount > monthlyBefore.limit) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "MONTHLY_AI_LIMIT_REACHED",
+          error: `Has alcanzado tu cupo mensual de ${monthlyBefore.limit} imágenes IA del plan ${monthlyBefore.planTier}. Usa Stock photos o mejora tu plan.`,
+          monthlyUsage: monthlyBefore,
+        },
+        { status: 429 }
+      );
+    }
 
     if (usedAttempts >= MAX_AI_ATTEMPTS_PER_POST) {
       return NextResponse.json(
@@ -453,6 +540,12 @@ export async function POST(req: NextRequest) {
 
       const nextUsed = usedAttempts + 1;
       postAttemptsStore.set(limitKey, nextUsed);
+      incrementMonthlyImageUsage(auth.workspaceId, images.length);
+      const monthlyUsage = getMonthlyImageUsage(
+        auth.workspaceId,
+        auth.effectiveUser.planTier,
+        auth.isSuperAdmin
+      );
 
       return NextResponse.json({
         success: true,
@@ -462,6 +555,7 @@ export async function POST(req: NextRequest) {
           limit: MAX_AI_ATTEMPTS_PER_POST,
           remaining: Math.max(0, MAX_AI_ATTEMPTS_PER_POST - nextUsed),
         },
+        monthlyUsage,
       });
     }
 
@@ -496,6 +590,12 @@ export async function POST(req: NextRequest) {
 
     const nextUsed = usedAttempts + 1;
     postAttemptsStore.set(limitKey, nextUsed);
+    incrementMonthlyImageUsage(auth.workspaceId, 1);
+    const monthlyUsage = getMonthlyImageUsage(
+      auth.workspaceId,
+      auth.effectiveUser.planTier,
+      auth.isSuperAdmin
+    );
 
     return NextResponse.json({
       success: true,
@@ -505,6 +605,7 @@ export async function POST(req: NextRequest) {
         limit: MAX_AI_ATTEMPTS_PER_POST,
         remaining: Math.max(0, MAX_AI_ATTEMPTS_PER_POST - nextUsed),
       },
+      monthlyUsage,
     });
   } catch (err) {
     console.error("[AI Generate Image] Error:", err);

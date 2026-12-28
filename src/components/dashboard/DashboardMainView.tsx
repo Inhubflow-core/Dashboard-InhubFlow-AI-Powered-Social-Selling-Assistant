@@ -5,6 +5,7 @@ import { Link } from "@/i18n/navigation";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import { useDashboardAnalytics } from "@/lib/dashboard/store";
 import DashboardMetricsCards from "./DashboardMetricsCards";
+import DailyGrowthPlannerCard from "./DailyGrowthPlannerCard";
 import SocialEvolutionChart from "./SocialEvolutionChart";
 import MonthlyProspectingTarget from "./MonthlyProspectingTarget";
 import PipelineFunnelChart from "./PipelineFunnelChart";
@@ -93,6 +94,12 @@ export default function DashboardMainView() {
 
       {/* 1. Métricas Principales de Alto Impacto */}
       <DashboardMetricsCards overview={analytics.overview} />
+
+      {/* 1b. Plan Diario de Social Selling con Racha (Growth Planner) */}
+      <DailyGrowthPlannerCard
+        queuedPosts={analytics.overview.queuedPosts}
+        signalsCount={analytics.signalDistribution.total}
+      />
 
       {/* 2. Fila Principal: Evolución (67% / 8 cols) + Meta de Prospección (33% / 4 cols) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

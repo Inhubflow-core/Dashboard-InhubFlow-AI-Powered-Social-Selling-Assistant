@@ -23,7 +23,7 @@ import {
 } from "@/lib/viral-posts/store";
 import type { CarouselSlide, CreatedPost, PostFormat } from "@/lib/viral-posts/types";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useTranslations } from "next-intl";
 import {
@@ -54,6 +54,13 @@ import {
   ListOrdered
 } from "lucide-react";
 import VisualStudioModal from "./VisualStudioModal";
+import AuthorVoiceDnaPanel from "./AuthorVoiceDnaPanel";
+import {
+  createDefaultVoiceDna,
+  getAuthorVoiceDna,
+  saveAuthorVoiceDna,
+  type AuthorVoiceDna,
+} from "@/lib/viral-posts/voice-dna";
 
 export const SAMPLE_B2B_BACKGROUNDS = [
   {
@@ -148,6 +155,19 @@ export default function CreateViralPostView({
   // Cuentas de LinkedIn disponibles
   const [accounts, setAccounts] = useState<ConnectedLinkedInAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
+  const [voiceDna, setVoiceDna] = useState<AuthorVoiceDna>(() => createDefaultVoiceDna());
+
+  useEffect(() => {
+    setVoiceDna(getAuthorVoiceDna(selectedAccountId || undefined));
+  }, [selectedAccountId]);
+
+  const handleVoiceDnaChange = useCallback(
+    (next: AuthorVoiceDna) => {
+      const saved = saveAuthorVoiceDna(selectedAccountId || undefined, next);
+      setVoiceDna(saved);
+    },
+    [selectedAccountId]
+  );
 
   // Datos principales del Post
   const [topic, setTopic] = useState("Social Selling B2B");
@@ -456,6 +476,7 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
           includeLeadMagnet: autoDmEnabled,
           tone,
           knowledgeSources: approvedKnowledge,
+          voiceDna: voiceDna.enabled ? voiceDna : null,
         }),
       });
 
@@ -865,6 +886,14 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
           </div>
         </div>
       )}
+
+      <AuthorVoiceDnaPanel
+        accountId={activeAccObj?.id}
+        accountIdentifier={(activeAccObj as any)?.publicIdentifier || "me"}
+        authorName={activeAccObj?.name || currentUser.name}
+        value={voiceDna}
+        onChange={handleVoiceDnaChange}
+      />
 
       <div className="grid grid-cols-12 gap-6">
         {/* Panel Izquierdo: Configuración del Formato y Redacción */}

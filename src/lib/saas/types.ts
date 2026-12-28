@@ -29,6 +29,7 @@ export interface SaaSPlanConfig {
     signalMonitorsMax: number;
     activeWorkflowsMax: number;
     aiPostGenerationMonthly: number;
+    aiImageGenerationMonthly: number;
   };
 }
 

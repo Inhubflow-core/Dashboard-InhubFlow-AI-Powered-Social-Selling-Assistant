@@ -6,7 +6,7 @@ import {
   Sparkles,
   Wallpaper,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDocument, useEditor, useEditorState } from "../context";
 import type { PanelProps } from "../panels/registry";
 import ed from "../chrome/ed.module.css";
@@ -140,7 +140,30 @@ export function AiImageTab({ close: _close }: PanelProps) {
     const map = readAttemptsMap();
     return Math.min(MAX_ATTEMPTS_PER_POST, Number(map[postLimitKey] || 0));
   });
-  const limitReached = attemptsUsed >= MAX_ATTEMPTS_PER_POST;
+  const [monthlyUsage, setMonthlyUsage] = useState<{
+    used: number;
+    limit: number;
+    remaining: number;
+    unlimited: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai/generate-image")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.monthlyUsage) {
+          setMonthlyUsage(data.monthlyUsage);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const monthlyExhausted = Boolean(monthlyUsage && !monthlyUsage.unlimited && monthlyUsage.remaining <= 0);
+  const limitReached = attemptsUsed >= MAX_ATTEMPTS_PER_POST || monthlyExhausted;
   const remainingAttempts = Math.max(0, MAX_ATTEMPTS_PER_POST - attemptsUsed);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatingLabel, setGeneratingLabel] = useState<string | null>(null);
@@ -242,6 +265,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
         const nextRemaining = Math.max(0, MAX_ATTEMPTS_PER_POST - nextUsed);
         setAttemptsUsed(nextUsed);
         saveAttemptsCount(postLimitKey, nextUsed);
+        if (data?.monthlyUsage) setMonthlyUsage(data.monthlyUsage);
 
         const generated: AiGeneratedItem = {
           ...data.images[0],
@@ -342,6 +366,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
       const nextRemaining = Math.max(0, MAX_ATTEMPTS_PER_POST - nextUsed);
       setAttemptsUsed(nextUsed);
       saveAttemptsCount(postLimitKey, nextUsed);
+      if (data?.monthlyUsage) setMonthlyUsage(data.monthlyUsage);
 
       const generatedList: AiGeneratedItem[] = data.images;
       for (const img of generatedList) {
@@ -406,6 +431,16 @@ export function AiImageTab({ close: _close }: PanelProps) {
             style={{ width: `${Math.min(100, (attemptsUsed / MAX_ATTEMPTS_PER_POST) * 100)}%` }}
           />
         </div>
+        {monthlyUsage ? (
+          <div className={styles.aiQuotaRow} style={{ marginTop: 6, marginBottom: 0 }}>
+            <span>Cupo mensual (plan)</span>
+            <span className={monthlyExhausted ? styles.aiQuotaMax : styles.aiQuotaCount}>
+              {monthlyUsage.unlimited
+                ? `${monthlyUsage.used} / ∞`
+                : `${monthlyUsage.used} / ${monthlyUsage.limit}`}
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {/* Contexto detectado automáticamente desde el post */}

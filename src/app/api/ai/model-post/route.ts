@@ -18,6 +18,7 @@ export async function POST(req: Request) {
       targetLanguage = "es",
       includeLeadMagnet = false,
       knowledgeSources = null,
+      voiceDna = null,
     } = body;
 
     const normalizedLang = String(targetLanguage || "es").toLowerCase().startsWith("pt")
@@ -56,8 +57,26 @@ export async function POST(req: Request) {
     const cleanTopicWords = cleanTopic.split(/\s+/).filter(Boolean);
     const topicTag = cleanTopic.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "");
 
+    const voiceBlock =
+      voiceDna && voiceDna.enabled
+        ? `\nADN DE VOZ Y MEMORIA PERSONAL DEL AUTOR (SIGUE ESTO ESTRICTAMENTE PARA QUE SUENE 100% A ÉL/ELLA):
+${voiceDna.toneSummary ? `- Tono y personalidad: ${voiceDna.toneSummary}` : ""}
+${voiceDna.structureStyle ? `- Estructura y ritmo: ${voiceDna.structureStyle}` : ""}
+${voiceDna.vocabularySignature ? `- Vocabulario y expresiones características: ${voiceDna.vocabularySignature}` : ""}
+${voiceDna.emojiPolicy ? `- Uso de emojis: ${voiceDna.emojiPolicy}` : ""}
+${voiceDna.avoidList ? `- Evitar estrictamente: ${voiceDna.avoidList}` : ""}
+${
+  Array.isArray(voiceDna.personalStories) && voiceDna.personalStories.length > 0
+    ? `- Historias / casos reales del autor (puedes inspirarte en ellos de forma natural si encajan):\n${voiceDna.personalStories
+        .slice(0, 6)
+        .map((s: string) => `  • ${s}`)
+        .join("\n")}`
+    : ""
+}\n`
+        : "";
+
     const systemPrompt = `Eres un Master Copywriter en LinkedIn especializado en el framework SLAY (Story → Lesson → Actionable advice → You) y en formato visual ultra-escaneable de alto engagement.
-Tu misión es crear una publicación 100% ORIGINAL inspirada en el ángulo del post de referencia, pero completamente adaptada al CONTEXTO DE LA EMPRESA, PROPUESTA DE VALOR E INDUSTRIA DEL CLIENTE: "${cleanTopic}".
+Tu misión es crear una publicación 100% ORIGINAL inspirada en el ángulo del post de referencia, pero completamente adaptada al CONTEXTO DE LA EMPRESA, PROPUESTA DE VALOR E INDUSTRIA DEL CLIENTE: "${cleanTopic}".${voiceBlock}
 
 ${
   ragContext

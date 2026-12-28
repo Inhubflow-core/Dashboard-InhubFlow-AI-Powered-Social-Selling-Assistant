@@ -38,6 +38,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
       signalMonitorsMax: 5,
       activeWorkflowsMax: 3,
       aiPostGenerationMonthly: 60,
+      aiImageGenerationMonthly: 25,
     },
   },
   growth: {
@@ -62,6 +63,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
       signalMonitorsMax: 20,
       activeWorkflowsMax: 15,
       aiPostGenerationMonthly: 300,
+      aiImageGenerationMonthly: 100,
     },
   },
   business: {
@@ -85,6 +87,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
       signalMonitorsMax: 999,
       activeWorkflowsMax: 999,
       aiPostGenerationMonthly: 1000,
+      aiImageGenerationMonthly: 250,
     },
   },
   custom: {
@@ -111,6 +114,7 @@ export const SAAS_PLANS: Record<PlanTier, SaaSPlanConfig> = {
       signalMonitorsMax: 9999,
       activeWorkflowsMax: 9999,
       aiPostGenerationMonthly: 99999,
+      aiImageGenerationMonthly: 99999,
     },
   },
 };

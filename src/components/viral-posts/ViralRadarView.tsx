@@ -37,7 +37,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  getSwipeFilePosts,
+  toggleSwipeFilePost,
+} from "@/lib/viral-posts/swipe-file";
+import {
   Sparkles,
+  Bookmark,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -340,6 +345,22 @@ export default function ViralRadarView({
 
   // Filtros generales y Modal
   const [selectedFormat, setSelectedFormat] = useState<"all" | PostFormat>("all");
+  const [onlyOutliers, setOnlyOutliers] = useState(false);
+  const [viewSwipeFile, setViewSwipeFile] = useState(false);
+  const [swipeFilePosts, setSwipeFilePosts] = useState<ViralPostTemplate[]>([]);
+
+  useEffect(() => {
+    setSwipeFilePosts(getSwipeFilePosts());
+  }, []);
+
+  const swipeFileIds = useMemo(
+    () => new Set(swipeFilePosts.map((p) => p.id)),
+    [swipeFilePosts]
+  );
+
+  const handleToggleSwipe = useCallback((post: ViralPostTemplate) => {
+    setSwipeFilePosts(toggleSwipeFilePost(post));
+  }, []);
   const [selectedPostForModal, setSelectedPostForModal] = useState<ViralPostTemplate | null>(null);
   const [modalSlideIndex, setModalSlideIndex] = useState(0);
   const [carouselViewMode, setCarouselViewMode] = useState<"pdf" | "cover">("pdf");
@@ -580,8 +601,37 @@ export default function ViralRadarView({
 
   // Sin auto-búsqueda al montar: las consultas en vivo a LinkedIn solo se ejecutan cuando el usuario lo solicita explícitamente.
 
-  // Filtrado reactivo por formato y tier de viralidad (Mega Viral, Alta Tracción, En Tendencia)
+  // Calcular umbral de Outlier dinámico sobre los posts cargados (estilo Kleo)
+  const outlierMedianEngagement = useMemo(() => {
+    if (livePosts.length < 3) return 40;
+    const scores = livePosts
+      .map((p) => (p.likes || 0) + (p.comments || 0) * 3)
+      .sort((a, b) => a - b);
+    return Math.max(25, scores[Math.floor(scores.length / 2)] || 40);
+  }, [livePosts]);
+
+  const isOutlierPost = useCallback(
+    (post: ViralPostTemplate) => {
+      const engagement = (post.likes || 0) + (post.comments || 0) * 3;
+      return (
+        (post.viralityScore ?? 0) >= 85 ||
+        (engagement >= outlierMedianEngagement * 1.5 && engagement >= 40)
+      );
+    },
+    [outlierMedianEngagement]
+  );
+
+  // Filtrado reactivo por formato, tier de viralidad, Outliers y Swipe File
   const filteredPosts = useMemo(() => {
+    if (viewSwipeFile) {
+      const savedList = swipeFilePosts.filter((post) => {
+        const matchesFormat = selectedFormat === "all" || post.format === selectedFormat;
+        const matchesOutlier = !onlyOutliers || isOutlierPost(post);
+        return matchesFormat && matchesOutlier;
+      });
+      return savedList;
+    }
+
     const list = livePosts.filter((post) => {
       const combined = `${post.author || ""} ${post.authorHeadline || ""} ${post.fullContent || ""}`;
       if (isNonWestern(combined)) {
@@ -616,7 +666,9 @@ export default function ViralRadarView({
         (viralityTierFilter === "high" && (post.viralityScore ?? 0) >= 35 && (post.viralityScore ?? 0) < 100) ||
         (viralityTierFilter === "trending" && (post.viralityScore ?? 0) < 35);
 
-      return matchesFormat && matchesTier;
+      const matchesOutlier = !onlyOutliers || isOutlierPost(post);
+
+      return matchesFormat && matchesTier && matchesOutlier;
     });
 
     // Ordenar de forma descendente por Score de Viralidad (los mejores posts siempre al inicio)
@@ -624,7 +676,7 @@ export default function ViralRadarView({
 
     // Mostrar estrictamente el Top 12 de resultados con mayor impacto
     return sorted.slice(0, 12);
-  }, [livePosts, selectedFormat, viralityTierFilter, excludeJobs]);
+  }, [livePosts, swipeFilePosts, viewSwipeFile, selectedFormat, viralityTierFilter, excludeJobs, onlyOutliers, isOutlierPost]);
 
   const handleModelWithAi = (post: ViralPostTemplate) => {
     setPostToEditInStudio(null);
@@ -1226,6 +1278,31 @@ export default function ViralRadarView({
                   {f.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setOnlyOutliers((v) => !v)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  onlyOutliers
+                    ? "bg-orange-600 text-white shadow-xs"
+                    : "border border-orange-200 bg-orange-50/70 text-orange-700 hover:bg-orange-100 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300"
+                }`}
+                title="Mostrar solo publicaciones con rendimiento muy por encima de la media"
+              >
+                🔥 Solo Outliers
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewSwipeFile((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  viewSwipeFile
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "border border-indigo-200 bg-indigo-50/70 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-300"
+                }`}
+                title="Ver tu colección personal de posts guardados para modelar"
+              >
+                <Bookmark className={`h-3 w-3 ${viewSwipeFile ? "fill-current" : ""}`} />
+                Mi Swipe File ({swipeFilePosts.length})
+              </button>
             </div>
           </div>
 
@@ -1448,6 +1525,14 @@ export default function ViralRadarView({
                           {t("scorePts", { score: post.viralityScore })}
                         </span>
                       )}
+                      {isOutlierPost(post) && (
+                        <span
+                          className="rounded-lg bg-orange-100 px-1.5 py-0.5 text-[10px] font-extrabold text-orange-700 border border-orange-300 dark:bg-orange-950/70 dark:text-orange-300 dark:border-orange-800"
+                          title="Rendimiento muy por encima de la media de este conjunto"
+                        >
+                          🔥 Outlier
+                        </span>
+                      )}
                       {(post.authorLocation || post.marketOrigin) && (
                         <span
                           className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-900/50"
@@ -1458,6 +1543,19 @@ export default function ViralRadarView({
                         </span>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSwipe(post)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold transition border ${
+                        swipeFileIds.has(post.id)
+                          ? "border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
+                          : "border-gray-200 bg-white text-gray-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400"
+                      }`}
+                      title={swipeFileIds.has(post.id) ? "Quitar de Mi Swipe File" : "Guardar en Mi Swipe File"}
+                    >
+                      <Bookmark className={`h-3 w-3 ${swipeFileIds.has(post.id) ? "fill-current" : ""}`} />
+                      <span>{swipeFileIds.has(post.id) ? "Guardado" : "Guardar"}</span>
+                    </button>
                   </div>
 
                   {/* Cuerpo del Post con formato fiel a LinkedIn y Enlace Traducir */}
