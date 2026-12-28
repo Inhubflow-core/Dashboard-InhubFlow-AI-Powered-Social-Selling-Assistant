@@ -9,7 +9,7 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const { text, attachments } = body;
+    const { text, attachments, firstComment } = body;
     const requestedAccountId = typeof body.account_id === "string" ? body.account_id : undefined;
 
     if (!text || typeof text !== "string" || !text.trim()) {
@@ -39,9 +39,24 @@ export async function POST(req: Request) {
 
     const postId = result.post_id || result.id || `up_post_${Date.now()}`;
 
+    let firstCommentPublished = false;
+    if (typeof firstComment === "string" && firstComment.trim()) {
+      try {
+        await unipile.commentOnPost({
+          account_id: targetAccountId,
+          post_id: postId,
+          text: firstComment.trim(),
+        });
+        firstCommentPublished = true;
+      } catch (fcErr) {
+        console.warn("[Publish Post API] Error publicando primer comentario:", fcErr);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       postId,
+      firstCommentPublished,
       accountId: targetAccountId,
       accountName: "LinkedIn",
       publishedAt: new Date().toISOString(),

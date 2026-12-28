@@ -74,6 +74,7 @@ export interface CreatedPost {
   autoDmEnabled?: boolean;
   autoDmMessage?: string;
   autoLikeComment?: boolean;
+  firstComment?: string;
   status: PostStatus;
   scheduledAt?: string;
   createdAt: string;

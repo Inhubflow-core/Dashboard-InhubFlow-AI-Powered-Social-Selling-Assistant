@@ -19,6 +19,8 @@ export async function POST(req: Request) {
       includeLeadMagnet = false,
       knowledgeSources = null,
       voiceDna = null,
+      contentAngle = "auto",
+      haloReference = "",
     } = body;
 
     const normalizedLang = String(targetLanguage || "es").toLowerCase().startsWith("pt")
@@ -75,8 +77,27 @@ ${
 }\n`
         : "";
 
+    const haloTarget = String(haloReference || "").trim();
+    const ANGLE_DIRECTIVES: Record<string, string> = {
+      auto: "",
+      "pain-cost":
+        "ÁNGULO ANTI-FATIGA (Costo de no actuar): Enfoca la historia y la lección en lo que el cliente pierde cada semana por quedarse quieto (tiempo, oportunidades, dinero y foco), contrastándolo con una solución concreta.",
+      "before-after":
+        "ÁNGULO ANTI-FATIGA (Antes vs. Después): Estructura la historia como una transformación clara (cómo era antes → qué cambió → resultado concreto y línea de tiempo realista).",
+      "failure-lesson":
+        "ÁNGULO ANTI-FATIGA (Error real / Aprendizaje): Empieza con una equivocación o tropiezo honesto y cercano que le ocurra también a la audiencia, y convierte esa lección en pasos accionables.",
+      "halo-effect": `ÁNGULO EFECTO HALO (Referente/Marca): Analiza lo que hace bien ${
+        haloTarget || "una marca o referente líder en B2B"
+      } en este tema, extrae 3 principios prácticos y adáptalos para el cliente ideal sin sonar a fanatismo ni copiar literalmente.`,
+      "real-urgency":
+        "ÁNGULO ANTI-FATIGA (Urgencia real / Acción hoy): Muestra por qué esperar al próximo trimestre cuesta caro y da una razón genuina y clara para aplicar este paso o revisar la oferta ahora.",
+    };
+    const angleDirective = ANGLE_DIRECTIVES[String(contentAngle)] || "";
+
     const systemPrompt = `Eres un Master Copywriter en LinkedIn especializado en el framework SLAY (Story → Lesson → Actionable advice → You) y en formato visual ultra-escaneable de alto engagement.
-Tu misión es crear una publicación 100% ORIGINAL inspirada en el ángulo del post de referencia, pero completamente adaptada al CONTEXTO DE LA EMPRESA, PROPUESTA DE VALOR E INDUSTRIA DEL CLIENTE: "${cleanTopic}".${voiceBlock}
+Tu misión es crear una publicación 100% ORIGINAL inspirada en el ángulo del post de referencia, pero completamente adaptada al CONTEXTO DE LA EMPRESA, PROPUESTA DE VALOR E INDUSTRIA DEL CLIENTE: "${cleanTopic}".${voiceBlock}${
+      angleDirective ? `\n${angleDirective}\n` : ""
+    }
 
 ${
   ragContext

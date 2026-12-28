@@ -17,6 +17,7 @@ export interface SchedulablePost {
   autoDmEnabled?: boolean;
   autoDmMessage?: string;
   autoLikeComment?: boolean;
+  firstComment?: string;
 }
 
 export interface ScheduledDispatchResult {
@@ -330,6 +331,19 @@ export async function executeScheduledDispatch(
 
         updatePublishedStmt.run(publishedAt, linkedinPostId, postUrl, post.id);
         published.push({ id: post.id, linkedinPostId, publishedAt, workspaceId: postWs });
+
+        // Primer comentario automático (Boost de alcance) si fue configurado
+        if (post.firstComment && post.firstComment.trim()) {
+          try {
+            await unipile.commentOnPost({
+              account_id: accountId,
+              post_id: linkedinPostId,
+              text: post.firstComment.trim(),
+            });
+          } catch (fcErr) {
+            console.warn(`[Run Scheduled Posts] Error publicando primer comentario para ${post.id}:`, fcErr);
+          }
+        }
 
         // Activar monitor Signal Radar Nivel 1 en SQLite si el post tiene Lead Magnet / Auto-DM
         try {

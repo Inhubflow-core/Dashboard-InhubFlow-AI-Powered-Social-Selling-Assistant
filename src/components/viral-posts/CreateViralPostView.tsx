@@ -172,6 +172,11 @@ export default function CreateViralPostView({
   // Datos principales del Post
   const [topic, setTopic] = useState("Social Selling B2B");
   const [tone, setTone] = useState("Autoridad B2B con llamada a la acción");
+  const [contentAngle, setContentAngle] = useState<
+    "auto" | "pain-cost" | "before-after" | "failure-lesson" | "halo-effect" | "real-urgency"
+  >("auto");
+  const [haloReference, setHaloReference] = useState("");
+  const [firstComment, setFirstComment] = useState("");
   const [content, setContent] = useState("");
   const [externalText, setExternalText] = useState("");
 
@@ -330,6 +335,7 @@ export default function CreateViralPostView({
         setPreviewImage(postToEdit.coverImage || postToEdit.mediaUrl || null);
       }
       if (postToEdit.imagePrompt) setImagePrompt(postToEdit.imagePrompt);
+      if (postToEdit.firstComment) setFirstComment(postToEdit.firstComment);
       if (postToEdit.carouselPdfUrl) setCarouselPdfUrl(postToEdit.carouselPdfUrl);
       if (postToEdit.carouselPageCount) setCarouselPageCount(postToEdit.carouselPageCount);
       if (postToEdit.carouselThumbnail) setCarouselThumbnail(postToEdit.carouselThumbnail);
@@ -477,6 +483,8 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
           tone,
           knowledgeSources: approvedKnowledge,
           voiceDna: voiceDna.enabled ? voiceDna : null,
+          contentAngle,
+          haloReference: contentAngle === "halo-effect" ? haloReference : "",
         }),
       });
 
@@ -599,6 +607,7 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
             account_id: selectedAccountId,
             text: content,
             attachments,
+            firstComment: firstComment.trim() || undefined,
           }),
         });
 
@@ -643,6 +652,7 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
       autoDmEnabled,
       autoDmMessage: autoDmEnabled ? autoDmMessage : undefined,
       autoLikeComment: autoDmEnabled ? autoLikeComment : undefined,
+      firstComment: firstComment.trim() || undefined,
       status,
       targetAccountId: selectedAccountId,
       linkedinPostId,
@@ -1129,6 +1139,69 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
                     </div>
                   );
                 })()}
+              </div>
+
+              {/* 2b. Ángulo Anti-Fatiga + Efecto Halo */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-white">
+                    Ángulo Anti-Fatiga (para no repetir el mismo pitch)
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    Reglas #5 y #6
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: "auto", label: "SLAY Estándar" },
+                    { id: "pain-cost", label: "Costo de no actuar" },
+                    { id: "before-after", label: "Antes vs. Después" },
+                    { id: "failure-lesson", label: "Error real" },
+                    { id: "halo-effect", label: "Efecto Halo (Referente)" },
+                    { id: "real-urgency", label: "Urgencia real" },
+                  ].map((ang) => (
+                    <button
+                      key={ang.id}
+                      type="button"
+                      onClick={() => setContentAngle(ang.id as typeof contentAngle)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                        contentAngle === ang.id
+                          ? "border-[#0099ff] bg-[#0099ff] text-white"
+                          : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#0099ff]"
+                      }`}
+                    >
+                      {ang.label}
+                    </button>
+                  ))}
+                </div>
+                {contentAngle === "halo-effect" && (
+                  <input
+                    type="text"
+                    value={haloReference}
+                    onChange={(e) => setHaloReference(e.target.value)}
+                    placeholder="Nombre del referente o marca a analizar (ej: Clay, HubSpot, Justin Welsh...)"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-white focus:border-[#0099ff] focus:outline-none"
+                  />
+                )}
+              </div>
+
+              {/* 2c. Primer Comentario Automático (Boost de Alcance) */}
+              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-slate-800 dark:text-white">
+                    Primer comentario automático (Boost de alcance)
+                  </label>
+                  <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Opcional
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={firstComment}
+                  onChange={(e) => setFirstComment(e.target.value)}
+                  placeholder="Se publicará automáticamente debajo de tu post al emitirse (ej: una anécdota extra, recurso, enlace o pregunta para abrir conversación)..."
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-white focus:border-[#0099ff] focus:outline-none"
+                />
               </div>
 
               {/* 3. Contenedor de Recurso Visual (Solo para Modelo 2: Con Imagen o Modelo 3: Carrusel) */}
