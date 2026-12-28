@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { AssetRef } from '@visual-studio/types/adapter'
 import type { Asset } from '@visual-studio/types/api'
@@ -16,6 +16,7 @@ import styles from './Drawers.module.css'
 import { beginImageAssetDrag, endImageAssetDrag } from './imageAssetDrag'
 import { uploadToLibrary } from './uploads'
 import { StockTab } from './StockTab'
+import { AiImageTab } from './AiImageTab'
 
 function toRef(a: Asset): AssetRef {
   return { id: a.id, url: a.url, thumbUrl: a.thumb_url, width: a.width, height: a.height, name: a.name, kind: a.kind }
@@ -144,11 +145,11 @@ function UploadsTab({ close }: PanelProps) {
 
 const GridTab = loadable(() => import('./GridTab').then((m) => m.GridTab))
 
-/** Image drawer: uploaded photos, image-grid layouts, and stock photos when the server offers them. */
+/** Image drawer: uploaded photos, image-grid layouts, stock photos, and AI image generation. */
 export function ImageDrawer(props: PanelProps) {
   const editor = useEditor()
   const hasStock = editor.adapter.services.stock !== null
-  const [tab, setTab] = useState<'uploads' | 'grids' | 'stock'>('uploads')
+  const [tab, setTab] = useState<'uploads' | 'grids' | 'stock' | 'ai'>('uploads')
   const moveBetweenTabs = (e: React.KeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
@@ -204,6 +205,20 @@ export function ImageDrawer(props: PanelProps) {
             {t.imageDrawer.stock}
           </button>
         ) : null}
+        <button
+          type="button"
+          id="image-tab-ai"
+          role="tab"
+          className={styles.tab}
+          aria-controls="image-panel-ai"
+          aria-selected={tab === 'ai'}
+          tabIndex={tab === 'ai' ? 0 : -1}
+          data-testid="image-tab-ai"
+          onClick={() => setTab('ai')}
+        >
+          <Sparkles size={11} aria-hidden="true" style={{ display: 'inline', marginRight: 3, verticalAlign: '-1px' }} />
+          {t.imageDrawer.ai}
+        </button>
       </div>
       {tab === 'uploads' ? (
         <div id="image-panel-uploads" role="tabpanel" aria-labelledby="image-tab-uploads">
@@ -218,6 +233,11 @@ export function ImageDrawer(props: PanelProps) {
       {tab === 'stock' && hasStock ? (
         <div id="image-panel-stock" role="tabpanel" aria-labelledby="image-tab-stock">
           <StockTab {...props} />
+        </div>
+      ) : null}
+      {tab === 'ai' ? (
+        <div id="image-panel-ai" role="tabpanel" aria-labelledby="image-tab-ai">
+          <AiImageTab {...props} />
         </div>
       ) : null}
     </>

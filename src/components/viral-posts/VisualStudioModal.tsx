@@ -104,6 +104,7 @@ export interface VisualStudioModalProps {
   initialCategory?: string;
   initialMetric?: string;
   initialText?: string;
+  initialImagePrompt?: string;
   aspectRatio?: string;
   authorName?: string;
   authorHandle?: string;
@@ -259,6 +260,8 @@ export default function VisualStudioModal({
   initialTitle,
   initialSubtitle,
   initialHighlight,
+  initialText,
+  initialImagePrompt,
   authorName,
   authorHandle,
   initialSlides,
@@ -1163,6 +1166,8 @@ export default function VisualStudioModal({
             postTitle: initialTitle,
             postSubtitle: initialSubtitle,
             postHighlight: initialHighlight,
+            postText: initialText,
+            postImagePrompt: initialImagePrompt,
             authorName: authorName,
             authorHandle: authorHandle,
           }}

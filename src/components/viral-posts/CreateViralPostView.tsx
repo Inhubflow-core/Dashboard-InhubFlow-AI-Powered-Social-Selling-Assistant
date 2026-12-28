@@ -1563,6 +1563,8 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
         initialTitle={parsePostHeader(content, referenceHook || topic).hook}
         initialSubtitle={parsePostHeader(content, referenceHook || topic).subtitle}
         initialHighlight={parsePostHeader(content, referenceHook || topic).highlight}
+        initialText={content}
+        initialImagePrompt={imagePrompt}
         initialSlides={slides}
         authorName={activeAccObj?.name || currentUser.name}
         authorHandle={`@${(activeAccObj?.name || currentUser.name).toLowerCase().replace(/[^a-z0-9]/g, "")}`}

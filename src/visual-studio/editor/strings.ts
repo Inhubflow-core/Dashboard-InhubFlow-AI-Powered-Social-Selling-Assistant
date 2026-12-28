@@ -142,6 +142,7 @@ export const t = {
     uploads: 'Uploads',
     grids: 'Grids',
     stock: 'Stock photos',
+    ai: 'Crear con IA',
     tabs: 'Image sources',
     uploading: (n: number) => `Uploading ${n} ${n === 1 ? 'file' : 'files'}…`,
     dropHere: 'or drop images here',

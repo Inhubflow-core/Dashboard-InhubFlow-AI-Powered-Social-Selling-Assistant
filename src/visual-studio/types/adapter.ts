@@ -67,6 +67,8 @@ export interface EditorMeta {
   postTitle?: string
   postSubtitle?: string
   postHighlight?: string
+  postText?: string
+  postImagePrompt?: string
   authorName?: string
   authorHandle?: string
 }
