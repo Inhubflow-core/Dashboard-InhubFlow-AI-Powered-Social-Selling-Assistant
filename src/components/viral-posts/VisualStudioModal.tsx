@@ -385,14 +385,18 @@ export default function VisualStudioModal({
     };
   }, [aspectRatio]);
 
-  // Create initial document (restaura borrador local íntegro en recarga o crea lienzo inicial)
+  // Create initial document (restaura borrador local solo si corresponde al mismo post o modo independiente)
   const initialDoc = useMemo<DoryDocument>(() => {
+    const isStandalone = !initialTitle?.trim() && !initialText?.trim();
     if (typeof window !== "undefined") {
       try {
         const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed?.document?.pages && parsed.document.pages.length > 0) {
+          const samePost =
+            isStandalone ||
+            (parsed?.postTitle === (initialTitle || "") && parsed?.mode === mode);
+          if (samePost && parsed?.document?.pages && parsed.document.pages.length > 0) {
             return parsed.document;
           }
         }
@@ -419,10 +423,35 @@ export default function VisualStudioModal({
       return blank;
     }
 
-    // If we have an initial title, add a clean initial heading object adapted to the aspect ratio
+    // If we have an initial title, add a readability overlay + clean heading/subtitle adapted to the aspect ratio
     if (initialTitle && blank.pages[0]) {
       const page = blank.pages[0];
       const headingId = newId();
+
+      // Velo oscuro sutil para garantizar contraste sobre la foto de stock pre-cargada
+      page.objects.push({
+        id: newId(),
+        type: "Rect",
+        kind: "shape",
+        shapeType: "rect",
+        name: "Velo de legibilidad",
+        left: Math.round(dimensions.width / 2),
+        top: Math.round(dimensions.height / 2),
+        originX: "center",
+        originY: "center",
+        width: dimensions.width,
+        height: dimensions.height,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        locked: false,
+        fill: "rgba(15, 23, 42, 0.56)",
+        stroke: null,
+        strokeWidth: 0,
+        rx: 0,
+        ry: 0,
+      } as any);
 
       page.objects.push({
         id: headingId,
@@ -445,7 +474,7 @@ export default function VisualStudioModal({
         fontSize: isBanner ? 40 : isHorizontal ? 44 : isSquare ? 52 : 56,
         fontWeight: "bold",
         fontStyle: "normal",
-        fill: "#0f172a",
+        fill: "#ffffff",
         textAlign: "center",
         lineHeight: 1.2,
         letterSpacing: 0,
@@ -472,14 +501,14 @@ export default function VisualStudioModal({
           rotation: 0,
           flipX: false,
           flipY: false,
-          opacity: 0.9,
+          opacity: 0.95,
           locked: false,
           text: initialSubtitle,
           fontFamily: "Outfit",
           fontSize: isBanner ? 22 : isHorizontal ? 24 : isSquare ? 30 : 32,
           fontWeight: "normal",
           fontStyle: "normal",
-          fill: "#475569",
+          fill: "#e2e8f0",
           textAlign: "center",
           lineHeight: 1.35,
           letterSpacing: 0,
@@ -653,6 +682,8 @@ export default function VisualStudioModal({
             JSON.stringify({
               document: input.document,
               aspectRatio,
+              postTitle: initialTitle || "",
+              mode,
               updatedAt: Date.now(),
             })
           );
@@ -687,6 +718,8 @@ export default function VisualStudioModal({
               JSON.stringify({
                 document: doc,
                 aspectRatio: newRatio,
+                postTitle: initialTitle || "",
+                mode,
                 updatedAt: Date.now(),
               })
             );
@@ -756,22 +789,35 @@ export default function VisualStudioModal({
         return;
       }
 
-      const query = extractStockKeywords(
-        initialImagePrompt || initialTitle || initialSubtitle || initialText
-      );
+      const rawContext = (
+        initialTitle ||
+        initialSubtitle ||
+        initialImagePrompt ||
+        initialText ||
+        ""
+      )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
 
       try {
         let res = await fetch(
-          `/api/pixabay?resource=photos&q=${encodeURIComponent(query)}&per_page=8`
+          `/api/pixabay?resource=photos&smart=1&q=${encodeURIComponent(rawContext)}&per_page=8`
         );
         let data = res.ok ? await res.json() : null;
         let items: Array<{ regularUrl?: string; previewUrl?: string }> = Array.isArray(data?.items)
           ? data.items
           : [];
 
+        if (typeof window !== "undefined" && data?.resolvedQuery) {
+          try {
+            sessionStorage.setItem("inhubflow_last_stock_query", String(data.resolvedQuery));
+          } catch {}
+        }
+
         if (items.length === 0) {
           res = await fetch(
-            `/api/pixabay?resource=photos&q=${encodeURIComponent("business modern office")}&per_page=8`
+            `/api/pixabay?resource=photos&q=${encodeURIComponent("modern business office")}&per_page=8`
           );
           data = res.ok ? await res.json() : null;
           items = Array.isArray(data?.items) ? data.items : [];
@@ -1252,7 +1298,7 @@ export default function VisualStudioModal({
       {/* Área de Visual Studio — TopBar unificado */}
       <main className="flex-1 relative w-full h-full overflow-hidden visual-studio-modal-container">
         <EditorApp
-          key={`visual-studio-${docKey}`}
+          key={`visual-studio-${docKey}-${mode}-${(initialTitle || "standalone").slice(0, 40)}`}
           ref={editorRef}
           document={initialDoc}
           meta={{

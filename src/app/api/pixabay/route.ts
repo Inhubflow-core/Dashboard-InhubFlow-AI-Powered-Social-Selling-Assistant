@@ -296,6 +296,104 @@ const CURATED_FALLBACK_RESOURCES: Record<string, PixabayNormalizedItem[]> = {
   ],
 };
 
+const OFF_TOPIC_PHOTO_TAGS = [
+  "android",
+  "cyborg",
+  "robot",
+  "alien",
+  "grass",
+  "lawn",
+  "turf",
+  "fantasy",
+  "3d render",
+  "cartoon",
+  "skull",
+  "zombie",
+  "monster",
+];
+
+function fallbackEnglishStockQuery(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (/(ventas|sales|venda|reuni|meeting|client|cliente|negocio|b2b|crm|pipeline|prospecc|outreach)/.test(lower)) {
+    if (/(datos|data|analit|analytics|metric|métrica|ia\b|ai\b|inteligencia artificial|software|dashboard)/.test(lower)) {
+      return "business team analytics laptop office";
+    }
+    return "business meeting modern office";
+  }
+  if (/(datos|data|analit|analytics|metric|métrica|report|grafico|chart|finance|finanz)/.test(lower)) {
+    return "business data analytics laptop";
+  }
+  if (/(lider|leader|equipo|team|cultura|management|ceo|founder|startup)/.test(lower)) {
+    return "corporate team modern office";
+  }
+  if (/(marketing|contenido|content|marca|brand|social|linkedin|estrateg)/.test(lower)) {
+    return "creative team workspace laptop";
+  }
+  if (/(ia\b|ai\b|inteligencia artificial|automatiz|tech|tecnolog|software|saas)/.test(lower)) {
+    return "modern office technology laptop";
+  }
+  return "modern business office";
+}
+
+async function resolveSmartEnglishQuery(rawQuery: string): Promise<string> {
+  const fallback = fallbackEnglishStockQuery(rawQuery);
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return fallback;
+
+  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3500);
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `Convert this LinkedIn post topic into 2 to 4 concise ENGLISH photographic search keywords for Pixabay stock photos.
+Topic: "${rawQuery.slice(0, 180)}"
+Rules:
+- Describe a REALISTIC photograph (people, office, laptop, meeting, workspace, city, notebook, etc.).
+- Strictly avoid sci-fi or ambiguous words like "robot", "android", "cyborg", "artificial", "grass", "concept", "future", "abstract".
+- Output ONLY the 2 to 4 lowercase English keywords separated by spaces, no quotes, no punctuation.`,
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 20 },
+        }),
+      }
+    );
+
+    if (!res.ok) return fallback;
+    const data = await res.json();
+    const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
+      .replace(/[^a-zA-Z\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+
+    const blocked = new Set(["robot", "android", "cyborg", "artificial", "grass", "lawn", "turf", "alien", "fantasy"]);
+    const words = rawText.split(" ").filter((w) => w.length >= 3 && !blocked.has(w)).slice(0, 4);
+    if (words.length >= 2) {
+      return words.join(" ");
+    }
+  } catch {
+    // Timeout o fallo de red -> usar fallback semántico
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  return fallback;
+}
+
 export async function GET(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
@@ -343,7 +441,13 @@ export async function GET(req: NextRequest) {
   }
 
   const resource = searchParams.get("resource") || "photos"; // photos | vectors | illustrations | backgrounds | videos
-  const query = (searchParams.get("q") || "").trim();
+  const rawQuery = (searchParams.get("q") || "").trim();
+  const isSmart = searchParams.get("smart") === "1";
+  const resolvedQuery =
+    isSmart && rawQuery && resource === "photos"
+      ? await resolveSmartEnglishQuery(rawQuery)
+      : rawQuery;
+  const query = resolvedQuery;
   const category = searchParams.get("category") || "";
   const orientation = searchParams.get("orientation") || "all";
   const page = parseInt(searchParams.get("page") || "1", 10);
@@ -361,11 +465,13 @@ export async function GET(req: NextRequest) {
           item.title.toLowerCase().includes(qLower) ||
           item.tags.some((t) => t.toLowerCase().includes(qLower))
       );
+      if (filtered.length === 0) filtered = [...list];
     }
 
     return NextResponse.json({
       configured: false,
       source: "curated",
+      resolvedQuery,
       message: "Pixabay API Key no detectada. Mostrando recursos de catálogo base.",
       total: filtered.length,
       page: 1,
@@ -489,7 +595,7 @@ export async function GET(req: NextRequest) {
     }
 
     const seenImageIds = new Set<string | number>();
-    const normalizedImages: PixabayNormalizedItem[] = [];
+    let normalizedImages: PixabayNormalizedItem[] = [];
     for (const hit of data.hits || []) {
       if (seenImageIds.has(hit.id)) continue;
       seenImageIds.add(hit.id);
@@ -513,9 +619,25 @@ export async function GET(req: NextRequest) {
       });
     }
 
+    if (isSmart && resource === "photos") {
+      const lowerRaw = rawQuery.toLowerCase();
+      const filtered = normalizedImages.filter((img) => {
+        const tagText = img.tags.join(" ").toLowerCase();
+        return !OFF_TOPIC_PHOTO_TAGS.some(
+          (bad) => tagText.includes(bad) && !lowerRaw.includes(bad)
+        );
+      });
+      if (filtered.length > 0) {
+        normalizedImages = filtered;
+      } else {
+        normalizedImages = CURATED_FALLBACK_RESOURCES.photos;
+      }
+    }
+
     return NextResponse.json({
       configured: true,
       source: "pixabay",
+      resolvedQuery,
       total: data.totalHits || normalizedImages.length,
       page,
       per_page: perPage,
