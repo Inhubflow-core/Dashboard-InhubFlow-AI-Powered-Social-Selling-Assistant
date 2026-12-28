@@ -19,6 +19,7 @@ import {
   Ticket,
   FileCode,
   Activity,
+  Palette,
 } from "lucide-react";
 import {
   BoxCubeIcon,
@@ -60,6 +61,11 @@ const navItems: NavItem[] = [
     icon: <PageIcon />,
     key: "viralPosts",
     path: "/viral-posts",
+  },
+  {
+    icon: <Palette className="size-5" />,
+    key: "visualEditor",
+    path: "/visual-editor",
   },
   {
     icon: <RadarIcon />,

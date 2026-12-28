@@ -1052,7 +1052,9 @@ export default function VisualStudioModal({
     </div>
   );
 
-  // TopBar Actions: Botón Guardar Plantilla Global (Solo Super Admin) + Aplicar al Post
+  // TopBar Actions: Botón Guardar Plantilla Global (Solo Super Admin) + Descargas + Aplicar al Post (cuando aplica)
+  const canApplyToPost = mode === "carousel" ? Boolean(onApplyCarousel) : Boolean(onApplyImage);
+
   const topBarAction = (
     <div className="flex items-center gap-2">
       {/* Botón exclusivo visible ÚNICAMENTE para Super Admin */}
@@ -1069,32 +1071,65 @@ export default function VisualStudioModal({
         </button>
       )}
 
-      {/* Botón de Descarga Directa (PNG o PDF) */}
-      <button
-        type="button"
-        onClick={mode === "carousel" ? handleDownloadPdf : handleDownloadPng}
-        disabled={isExporting}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 transition-all active:scale-95 disabled:opacity-50"
-        title={mode === "carousel" ? "Descargar documento PDF del carrusel" : "Descargar imagen PNG en alta resolución"}
-      >
-        <Download size={14} />
-        <span>{mode === "carousel" ? "Descargar PDF" : "Descargar PNG"}</span>
-      </button>
+      {canApplyToPost ? (
+        <>
+          {/* Botón de Descarga Directa (PNG o PDF) */}
+          <button
+            type="button"
+            onClick={mode === "carousel" ? handleDownloadPdf : handleDownloadPng}
+            disabled={isExporting}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 transition-all active:scale-95 disabled:opacity-50"
+            title={mode === "carousel" ? "Descargar documento PDF del carrusel" : "Descargar imagen PNG en alta resolución"}
+          >
+            <Download size={14} />
+            <span>{mode === "carousel" ? "Descargar PDF" : "Descargar PNG"}</span>
+          </button>
 
-      {/* Acción principal: "Aplicar al Post" */}
-      <button
-        type="button"
-        onClick={handleApplyToPost}
-        disabled={isExporting}
-        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0099ff] hover:bg-[#0082db] active:bg-[#006bb8] text-white shadow-sm shadow-blue-500/20 transition-all active:scale-95 disabled:opacity-50"
-      >
-        {isExporting ? (
-          <Loader2 size={14} className="animate-spin" />
-        ) : (
-          <Check size={14} />
-        )}
-        <span>{mode === "carousel" ? "Aplicar Carrusel (PDF)" : "Aplicar al Post"}</span>
-      </button>
+          {/* Acción principal: "Aplicar al Post" */}
+          <button
+            type="button"
+            onClick={handleApplyToPost}
+            disabled={isExporting}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0099ff] hover:bg-[#0082db] active:bg-[#006bb8] text-white shadow-sm shadow-blue-500/20 transition-all active:scale-95 disabled:opacity-50"
+          >
+            {isExporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Check size={14} />
+            )}
+            <span>{mode === "carousel" ? "Aplicar Carrusel (PDF)" : "Aplicar al Post"}</span>
+          </button>
+        </>
+      ) : (
+        <>
+          {/* Modo independiente (/visual-editor): PDF secundario + PNG principal */}
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExporting}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 transition-all active:scale-95 disabled:opacity-50"
+            title="Descargar documento PDF del diseño actual"
+          >
+            <FileText size={14} />
+            <span>Descargar PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadPng}
+            disabled={isExporting}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0099ff] hover:bg-[#0082db] active:bg-[#006bb8] text-white shadow-sm shadow-blue-500/20 transition-all active:scale-95 disabled:opacity-50"
+            title="Descargar imagen PNG en alta resolución"
+          >
+            {isExporting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Download size={14} />
+            )}
+            <span>Descargar PNG</span>
+          </button>
+        </>
+      )}
     </div>
   );
 
