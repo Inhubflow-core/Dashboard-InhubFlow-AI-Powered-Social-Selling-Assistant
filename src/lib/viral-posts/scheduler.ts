@@ -208,6 +208,7 @@ export async function executeScheduledDispatch(
         autoDmEnabled: Boolean(row.auto_dm_enabled ?? metadata.autoDmEnabled),
         autoDmMessage: row.auto_dm_message || metadata.autoDmMessage,
         autoLikeComment: Boolean(row.auto_like_comment ?? metadata.autoLikeComment),
+        firstComment: typeof metadata.firstComment === "string" ? metadata.firstComment : undefined,
         _metadata: metadata,
       });
     }
@@ -271,6 +272,12 @@ export async function executeScheduledDispatch(
     const updateErrorStmt = db.prepare(`
       UPDATE viral_posts
       SET metadata_json = ?
+      WHERE id = ?
+    `);
+    const updateFailedStmt = db.prepare(`
+      UPDATE viral_posts
+      SET status = 'failed',
+          metadata_json = ?
       WHERE id = ?
     `);
 
@@ -348,18 +355,25 @@ export async function executeScheduledDispatch(
         // Activar monitor Signal Radar Nivel 1 en SQLite si el post tiene Lead Magnet / Auto-DM
         try {
           if (post.leadMagnetKeyword || post.autoDmEnabled) {
-            const monitorId = `sig-l1-${post.id}`;
+            const monitorId = `mon-l1-${post.id}`;
             const monitorMeta = {
               id: monitorId,
               level: "level_1",
               postId: post.id,
+              originPostId: post.id,
+              originPostStatus: "published",
               linkedinPostId,
               postTitle: post.title || "Post Programado",
               postUrl: postUrl || "",
-              keyword: post.leadMagnetKeyword || "SISTEMA",
+              keyword: (post.leadMagnetKeyword || "SISTEMA").trim().toUpperCase(),
               autoDmEnabled: Boolean(post.autoDmEnabled),
               autoDmMessage: post.autoDmMessage || "",
+              nonConnectedNoteTemplate: post.autoDmMessage || "",
+              publicReplyTemplate: "Te lo acabo de enviar por privado, revisa tus mensajes",
+              attachedPdfName: "Guia_Oficial_Social_Selling.pdf",
               autoLikeComment: Boolean(post.autoLikeComment),
+              scannedCommentsCount: 0,
+              leadsCapturedCount: 0,
               status: "active",
             };
             db.prepare(
@@ -396,9 +410,25 @@ export async function executeScheduledDispatch(
         const errMsg = err?.message || "Error desconocido al publicar";
         console.error(`[Run Scheduled Posts] Error publicando ${post.id}:`, err);
         try {
-          let meta = post._metadata || {};
-          meta = { ...meta, lastDispatchError: errMsg, lastDispatchAt: new Date().toISOString() };
-          updateErrorStmt.run(JSON.stringify(meta), post.id);
+          const existingErrRow = checkStatusStmt.get(post.id) as { metadata_json?: string } | undefined;
+          let meta: Record<string, any> = post._metadata ? { ...post._metadata } : {};
+          if (existingErrRow?.metadata_json) {
+            try {
+              meta = { ...JSON.parse(existingErrRow.metadata_json), ...meta };
+            } catch {}
+          }
+          const nextAttempts = (Number(meta.dispatchAttempts) || 0) + 1;
+          meta = {
+            ...meta,
+            dispatchAttempts: nextAttempts,
+            lastDispatchError: errMsg,
+            lastDispatchAt: new Date().toISOString(),
+          };
+          if (nextAttempts >= 3) {
+            updateFailedStmt.run(JSON.stringify(meta), post.id);
+          } else {
+            updateErrorStmt.run(JSON.stringify(meta), post.id);
+          }
         } catch {}
         try {
           createNotification(db, {

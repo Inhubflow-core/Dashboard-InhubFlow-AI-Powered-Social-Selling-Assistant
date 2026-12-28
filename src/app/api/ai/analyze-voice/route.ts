@@ -48,7 +48,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const apiKey = (
+      process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+      process.env.GOOGLE_API_KEY ||
+      ""
+    ).trim();
     if (!apiKey) {
       return NextResponse.json(
         {
@@ -99,7 +104,10 @@ Responde EXCLUSIVAMENTE con un objeto JSON v√°lido (sin markdown extra) en espa√
     }
 
     const data = await res.json();
-    const rawJson = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+    const rawJson = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}")
+      .replace(/```json/gi, "")
+      .replace(/```/g, "")
+      .trim();
     const parsed = JSON.parse(rawJson);
 
     return NextResponse.json({

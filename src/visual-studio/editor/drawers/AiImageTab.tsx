@@ -118,13 +118,15 @@ export function AiImageTab({ close: _close }: PanelProps) {
       meta?.postImagePrompt?.trim()
   );
 
-  const postLimitKey = useMemo(
-    () =>
-      (meta?.postTitle || meta?.postText?.slice(0, 80) || meta?.id || "standalone")
-        .trim()
-        .toLowerCase(),
-    [meta?.postTitle, meta?.postText, meta?.id]
-  );
+  const postLimitKey = useMemo(() => {
+    const accountScope = (meta?.authorHandle || meta?.authorName || "")
+      .trim()
+      .toLowerCase();
+    const postId = (meta?.postTitle || meta?.postText?.slice(0, 80) || meta?.id || "standalone")
+      .trim()
+      .toLowerCase();
+    return accountScope ? `${accountScope}:${postId}` : postId;
+  }, [meta?.authorHandle, meta?.authorName, meta?.postTitle, meta?.postText, meta?.id]);
 
   const pageSize = editor.pageSizeOf(activePageId);
   const aspectRatio = detectAspectRatio(pageSize.width, pageSize.height);
@@ -209,6 +211,12 @@ export function AiImageTab({ close: _close }: PanelProps) {
 
   const generateSingle = useCallback(
     async (opts?: { overridePrompt?: string; overridePageId?: string; autoSlideIndex?: number }) => {
+      if (monthlyExhausted) {
+        setError(
+          `Has alcanzado tu cupo mensual de ${monthlyUsage?.limit ?? 0} imágenes IA del plan. Usa Stock photos o mejora tu plan.`
+        );
+        return;
+      }
       if (attemptsUsed >= MAX_ATTEMPTS_PER_POST) {
         setError("Has alcanzado el límite máximo de 5 intentos IA para este post.");
         return;
@@ -247,6 +255,16 @@ export function AiImageTab({ close: _close }: PanelProps) {
         });
 
         const data = await res.json();
+        if (data?.code === "MONTHLY_AI_LIMIT_REACHED") {
+          if (data?.monthlyUsage) {
+            setMonthlyUsage(data.monthlyUsage);
+          } else {
+            setMonthlyUsage((prev) => (prev ? { ...prev, remaining: 0 } : prev));
+          }
+          throw new Error(
+            data?.error || "Has alcanzado tu cupo mensual de imágenes IA de tu plan."
+          );
+        }
         if (res.status === 429 || data?.code === "AI_LIMIT_REACHED") {
           setAttemptsUsed(MAX_ATTEMPTS_PER_POST);
           saveAttemptsCount(postLimitKey, MAX_ATTEMPTS_PER_POST);
@@ -298,10 +316,16 @@ export function AiImageTab({ close: _close }: PanelProps) {
         setRegeneratingPageId(null);
       }
     },
-    [attemptsUsed, postLimitKey, activePageId, doc.pages, prompt, style, safeZone, aspectRatio, meta, editor, sessionKey, persistItems]
+    [attemptsUsed, monthlyExhausted, monthlyUsage?.limit, postLimitKey, activePageId, doc.pages, prompt, style, safeZone, aspectRatio, meta, editor, sessionKey, persistItems]
   );
 
   const generateCarouselSet = useCallback(async () => {
+    if (monthlyExhausted) {
+      setError(
+        `Has alcanzado tu cupo mensual de ${monthlyUsage?.limit ?? 0} imágenes IA del plan. Usa Stock photos o mejora tu plan.`
+      );
+      return;
+    }
     if (attemptsUsed >= MAX_ATTEMPTS_PER_POST) {
       setError("Has alcanzado el límite máximo de 5 intentos IA para este post.");
       return;
@@ -348,6 +372,16 @@ export function AiImageTab({ close: _close }: PanelProps) {
       });
 
       const data = await res.json();
+      if (data?.code === "MONTHLY_AI_LIMIT_REACHED") {
+        if (data?.monthlyUsage) {
+          setMonthlyUsage(data.monthlyUsage);
+        } else {
+          setMonthlyUsage((prev) => (prev ? { ...prev, remaining: 0 } : prev));
+        }
+        throw new Error(
+          data?.error || "Has alcanzado tu cupo mensual de imágenes IA de tu plan."
+        );
+      }
       if (res.status === 429 || data?.code === "AI_LIMIT_REACHED") {
         setAttemptsUsed(MAX_ATTEMPTS_PER_POST);
         saveAttemptsCount(postLimitKey, MAX_ATTEMPTS_PER_POST);
@@ -393,7 +427,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
       setIsGenerating(false);
       setGeneratingLabel(null);
     }
-  }, [attemptsUsed, postLimitKey, doc.pages, generateSingle, prompt, style, safeZone, aspectRatio, meta, editor, sessionKey, persistItems]);
+  }, [attemptsUsed, monthlyExhausted, monthlyUsage?.limit, postLimitKey, doc.pages, generateSingle, prompt, style, safeZone, aspectRatio, meta, editor, sessionKey, persistItems]);
 
   const quickPrompts = aspectRatio === "4:1" ? BANNER_QUICK_PROMPTS : POST_QUICK_PROMPTS;
   const styleLabelMap = useMemo(
@@ -542,6 +576,8 @@ export function AiImageTab({ close: _close }: PanelProps) {
               <span>
                 {isGenerating && generatingLabel
                   ? generatingLabel
+                  : monthlyExhausted
+                  ? "Cupo mensual agotado"
                   : limitReached
                   ? "Límite alcanzado (5/5)"
                   : `Generar set (${Math.min(doc.pages.length, 5)} slides)`}
@@ -572,6 +608,8 @@ export function AiImageTab({ close: _close }: PanelProps) {
             <span>
               {isGenerating && generatingLabel
                 ? generatingLabel
+                : monthlyExhausted
+                ? "Cupo mensual agotado"
                 : limitReached
                 ? "Límite alcanzado (5/5)"
                 : `Generar imagen IA (${remainingAttempts} disp.)`}
@@ -582,7 +620,9 @@ export function AiImageTab({ close: _close }: PanelProps) {
 
       {limitReached ? (
         <p className={styles.aiLimitNotice} role="status">
-          Límite de 5 intentos IA alcanzado para este post. Puedes elegir una foto en Stock photos o subir una en Uploads.
+          {monthlyExhausted
+            ? "Cupo mensual de imágenes IA agotado para tu plan. Puedes elegir una foto en Stock photos, subir una en Uploads o mejorar tu plan."
+            : "Límite de 5 intentos IA alcanzado para este post. Puedes elegir una foto en Stock photos o subir una en Uploads."}
         </p>
       ) : null}
 

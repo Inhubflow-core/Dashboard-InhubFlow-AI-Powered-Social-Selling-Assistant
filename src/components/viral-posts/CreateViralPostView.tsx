@@ -121,7 +121,7 @@ export function parseHighlightedTitle(title: string, highlightColor: string = "#
 }
 
 function toUnicodeBold(text: string): string {
-  return text.replace(/[A-Za-z0-9]/g, (char) => {
+  return text.normalize("NFD").replace(/[A-Za-z0-9]/g, (char) => {
     const code = char.charCodeAt(0);
     if (code >= 65 && code <= 90) return String.fromCodePoint(0x1d400 + code - 65);
     if (code >= 97 && code <= 122) return String.fromCodePoint(0x1d41a + code - 97);
@@ -145,6 +145,9 @@ export default function CreateViralPostView({
   // Modo edición cuando se abre una publicación existente desde Publicaciones
   const [editingPostId, setEditingPostId] = useState<string | null>(null);
   const [editingScheduledIso, setEditingScheduledIso] = useState<string | undefined>(undefined);
+  const [editingCreatedAt, setEditingCreatedAt] = useState<string | undefined>(undefined);
+  const [editingTargetLanguage, setEditingTargetLanguage] = useState<"es" | "pt" | "en" | undefined>(undefined);
+  const [editingPostUrl, setEditingPostUrl] = useState<string | undefined>(undefined);
 
   // 1. Selector de 3 Vías de Entrada (Origen del Post) — inicialización determinista SSR/cliente
   const [sourceMode, setSourceMode] = useState<"viral" | "external" | "scratch">("scratch");
@@ -323,6 +326,9 @@ export default function CreateViralPostView({
     if (!hasExplicitTabOverride && postToEdit) {
       setEditingPostId(postToEdit.id);
       setEditingScheduledIso(postToEdit.scheduledAt);
+      setEditingCreatedAt(postToEdit.createdAt);
+      setEditingTargetLanguage(postToEdit.targetLanguage);
+      setEditingPostUrl(postToEdit.postUrl);
       setSourceMode(postToEdit.sourceMode || "scratch");
       setFormat(postToEdit.format || "text");
       setContent(postToEdit.content || "");
@@ -517,11 +523,14 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
       ).filter(Boolean);
       setHookVariants(generatedHooks);
 
+      const isFallback = data.engine === "inhubflow-rag";
       setPublishFeedback({
         type: "success",
-        message: "¡Contenido modelado exitosamente con IA y adaptado a tu marca!",
+        message: isFallback
+          ? "Se generó un borrador con plantilla local de respaldo (el motor IA remoto no respondió). Revisa y ajusta antes de publicar."
+          : "¡Contenido modelado exitosamente con IA y adaptado a tu marca!",
       });
-      setTimeout(() => setPublishFeedback(null), 4000);
+      setTimeout(() => setPublishFeedback(null), isFallback ? 7000 : 4000);
     } catch (err: any) {
       console.error("[Generate AI Error]:", err);
       setPublishFeedback({
@@ -575,9 +584,18 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
   const handleSavePost = async (status: "draft" | "scheduled" | "published", customScheduledAt?: string) => {
     setPublishFeedback(null);
     let linkedinPostId: string | undefined = undefined;
+    let firstCommentFailed = false;
+    const trimmedFirstComment = firstComment.trim();
 
     // Despacho directo a Unipile
     if (status === "published") {
+      if (!selectedAccountId || accounts.length === 0) {
+        setPublishFeedback({
+          type: "error",
+          message: "Conecta y selecciona una cuenta activa de LinkedIn antes de publicar.",
+        });
+        return;
+      }
       setIsPublishing(true);
       try {
         let attachments: any[] | undefined = undefined;
@@ -607,13 +625,16 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
             account_id: selectedAccountId,
             text: content,
             attachments,
-            firstComment: firstComment.trim() || undefined,
+            firstComment: trimmedFirstComment || undefined,
           }),
         });
 
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Error al publicar en LinkedIn a través del motor InhubFlow.");
         linkedinPostId = data.postId;
+        if (trimmedFirstComment && data.firstCommentPublished === false) {
+          firstCommentFailed = true;
+        }
       } catch (err: any) {
         console.error("[Publish Post Error]:", err);
         setPublishFeedback({
@@ -652,13 +673,15 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
       autoDmEnabled,
       autoDmMessage: autoDmEnabled ? autoDmMessage : undefined,
       autoLikeComment: autoDmEnabled ? autoLikeComment : undefined,
-      firstComment: firstComment.trim() || undefined,
+      firstComment: trimmedFirstComment || undefined,
       status,
       targetAccountId: selectedAccountId,
+      targetLanguage: editingPostId ? editingTargetLanguage : undefined,
       linkedinPostId,
+      postUrl: editingPostId ? editingPostUrl : undefined,
       scheduledAt: resolvedScheduledAt,
       publishedAt: status === "published" ? new Date().toISOString() : undefined,
-      createdAt: new Date().toISOString(),
+      createdAt: editingPostId && editingCreatedAt ? editingCreatedAt : new Date().toISOString(),
       metrics:
         status === "published" ? { likes: 0, comments: 0, impressions: 0, leadsCaptured: 0 } : undefined,
     };
@@ -674,7 +697,19 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
     setPostToEditInStudio(null);
     setEditingPostId(null);
     setEditingScheduledIso(undefined);
+    setEditingCreatedAt(undefined);
+    setEditingTargetLanguage(undefined);
+    setEditingPostUrl(undefined);
     setSelectedTemplateForModeling(null);
+
+    if (firstCommentFailed) {
+      setPublishFeedback({
+        type: "error",
+        message:
+          "El post se publicó en LinkedIn, pero no se pudo publicar el primer comentario automático. Puedes agregarlo manualmente en LinkedIn.",
+      });
+      return;
+    }
 
     if (onTabChange) {
       onTabChange("list");
@@ -723,6 +758,9 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
               setPostToEditInStudio(null);
               setEditingPostId(null);
               setEditingScheduledIso(undefined);
+              setEditingCreatedAt(undefined);
+              setEditingTargetLanguage(undefined);
+              setEditingPostUrl(undefined);
             }}
             className="rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 transition cursor-pointer"
           >
@@ -868,8 +906,19 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
               onClick={async () => {
                 try {
                   const text = await navigator.clipboard.readText();
-                  if (text) setExternalText(text);
-                } catch {}
+                  if (text) {
+                    setExternalText(text);
+                  } else {
+                    setPublishFeedback({ type: "error", message: "El portapapeles está vacío." });
+                    setTimeout(() => setPublishFeedback(null), 3000);
+                  }
+                } catch {
+                  setPublishFeedback({
+                    type: "error",
+                    message: "No se pudo leer el portapapeles. Pega el texto manualmente con Ctrl+V.",
+                  });
+                  setTimeout(() => setPublishFeedback(null), 4000);
+                }
               }}
               className="text-[11px] font-semibold text-[#0099ff] hover:underline"
             >
@@ -1148,7 +1197,7 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
                     Ángulo Anti-Fatiga (para no repetir el mismo pitch)
                   </span>
                   <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                    Reglas #5 y #6
+                    Variación de Copy
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1328,6 +1377,7 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
                           onClick={() => {
                             setCarouselPdfUrl(null);
                             setCarouselThumbnail(null);
+                            setCarouselPageCount(0);
                           }}
                           className="p-1.5 text-slate-400 hover:text-red-500 transition"
                           title="Quitar carrusel"
@@ -1392,30 +1442,41 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
                 </div>
 
                 {autoDmEnabled && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Palabra Clave:
-                      </label>
-                      <input
-                        type="text"
-                        value={leadMagnetKeyword}
-                        onChange={(e) => setLeadMagnetKeyword(e.target.value.toUpperCase())}
-                        placeholder="Ej: SISTEMA, GUIA..."
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#0099ff] focus:outline-hidden"
-                      />
+                  <div className="space-y-3 pt-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Palabra Clave:
+                        </label>
+                        <input
+                          type="text"
+                          value={leadMagnetKeyword}
+                          onChange={(e) => setLeadMagnetKeyword(e.target.value.toUpperCase())}
+                          placeholder="Ej: SISTEMA, GUIA..."
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-[#0099ff] focus:outline-hidden"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Mensaje Automatizado por DM:
+                        </label>
+                        <input
+                          type="text"
+                          value={autoDmMessage}
+                          onChange={(e) => setAutoDmMessage(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-hidden"
+                        />
+                      </div>
                     </div>
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Mensaje Automatizado por DM:
-                      </label>
+                    <label className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
                       <input
-                        type="text"
-                        value={autoDmMessage}
-                        onChange={(e) => setAutoDmMessage(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-white focus:outline-hidden"
+                        type="checkbox"
+                        checked={autoLikeComment}
+                        onChange={(e) => setAutoLikeComment(e.target.checked)}
+                        className="size-3.5 accent-[#0099ff] rounded cursor-pointer"
                       />
-                    </div>
+                      <span>Dar &quot;Me gusta&quot; automáticamente a los comentarios que activen la palabra clave</span>
+                    </label>
                   </div>
                 )}
               </div>
@@ -1452,7 +1513,8 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
 
                   <button
                     type="button"
-                    disabled={isPublishing || !content.trim()}
+                    disabled={isPublishing || !content.trim() || accounts.length === 0}
+                    title={accounts.length === 0 ? "Conecta una cuenta de LinkedIn para publicar" : undefined}
                     onClick={() => handleSavePost("published")}
                     className="flex-1 sm:flex-initial px-5 py-2.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold transition flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer"
                   >
@@ -1563,11 +1625,19 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
                   {carouselThumbnail || carouselPdfUrl ? (
                     <div>
                       <div className="relative aspect-4/5 w-full bg-slate-900 flex items-center justify-center">
-                        <img
-                          src={carouselThumbnail || previewImage || ""}
-                          alt="Diapositiva carrusel"
-                          className="w-full h-full object-contain"
-                        />
+                        {carouselThumbnail || previewImage ? (
+                          <img
+                            src={carouselThumbnail || previewImage || undefined}
+                            alt="Diapositiva carrusel"
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <div className="text-center text-white/80 px-6">
+                            <Layers className="size-10 mx-auto mb-2 opacity-70" />
+                            <p className="text-xs font-semibold">Documento PDF adjunto</p>
+                            <p className="text-[11px] text-white/60 mt-1">Sin vista previa de portada</p>
+                          </div>
+                        )}
                         {/* Badge de Documento PDF */}
                         <div className="absolute top-2.5 right-2.5 bg-black/70 text-white text-[10px] font-bold px-2 py-0.5 rounded-md backdrop-blur-xs flex items-center gap-1">
                           <Layers className="size-3" />
@@ -1644,9 +1714,30 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
               <button
                 type="button"
                 onClick={() => {
-                  const combined = new Date(`${scheduledDate}T${scheduledTime}:00`).toISOString();
+                  if (!scheduledDate || !scheduledTime) {
+                    setPublishFeedback({
+                      type: "error",
+                      message: "Selecciona una fecha y hora válidas para programar la publicación.",
+                    });
+                    return;
+                  }
+                  const parsed = new Date(`${scheduledDate}T${scheduledTime}:00`);
+                  if (Number.isNaN(parsed.getTime())) {
+                    setPublishFeedback({
+                      type: "error",
+                      message: "La fecha u hora seleccionada no es válida.",
+                    });
+                    return;
+                  }
+                  if (parsed.getTime() < Date.now() - 60000) {
+                    setPublishFeedback({
+                      type: "error",
+                      message: "No puedes programar una publicación en el pasado.",
+                    });
+                    return;
+                  }
                   setShowScheduleModal(false);
-                  void handleSavePost("scheduled", combined);
+                  void handleSavePost("scheduled", parsed.toISOString());
                 }}
                 className="px-4 py-1.5 rounded-lg bg-[#0099ff] text-white text-xs font-bold"
               >

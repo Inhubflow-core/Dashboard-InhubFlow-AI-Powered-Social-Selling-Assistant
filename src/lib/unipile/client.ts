@@ -705,17 +705,32 @@ export class UnipileClient {
       limit: String(limit),
       ...(params.is_company ? { is_company: 'true' } : {}),
     });
-    const url = `/api/v1/users/${encodeURIComponent(params.identifier)}/posts?${query.toString()}`;
-    try {
-      const res = await this.request<UnipileUserPostsResponse | UnipilePostItem[]>(url, { method: 'GET' });
+    const v1Url = `/api/v1/users/${encodeURIComponent(params.identifier)}/posts?${query.toString()}`;
+    const v2Url = `/v2/${encodeURIComponent(params.account_id)}/users/${encodeURIComponent(params.identifier)}/posts?limit=${encodeURIComponent(String(limit))}`;
+
+    const extractItems = (res: unknown): UnipilePostItem[] => {
       if (Array.isArray(res)) return res;
-      if (res && typeof res === 'object' && Array.isArray((res as UnipileUserPostsResponse).items)) {
-        return (res as UnipileUserPostsResponse).items || [];
+      if (res && typeof res === 'object') {
+        const obj = res as { items?: UnipilePostItem[]; data?: UnipilePostItem[] };
+        if (Array.isArray(obj.items)) return obj.items;
+        if (Array.isArray(obj.data)) return obj.data;
       }
       return [];
-    } catch (err: unknown) {
-      console.warn(`[Unipile] Error al obtener posts para ${params.identifier}:`, err);
-      return [];
+    };
+
+    const primaryUrl = this.isV2() ? v2Url : v1Url;
+    const fallbackUrl = this.isV2() ? v1Url : v2Url;
+    try {
+      const res = await this.request<UnipileUserPostsResponse | UnipilePostItem[] | { data?: UnipilePostItem[] }>(primaryUrl, { method: 'GET' });
+      return extractItems(res);
+    } catch (primaryErr: unknown) {
+      try {
+        const res = await this.request<UnipileUserPostsResponse | UnipilePostItem[] | { data?: UnipilePostItem[] }>(fallbackUrl, { method: 'GET' });
+        return extractItems(res);
+      } catch (fallbackErr: unknown) {
+        console.warn(`[Unipile] Error al obtener posts para ${params.identifier}:`, primaryErr, fallbackErr);
+        return [];
+      }
     }
   }
 
@@ -904,16 +919,33 @@ export class UnipileClient {
       }
     }
 
-    // Publicación sin adjuntos: JSON estándar limpio
+    // Publicación sin adjuntos: respetar isV2() con fallback a /api/v1/posts
+    if (this.isV2()) {
+      try {
+        return await this.request<{ id?: string; post_id?: string; [key: string]: unknown }>(
+          `/v2/${encodeURIComponent(cleanAccountId)}/posts`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              text: params.text,
+              can_read: 'anyone',
+              can_comment: 'anyone',
+            }),
+          }
+        );
+      } catch (v2Error: any) {
+        if (v2Error?.status !== 404) throw v2Error;
+      }
+    }
+
+    const v1Form = new FormData();
+    v1Form.append('account_id', cleanAccountId);
+    v1Form.append('text', params.text);
     return await this.request<{ id?: string; post_id?: string; [key: string]: unknown }>(
-      `/v2/${encodeURIComponent(cleanAccountId)}/posts`,
+      '/api/v1/posts',
       {
         method: 'POST',
-        body: JSON.stringify({
-          text: params.text,
-          can_read: 'anyone',
-          can_comment: 'anyone',
-        }),
+        body: v1Form,
       }
     );
   }

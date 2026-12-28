@@ -287,6 +287,7 @@ export default function VisualStudioModal({
   initialHighlight,
   initialText,
   initialImagePrompt,
+  aspectRatio: initialAspectRatio,
   authorName,
   authorHandle,
   initialSlides,
@@ -296,21 +297,29 @@ export default function VisualStudioModal({
   const { isSuperAdmin, currentUser } = useAuth();
   const editorRef = useRef<EditorHandle>(null);
   const autoStockAppliedRef = useRef<string | null>(null);
-  
-  // 3 Tamaños Principales Oficiales de Publicación en LinkedIn (recupera borrador previo si existe)
+
+  // 4 Tamaños Principales Oficiales de LinkedIn (recupera borrador previo solo si corresponde)
   const [aspectRatio, setAspectRatio] = useState<LinkedInAspectRatio>(() => {
+    const validPropRatio =
+      initialAspectRatio && LINKEDIN_SIZES[initialAspectRatio as LinkedInAspectRatio]
+        ? (initialAspectRatio as LinkedInAspectRatio)
+        : undefined;
     if (typeof window !== "undefined") {
       try {
         const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed?.aspectRatio && LINKEDIN_SIZES[parsed.aspectRatio as LinkedInAspectRatio]) {
+          const isStandalone = !initialTitle?.trim() && !initialText?.trim();
+          const samePost =
+            isStandalone ||
+            (parsed?.postTitle === (initialTitle || "") && parsed?.mode === mode);
+          if (samePost && parsed?.aspectRatio && LINKEDIN_SIZES[parsed.aspectRatio as LinkedInAspectRatio]) {
             return parsed.aspectRatio as LinkedInAspectRatio;
           }
         }
       } catch {}
     }
-    return "4:5";
+    return validPropRatio || "4:5";
   });
   const [isExporting, setIsExporting] = useState(false);
   const [docKey, setDocKey] = useState(0);
@@ -869,6 +878,8 @@ export default function VisualStudioModal({
       });
 
       let thumbnail = "";
+      let addedPages = 0;
+      const activePageId = engine?.state?.activePageId;
 
       for (let i = 0; i < rawDoc.pages.length; i++) {
         const page = rawDoc.pages[i];
@@ -886,26 +897,33 @@ export default function VisualStudioModal({
           } catch {}
         }
 
-        if (!pageDataUrl) {
-          const fallback = getRenderedImageDataUrl();
-          if (fallback) pageDataUrl = fallback;
+        if (!pageDataUrl && page.id === activePageId) {
+          pageDataUrl = getRenderedImageDataUrl();
         }
 
-        if (pageDataUrl) {
-          if (i === 0) {
-            thumbnail = pageDataUrl;
-          }
-          if (i > 0) {
-            pdf.addPage([dimensions.width, dimensions.height]);
-          }
-          pdf.addImage(pageDataUrl, "JPEG", 0, 0, dimensions.width, dimensions.height);
+        if (!pageDataUrl) {
+          console.warn(
+            `[VisualStudio] Slide ${i + 1} (${page.id}) no tiene canvas montado; se omite para evitar duplicar la página activa.`
+          );
+          continue;
         }
+
+        if (!thumbnail) {
+          thumbnail = pageDataUrl;
+        }
+        if (addedPages > 0) {
+          pdf.addPage([dimensions.width, dimensions.height]);
+        }
+        pdf.addImage(pageDataUrl, "JPEG", 0, 0, dimensions.width, dimensions.height);
+        addedPages += 1;
       }
+
+      if (addedPages === 0) return null;
 
       const pdfDataUrl = pdf.output("datauristring");
       return {
         pdfDataUrl,
-        pageCount: rawDoc.pages.length,
+        pageCount: addedPages,
         thumbnail: thumbnail || (getRenderedImageDataUrl() || ""),
       };
     } catch (err) {
@@ -965,6 +983,8 @@ export default function VisualStudioModal({
             ? "vertical-4x5"
             : aspectRatio === "1:1"
             ? "cuadrada-1x1"
+            : aspectRatio === "4:3"
+            ? "horizontal-4x3"
             : "horizontal-191x1";
         a.download = `inhubflow-carrusel-${ratioSlug}-${result.pageCount}paginas-${Date.now()}.pdf`;
         document.body.appendChild(a);
@@ -991,6 +1011,8 @@ export default function VisualStudioModal({
         ? "vertical-4x5"
         : aspectRatio === "1:1"
         ? "cuadrada-1x1"
+        : aspectRatio === "4:3"
+        ? "horizontal-4x3"
         : "horizontal-191x1";
     a.download =
       aspectRatio === "4:1"

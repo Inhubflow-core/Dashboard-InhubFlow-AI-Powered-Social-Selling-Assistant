@@ -251,7 +251,9 @@ export async function syncCreatedPostsWithServer(): Promise<CreatedPost[] | null
         return {
           ...sp,
           mediaUrl: sp.mediaUrl || local.mediaUrl,
+          coverImage: sp.coverImage || local.coverImage,
           carouselPdfUrl: sp.carouselPdfUrl || local.carouselPdfUrl,
+          carouselThumbnail: sp.carouselThumbnail || local.carouselThumbnail,
           carouselSlides: sp.carouselSlides?.length ? sp.carouselSlides : local.carouselSlides,
         };
       })

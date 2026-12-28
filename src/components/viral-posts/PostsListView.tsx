@@ -332,6 +332,7 @@ export default function PostsListView({
           account_id: post.targetAccountId,
           text: post.content,
           attachments,
+          firstComment: post.firstComment?.trim() || undefined,
         }),
       });
 
@@ -418,6 +419,7 @@ export default function PostsListView({
                 { id: "scheduled", label: t("filterScheduled") },
                 { id: "published", label: t("filterPublished") },
                 { id: "draft", label: t("filterDraft") },
+                { id: "failed", label: "Error" },
               ].map((s) => (
                 <button
                   key={s.id}

@@ -58,9 +58,15 @@ export function StockTab({ close, onPick }: PanelProps & { onPick?: (ref: AssetR
   const stock = editor.adapter.services.stock
   const [info, setInfo] = useState<StockProviders | null>(null)
   const [source, setSourceState] = useState('')
-  const [query, setQuery] = useState(() =>
-    extractStockKeywords(editor.meta?.postTitle || editor.meta?.postSubtitle || '')
-  )
+  const [query, setQuery] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const lastSmart = sessionStorage.getItem('inhubflow_last_stock_query')?.trim()
+        if (lastSmart) return lastSmart
+      } catch {}
+    }
+    return extractStockKeywords(editor.meta?.postTitle || editor.meta?.postSubtitle || '')
+  })
   const q = useDebounced(query.trim(), 300)
   const [importing, setImporting] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

@@ -30,7 +30,7 @@ import {
   getStoredCreatedPosts,
 } from "@/lib/viral-posts/store";
 import { SAMPLE_B2B_BACKGROUNDS } from "./CreateViralPostView";
-import { TARGET_COUNTRY_LIST } from "@/lib/viral-posts/countries";
+import { TARGET_COUNTRIES, TARGET_COUNTRY_LIST } from "@/lib/viral-posts/countries";
 import { getStoredKnowledgeSources } from "@/lib/sdr/store";
 import type { CreatedPost, PostFormat, ViralPostTemplate } from "@/lib/viral-posts/types";
 import { useLocale, useTranslations } from "next-intl";
@@ -324,6 +324,7 @@ export default function ViralRadarView({
   const [isGeneratingMonthPlan, setIsGeneratingMonthPlan] = useState(false);
   const [showMonthPlanModal, setShowMonthPlanModal] = useState(false);
   const [generatedMonthPosts, setGeneratedMonthPosts] = useState<CreatedPost[]>([]);
+  const [monthPlanFallbackCount, setMonthPlanFallbackCount] = useState(0);
 
   // Detección 100% Automática de Ubicación y Mercado (estado determinista en SSR, detección en cliente al montar)
   const [detectedLocation, setDetectedLocation] = useState<DetectedMarketInfo>({
@@ -524,9 +525,12 @@ export default function ViralRadarView({
 
         const isExcluded = (p: ViralPostTemplate) => {
           const combined = `${p.author || ""} ${p.authorHeadline || ""} ${p.fullContent || ""}`;
+          const targetCountryAllowNonWestern = Boolean(
+            targetCtry && targetCtry !== "ALL" && TARGET_COUNTRIES[targetCtry]?.allowNonWestern
+          );
 
-          // Descartar posts en cirílico/ruso o alfabetos no occidentales
-          if (isNonWestern(combined)) {
+          // Descartar posts en cirílico/ruso o alfabetos no occidentales (respetando países seleccionados con allowNonWestern)
+          if (!targetCountryAllowNonWestern && isNonWestern(combined)) {
             return true;
           }
 
@@ -548,8 +552,11 @@ export default function ViralRadarView({
             return true;
           }
 
-          // Descartar publicaciones fuera de las geografías objetivo (India, Dubái/EAU, Pakistán, etc.)
-          if (isNonTargetGeography(p.fullContent || p.hook || "", p.authorHeadline || "")) {
+          // Descartar publicaciones fuera de las geografías objetivo (respetando país explícito con allowNonWestern)
+          if (
+            !targetCountryAllowNonWestern &&
+            isNonTargetGeography(p.fullContent || p.hook || "", p.authorHeadline || "")
+          ) {
             return true;
           }
 
@@ -601,14 +608,19 @@ export default function ViralRadarView({
 
   // Sin auto-búsqueda al montar: las consultas en vivo a LinkedIn solo se ejecutan cuando el usuario lo solicita explícitamente.
 
-  // Calcular umbral de Outlier dinámico sobre los posts cargados (estilo Kleo)
+  const allowNonWesternCountry = Boolean(
+    selectedCountry && selectedCountry !== "ALL" && TARGET_COUNTRIES[selectedCountry]?.allowNonWestern
+  );
+
+  // Calcular umbral de Outlier dinámico sobre el conjunto activo (Swipe File o livePosts)
   const outlierMedianEngagement = useMemo(() => {
-    if (livePosts.length < 3) return 40;
-    const scores = livePosts
+    const sourceList = viewSwipeFile ? swipeFilePosts : livePosts;
+    if (sourceList.length < 3) return 40;
+    const scores = sourceList
       .map((p) => (p.likes || 0) + (p.comments || 0) * 3)
       .sort((a, b) => a - b);
     return Math.max(25, scores[Math.floor(scores.length / 2)] || 40);
-  }, [livePosts]);
+  }, [livePosts, swipeFilePosts, viewSwipeFile]);
 
   const isOutlierPost = useCallback(
     (post: ViralPostTemplate) => {
@@ -621,20 +633,27 @@ export default function ViralRadarView({
     [outlierMedianEngagement]
   );
 
-  // Filtrado reactivo por formato, tier de viralidad, Outliers y Swipe File
-  const filteredPosts = useMemo(() => {
+  const matchesViralityTier = useCallback(
+    (post: ViralPostTemplate) =>
+      viralityTierFilter === "all" ||
+      post.viralityTier === viralityTierFilter ||
+      (viralityTierFilter === "mega" && (post.viralityScore ?? 0) >= 100) ||
+      (viralityTierFilter === "high" && (post.viralityScore ?? 0) >= 35 && (post.viralityScore ?? 0) < 100) ||
+      (viralityTierFilter === "trending" && (post.viralityScore ?? 0) < 35),
+    [viralityTierFilter]
+  );
+
+  // Conjunto base filtrado por calidad, tier y outliers (sin aplicar formato) para mostrar el conteo real en "Todos"
+  const basePostsWithoutFormat = useMemo(() => {
     if (viewSwipeFile) {
-      const savedList = swipeFilePosts.filter((post) => {
-        const matchesFormat = selectedFormat === "all" || post.format === selectedFormat;
-        const matchesOutlier = !onlyOutliers || isOutlierPost(post);
-        return matchesFormat && matchesOutlier;
-      });
-      return savedList;
+      return swipeFilePosts.filter(
+        (post) => matchesViralityTier(post) && (!onlyOutliers || isOutlierPost(post))
+      );
     }
 
     const list = livePosts.filter((post) => {
       const combined = `${post.author || ""} ${post.authorHeadline || ""} ${post.fullContent || ""}`;
-      if (isNonWestern(combined)) {
+      if (!allowNonWesternCountry && isNonWestern(combined)) {
         return false;
       }
 
@@ -653,30 +672,42 @@ export default function ViralRadarView({
         return false;
       }
 
-      if (isNonTargetGeography(post.fullContent || post.hook || "", post.authorHeadline || "")) {
+      if (
+        !allowNonWesternCountry &&
+        isNonTargetGeography(post.fullContent || post.hook || "", post.authorHeadline || "")
+      ) {
         return false;
       }
 
-      const matchesFormat = selectedFormat === "all" || post.format === selectedFormat;
+      if (!matchesViralityTier(post)) {
+        return false;
+      }
 
-      const matchesTier =
-        viralityTierFilter === "all" ||
-        post.viralityTier === viralityTierFilter ||
-        (viralityTierFilter === "mega" && (post.viralityScore ?? 0) >= 100) ||
-        (viralityTierFilter === "high" && (post.viralityScore ?? 0) >= 35 && (post.viralityScore ?? 0) < 100) ||
-        (viralityTierFilter === "trending" && (post.viralityScore ?? 0) < 35);
+      if (onlyOutliers && !isOutlierPost(post)) {
+        return false;
+      }
 
-      const matchesOutlier = !onlyOutliers || isOutlierPost(post);
-
-      return matchesFormat && matchesTier && matchesOutlier;
+      return true;
     });
 
-    // Ordenar de forma descendente por Score de Viralidad (los mejores posts siempre al inicio)
     const sorted = [...list].sort((a, b) => (b.viralityScore ?? 0) - (a.viralityScore ?? 0));
-
-    // Mostrar estrictamente el Top 12 de resultados con mayor impacto
     return sorted.slice(0, 12);
-  }, [livePosts, swipeFilePosts, viewSwipeFile, selectedFormat, viralityTierFilter, excludeJobs, onlyOutliers, isOutlierPost]);
+  }, [
+    livePosts,
+    swipeFilePosts,
+    viewSwipeFile,
+    allowNonWesternCountry,
+    excludeJobs,
+    onlyOutliers,
+    isOutlierPost,
+    matchesViralityTier,
+  ]);
+
+  // Filtrado reactivo por formato, tier de viralidad, Outliers y Swipe File
+  const filteredPosts = useMemo(() => {
+    if (selectedFormat === "all") return basePostsWithoutFormat;
+    return basePostsWithoutFormat.filter((post) => post.format === selectedFormat);
+  }, [basePostsWithoutFormat, selectedFormat]);
 
   const handleModelWithAi = (post: ViralPostTemplate) => {
     setPostToEditInStudio(null);
@@ -861,7 +892,7 @@ export default function ViralRadarView({
     // Prioridad del idioma:
     // 1. Idioma configurado en la cuenta de LinkedIn
     // 2. Idioma de la interfaz del usuario
-    const accLang = targetAcc?.targetLanguage || (locale === "pt" ? "pt" : locale === "en" ? "en" : "es");
+    const accLang = targetAcc?.targetLanguage || (locale.startsWith("pt") ? "pt" : locale.startsWith("en") ? "en" : "es");
     setMonthPlanTargetLanguage((accLang as "es" | "pt" | "en") || "es");
     setShowConfigMonthPlanModal(true);
   };
@@ -910,6 +941,7 @@ export default function ViralRadarView({
 
       // 4. Modelar y reescribir 100% original cada post viral con IA (Estructura SLAY + RAG del cliente)
       const newScheduledPosts: CreatedPost[] = [];
+      let fallbackCount = 0;
 
       for (let i = 0; i < targetSourcePosts.length; i++) {
         const sourcePost = targetSourcePosts[i];
@@ -959,6 +991,7 @@ export default function ViralRadarView({
         }
 
         if (!modeledContent) {
+          fallbackCount++;
           const fb = getLocalizedViralFallback(rawHook, rawContent, targetLang);
           modeledTitle = fb.hook;
           modeledContent = fb.content;
@@ -986,10 +1019,12 @@ export default function ViralRadarView({
 
       // 5. Guardar los 12 posts en el almacenamiento persistente
       addBatchCreatedPosts(newScheduledPosts);
+      setMonthPlanFallbackCount(fallbackCount);
       setGeneratedMonthPosts(newScheduledPosts);
       setShowMonthPlanModal(true);
-    } catch (err) {
+    } catch (err: any) {
       console.error("[Generate Month Plan Error]:", err);
+      setSearchError(err?.message || "No se pudo generar el plan mensual de 12 publicaciones. Intenta nuevamente.");
     } finally {
       setIsGeneratingMonthPlan(false);
       setGeneratingProgress(null);
@@ -1259,7 +1294,7 @@ export default function ViralRadarView({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 mr-1">{t("formatLabel")}</span>
               {[
-                { id: "all", label: t("formatAllCount", { count: filteredPosts.length }) },
+                { id: "all", label: t("formatAllCount", { count: basePostsWithoutFormat.length }) },
                 { id: "text", label: t("formatText") },
                 { id: "image", label: t("formatImage") },
                 { id: "video", label: t("formatVideo") },
@@ -1374,12 +1409,12 @@ export default function ViralRadarView({
         </div>
 
         {/* Banner explicativo cuando opera en modo local / simulación */}
-        {!isSearchingLive && filteredPosts.length > 0 && !filteredPosts.some((p) => p.isLive) && (
+        {!viewSwipeFile && !isSearchingLive && filteredPosts.length > 0 && !filteredPosts.some((p) => p.isLive) && (
           <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-300/80 bg-amber-50/90 dark:border-amber-900/60 dark:bg-amber-950/40 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
             <div className="flex items-center gap-2">
               <span className="flex h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
               <span>
-                <strong>Modo Simulación Local Activo:</strong> La API de LinkedIn (Unipile) no está conectada en este entorno (error 401). Estás visualizando plantillas modeladas de alta conversión. Cuando conectas tu cuenta de LinkedIn en vivo (como en Hostinger), el radar extrae las publicaciones 100% reales de LinkedIn con sus fotos de perfil originales, métricas en vivo y enlaces directos a cada post.
+                <strong>Modo Plantillas Curadas:</strong> No se obtuvieron publicaciones en vivo de LinkedIn para esta consulta (sin sesión activa de Unipile, límite/cooldown temporal alcanzado o sin coincidencias). Estás visualizando plantillas modeladas de alta conversión como referencia.
               </span>
             </div>
           </div>
@@ -1430,10 +1465,17 @@ export default function ViralRadarView({
                 <button
                   type="button"
                   onClick={() => {
+                    const wasSwipeFile = viewSwipeFile;
                     setViralityTierFilter("all");
                     setSelectedFormat("all");
+                    setOnlyOutliers(false);
+                    setSelectedCountry("ALL");
                     setDatePosted("PAST_MONTH");
-                    handleLiveSearch(searchKeyword, undefined, "PAST_MONTH");
+                    if (wasSwipeFile) {
+                      setViewSwipeFile(false);
+                    } else {
+                      handleLiveSearch(searchKeyword, undefined, "PAST_MONTH", undefined, undefined, "ALL");
+                    }
                   }}
                   className="rounded-lg border border-gray-300 px-3.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300"
                 >{t("resetFiltersBtn")}</button>
@@ -1598,26 +1640,26 @@ export default function ViralRadarView({
                           <>
                             <span className="h-3 w-3 border-2 border-[#0a66c2]/40 border-t-[#0a66c2] rounded-full animate-spin"></span>
                             <span>
-                              {locale === "pt-BR"
+                              {locale.startsWith("pt")
                                 ? "Traduzindo..."
-                                : locale === "en"
+                                : locale.startsWith("en")
                                 ? "Translating..."
                                 : "Traduciendo..."}
                             </span>
                           </>
                         ) : translations[post.id]?.isShowing ? (
                           <span>
-                            {locale === "pt-BR"
+                            {locale.startsWith("pt")
                               ? "Ver original"
-                              : locale === "en"
+                              : locale.startsWith("en")
                               ? "See original"
                               : "Ver original"}
                           </span>
                         ) : (
                           <span>
-                            {locale === "pt-BR"
+                            {locale.startsWith("pt")
                               ? "Traduzir"
-                              : locale === "en"
+                              : locale.startsWith("en")
                               ? "Translate"
                               : "Traducir"}
                           </span>
@@ -1627,9 +1669,9 @@ export default function ViralRadarView({
                       {translations[post.id]?.isShowing && (
                         <span className="text-xs text-gray-400 dark:text-gray-500">
                           •{" "}
-                          {locale === "pt-BR"
+                          {locale.startsWith("pt")
                             ? "Traduzido para português"
-                            : locale === "en"
+                            : locale.startsWith("en")
                             ? "Translated to English"
                             : "Traducido al español"}
                         </span>
@@ -1961,26 +2003,26 @@ export default function ViralRadarView({
                       <>
                         <span className="h-3 w-3 border-2 border-[#0a66c2]/40 border-t-[#0a66c2] rounded-full animate-spin"></span>
                         <span>
-                          {locale === "pt-BR"
+                          {locale.startsWith("pt")
                             ? "Traduzindo..."
-                            : locale === "en"
+                            : locale.startsWith("en")
                             ? "Translating..."
                             : "Traduciendo..."}
                         </span>
                       </>
                     ) : translations[selectedPostForModal.id]?.isShowing ? (
                       <span>
-                        {locale === "pt-BR"
+                        {locale.startsWith("pt")
                           ? "Ver original"
-                          : locale === "en"
+                          : locale.startsWith("en")
                           ? "See original"
                           : "Ver original"}
                       </span>
                     ) : (
                       <span>
-                        {locale === "pt-BR"
+                        {locale.startsWith("pt")
                           ? "Traduzir"
-                          : locale === "en"
+                          : locale.startsWith("en")
                           ? "Translate"
                           : "Traducir"}
                       </span>
@@ -1990,9 +2032,9 @@ export default function ViralRadarView({
                   {translations[selectedPostForModal.id]?.isShowing && (
                     <span className="text-xs text-gray-400 dark:text-gray-500">
                       •{" "}
-                      {locale === "pt-BR"
+                      {locale.startsWith("pt")
                         ? "Traduzido para português"
-                        : locale === "en"
+                        : locale.startsWith("en")
                         ? "Translated to English"
                         : "Traducido al español"}
                     </span>
@@ -2492,6 +2534,13 @@ export default function ViralRadarView({
                 <X className="size-5" />
               </button>
             </div>
+
+            {/* Aviso si algún post usó plantilla local de respaldo por error de IA */}
+            {monthPlanFallbackCount > 0 && (
+              <div className="rounded-lg border border-amber-300/80 bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/40 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <strong>Aviso:</strong> {monthPlanFallbackCount} de 12 publicaciones usaron plantillas de respaldo porque el servicio de modelado IA no respondió a tiempo. Puedes re-modelarlas individualmente en el estudio.
+              </div>
+            )}
 
             {/* Badges de Resumen de Formatos */}
             <div className="flex items-center gap-2 flex-wrap">

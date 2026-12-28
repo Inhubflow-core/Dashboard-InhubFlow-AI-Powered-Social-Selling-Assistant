@@ -14,12 +14,31 @@ import { NextResponse } from "next/server";
 
 // Caché compartida de 12h + deduplicación + cuota diaria segura anti-restricciones LinkedIn
 const SEARCH_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_SEARCH_CACHE_ENTRIES = 200;
 const ACCOUNT_DAILY_SEARCH_LIMIT = 8;
 const ACCOUNT_SEARCH_COOLDOWN_MS = 15 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const searchResponseCache = new Map<string, { expiresAt: number; payload: any }>();
 const inFlightSearches = new Map<string, Promise<any>>();
 const accountSearchGuard = new Map<string, { timestamps: number[]; lastAt: number }>();
+
+function setBoundedSearchCache(key: string, entry: { expiresAt: number; payload: any }): void {
+  const now = Date.now();
+  for (const [k, v] of searchResponseCache.entries()) {
+    if (v.expiresAt <= now) {
+      searchResponseCache.delete(k);
+    }
+  }
+  if (searchResponseCache.has(key)) {
+    searchResponseCache.delete(key);
+  }
+  while (searchResponseCache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+    const oldestKey = searchResponseCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    searchResponseCache.delete(oldestKey);
+  }
+  searchResponseCache.set(key, entry);
+}
 
 function canAccountRunLiveSearch(accountId: string, isDedicatedScanner: boolean): boolean {
   if (isDedicatedScanner) return true;
@@ -32,9 +51,16 @@ function canAccountRunLiveSearch(accountId: string, isDedicatedScanner: boolean)
   if (recent.length >= ACCOUNT_DAILY_SEARCH_LIMIT) {
     return false;
   }
+  return true;
+}
+
+function recordAccountLiveSearch(accountId: string, isDedicatedScanner: boolean): void {
+  if (isDedicatedScanner) return;
+  const now = Date.now();
+  const entry = accountSearchGuard.get(accountId) || { timestamps: [], lastAt: 0 };
+  const recent = entry.timestamps.filter((t) => now - t < DAY_MS);
   recent.push(now);
   accountSearchGuard.set(accountId, { timestamps: recent, lastAt: now });
-  return true;
 }
 
 function detectCountryFromLocationString(loc: string, headline: string): { countryCode: string; countryName: string; locationLabel: string } {
@@ -399,6 +425,8 @@ export async function POST(req: Request) {
     }
 
     const cacheKey = JSON.stringify({
+      workspaceId: auth.workspaceId || "default",
+      accountId: requestedAccountId || "default",
       keywords: keywords.toLowerCase(),
       targetMarket,
       targetCountry,
@@ -500,8 +528,11 @@ export async function POST(req: Request) {
           account_id: accId,
           category: "posts",
           keywords: queryText,
-          limit: 25,
-        });
+          limit: requestLimit,
+          date_posted: datePosted,
+          sort_by: sortBy,
+        } as any);
+        recordAccountLiveSearch(accId, isDedicatedScanner && accId === dedicatedScannerId);
         return res?.items || [];
       } catch (err: any) {
         console.warn(`[Posts Search] Consulta para "${queryText}" con cuenta ${accId} falló:`, err?.message || err);
@@ -1037,7 +1068,7 @@ export async function POST(req: Request) {
     try {
       const result = await searchPromise;
       if (result.status === 200 && result.body?.success) {
-        searchResponseCache.set(cacheKey, {
+        setBoundedSearchCache(cacheKey, {
           expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
           payload: result.body,
         });

@@ -36,6 +36,9 @@ export async function POST(req: Request) {
         : "Español profesional natural y persuasivo";
 
     // 1. Integración Inteligente de la Base de Conocimiento (RAG Multi-Tenant para SaaS)
+    const safeTopic = String(topic || "Social Selling B2B");
+    const safeOriginalContent = String(originalContent || "");
+    const safeHookInput = String(hook || "");
     const hasCustomKnowledge = Array.isArray(knowledgeSources) && knowledgeSources.length > 0;
     let ragContext = "";
     if (hasCustomKnowledge) {
@@ -45,7 +48,7 @@ export async function POST(req: Request) {
             `### [DOCUMENTO ${k.category?.toUpperCase() || "OFICIAL"} DE LA EMPRESA]: ${k.title}\n${k.content}`
         )
         .join("\n\n");
-    } else if (topic.toLowerCase().includes("social selling") || topic.toLowerCase().includes("b2b outbound")) {
+    } else if (safeTopic.toLowerCase().includes("social selling") || safeTopic.toLowerCase().includes("b2b outbound")) {
       // Solo inyectar demo de InhubFlow si el tema es explícitamente Social Selling / Outreach B2B
       ragContext = INITIAL_KNOWLEDGE_SOURCES.filter((k) => k.status === "approved")
         .map(
@@ -55,7 +58,7 @@ export async function POST(req: Request) {
         .join("\n\n");
     }
 
-    const cleanTopic = String(topic || "Tendencias y Negocios").trim();
+    const cleanTopic = safeTopic.trim() || "Tendencias y Negocios";
     const cleanTopicWords = cleanTopic.split(/\s+/).filter(Boolean);
     const topicTag = cleanTopic.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]/g, "");
 
@@ -187,15 +190,16 @@ Si format == 'carousel':
       "content": [${includeLeadMagnet ? `"Comenta ${leadMagnetKeyword} para recibir la guía", "Te la envío por mensaje directo"` : `"¿Cuál de estos pasos aplicarías primero?", "Te leo abajo"`}],
       "footerText": "Conversemos"
     }
-  ]
+  ],
+  "suggestedHashtags": ["#${topicTag}", "#${cleanTopicWords[0] || 'Estrategia'}", "#Liderazgo"]
 }`;
 
     const userPrompt = `FORMATO SOLICITADO: ${format}
 TEMA / NICHO DEL CLIENTE: ${cleanTopic}
 PALABRA CLAVE DE LEAD MAGNET: ${leadMagnetKeyword}
-GANCHO DE REFERENCIA A MODELAR (si existe): "${hook}"
+GANCHO DE REFERENCIA A MODELAR (si existe): "${safeHookInput}"
 CONTENIDO ORIGINAL DE REFERENCIA:
-"${originalContent.slice(0, 2000)}"
+"${safeOriginalContent.slice(0, 2000)}"
 
 Genera ahora el contenido modelado en JSON según las instrucciones, enfocado en el nicho de "${cleanTopic}".`;
 
@@ -288,10 +292,10 @@ Genera ahora el contenido modelado en JSON según las instrucciones, enfocado en
     // 3. Generador de Respaldo RAG Inteligente (Si todas las APIs remotas fallasen o no hubiese API key)
     const fallbackResult = generateRagFallbackPost({
       format,
-      topic,
+      topic: safeTopic,
       leadMagnetKeyword,
-      hook,
-      originalContent,
+      hook: safeHookInput,
+      originalContent: safeOriginalContent,
       targetLanguage: normalizedLang,
       includeLeadMagnet: Boolean(includeLeadMagnet),
     });
@@ -339,90 +343,213 @@ function generateRagFallbackPost(params: {
   const cleanHook = safeHook;
 
   if (format === "carousel") {
+    const closingCarousel =
+      targetLanguage === "pt"
+        ? includeLeadMagnet
+          ? `Comente "${leadMagnetKeyword}" abaixo e envio o documento completo em PDF por mensagem privada.`
+          : `Qual desses passos você aplicaria primeiro em ${cleanTopic}? Conte nos comentários.`
+        : targetLanguage === "en"
+        ? includeLeadMagnet
+          ? `Comment "${leadMagnetKeyword}" below and I'll send you the complete PDF playbook via DM.`
+          : `Which of these steps would you apply first in ${cleanTopic}? Share below.`
+        : includeLeadMagnet
+        ? `Comenta "${leadMagnetKeyword}" abajo y te comparto el documento de trabajo completo en PDF por mensaje privado.`
+        : `¿Cuál de estos pasos aplicarías primero en ${cleanTopic}? Te leo en los comentarios.`;
+
+    const ctaSlideTitle =
+      targetLanguage === "pt"
+        ? includeLeadMagnet
+          ? "Quer o Guia Completo em PDF?"
+          : "Qual passo você aplica primeiro?"
+        : targetLanguage === "en"
+        ? includeLeadMagnet
+          ? "Want the Full PDF Playbook?"
+          : "Which step will you apply first?"
+        : includeLeadMagnet
+        ? "¿Quieres la Guía Completa en PDF?"
+        : "¿Cómo lo manejas en tu equipo?";
+
+    const ctaSlideBullets =
+      targetLanguage === "pt"
+        ? includeLeadMagnet
+          ? [`Comente "${leadMagnetKeyword}" neste post`, "Enviamos diretamente por mensagem privada"]
+          : ["Compartilhe sua experiência abaixo", "Salve este carrossel para consultar depois"]
+        : targetLanguage === "en"
+        ? includeLeadMagnet
+          ? [`Comment "${leadMagnetKeyword}" on this post`, "We'll send it directly via DM"]
+          : ["Share your perspective below", "Save this carousel for later"]
+        : includeLeadMagnet
+        ? [`Comenta "${leadMagnetKeyword}" en esta publicación`, "Te la enviamos directamente por mensaje privado"]
+        : ["¿Cuál de estos pasos aplicarías primero?", "Te leo abajo"];
+
     return {
-      title: `Guía Maestra de ${cleanTopic}: El Framework en 4 Pasos`,
+      title:
+        targetLanguage === "pt"
+          ? `Guia Prático de ${cleanTopic}: Framework em 4 Passos`
+          : targetLanguage === "en"
+          ? `${cleanTopic} Playbook: 4-Step Framework`
+          : `Guía Maestra de ${cleanTopic}: El Framework en 4 Pasos`,
       hook: cleanHook,
       content: `${cleanHook}
 
-La mayoría de los profesionales en ${cleanTopic} intentan resolver los problemas con métodos obsoletos que ya no funcionan hoy.
+${
+  targetLanguage === "pt"
+    ? `A maioria dos profissionais em ${cleanTopic} tenta resolver problemas com métodos que não funcionam mais.\n\nNeste carrossel mostramos o framework passo a passo para dominar ${cleanTopic} com clareza e consistência.\n\nDeslize para ver o guia completo.`
+    : targetLanguage === "en"
+    ? `Most teams in ${cleanTopic} still rely on outdated playbooks that stall results.\n\nThis carousel breaks down the step-by-step framework to master ${cleanTopic} with predictable execution.\n\nSwipe through for the full breakdown.`
+    : `La mayoría de los profesionales en ${cleanTopic} intentan resolver los problemas con métodos obsoletos que ya no funcionan hoy.\n\nEn este carrusel te revelamos el framework paso a paso para dominar ${cleanTopic} con una metodología clara, predecible y orientada a resultados reales.\n\nDesliza para ver la guía completa.`
+}
 
-En este carrusel te revelamos el framework paso a paso para dominar ${cleanTopic} con una metodología clara, predecible y orientada a resultados reales.
-
-Desliza para ver la guía completa.
-
-Comenta "${leadMagnetKeyword}" abajo y te comparto el documento de trabajo completo en PDF por mensaje privado.`,
+${closingCarousel}`,
       slides: [
         {
           slideNumber: 1,
           isCover: true,
-          title: `El Framework Definitivo de ${cleanTopic}`,
-          subtitle: "De la frustración a resultados predecibles y de alto impacto",
-          content: ["Guía paso a paso", "Metodología de Autoridad"],
-          footerText: "Desliza para continuar →",
+          title:
+            targetLanguage === "pt"
+              ? `O Framework de ${cleanTopic}`
+              : targetLanguage === "en"
+              ? `The ${cleanTopic} Framework`
+              : `El Framework Definitivo de ${cleanTopic}`,
+          subtitle:
+            targetLanguage === "pt"
+              ? "Da tentativa e erro a resultados previsíveis"
+              : targetLanguage === "en"
+              ? "From guesswork to predictable outcomes"
+              : "De la frustración a resultados predecibles y de alto impacto",
+          content:
+            targetLanguage === "pt"
+              ? ["Guia passo a passo", "Metodologia Prática"]
+              : targetLanguage === "en"
+              ? ["Step-by-step guide", "Actionable methodology"]
+              : ["Guía paso a paso", "Metodología de Autoridad"],
+          footerText:
+            targetLanguage === "pt"
+              ? "Deslize para continuar →"
+              : targetLanguage === "en"
+              ? "Swipe to continue →"
+              : "Desliza para continuar →",
         },
         {
           slideNumber: 2,
-          title: `El Gran Error en ${cleanTopic}`,
-          content: [
-            "Aplicar tácticas tradicionales desactualizadas",
-            "No medir métricas reales de impacto y retorno",
-            "Falta de consistencia y diferenciación en el mercado",
-          ],
-          footerText: "Paso 1: El Diagnóstico",
+          title:
+            targetLanguage === "pt"
+              ? `O Erro Comum em ${cleanTopic}`
+              : targetLanguage === "en"
+              ? `The Common Mistake in ${cleanTopic}`
+              : `El Gran Error en ${cleanTopic}`,
+          content:
+            targetLanguage === "pt"
+              ? ["Aplicar táticas desatualizadas", "Não medir impacto real", "Falta de consistência semanal"]
+              : targetLanguage === "en"
+              ? ["Applying outdated tactics", "Not tracking real impact", "Lack of weekly consistency"]
+              : [
+                  "Aplicar tácticas tradicionales desactualizadas",
+                  "No medir métricas reales de impacto y retorno",
+                  "Falta de consistencia y diferenciación en el mercado",
+                ],
+          footerText:
+            targetLanguage === "pt" ? "Passo 1: Diagnóstico" : targetLanguage === "en" ? "Step 1: Diagnosis" : "Paso 1: El Diagnóstico",
         },
         {
           slideNumber: 3,
-          title: "El Nuevo Enfoque Estratégico",
-          content: [
-            "1. Diagnóstico preciso de la situación actual",
-            "2. Optimización basada en datos comprobados",
-            "3. Multiplicar resultados con procesos estandarizados",
-          ],
-          footerText: "Paso 2: La Metodología",
+          title:
+            targetLanguage === "pt"
+              ? "A Nova Abordagem Estratégica"
+              : targetLanguage === "en"
+              ? "The New Strategic Approach"
+              : "El Nuevo Enfoque Estratégico",
+          content:
+            targetLanguage === "pt"
+              ? ["1. Diagnóstico preciso do cenário atual", "2. Otimização orientada por dados", "3. Processos repetíveis"]
+              : targetLanguage === "en"
+              ? ["1. Accurate baseline diagnosis", "2. Data-backed iteration", "3. Repeatable execution systems"]
+              : [
+                  "1. Diagnóstico preciso de la situación actual",
+                  "2. Optimización basada en datos comprobados",
+                  "3. Multiplicar resultados con procesos estandarizados",
+                ],
+          footerText:
+            targetLanguage === "pt" ? "Passo 2: Metodologia" : targetLanguage === "en" ? "Step 2: Methodology" : "Paso 2: La Metodología",
         },
         {
           slideNumber: 4,
-          title: "Implementación en 3 Fases",
-          content: [
-            "Fase 1: Auditoría y corrección de fricciones",
-            "Fase 2: Ejecución estructurada sin atajos",
-            "Fase 3: Escala predecible y retención a largo plazo",
-          ],
-          footerText: "Paso 3: Ejecución",
+          title:
+            targetLanguage === "pt"
+              ? "Implementação em 3 Fases"
+              : targetLanguage === "en"
+              ? "3-Phase Implementation"
+              : "Implementación en 3 Fases",
+          content:
+            targetLanguage === "pt"
+              ? ["Fase 1: Auditoria e correção", "Fase 2: Execução estruturada", "Fase 3: Escala previsível"]
+              : targetLanguage === "en"
+              ? ["Phase 1: Audit and fix friction", "Phase 2: Structured execution", "Phase 3: Predictable scale"]
+              : [
+                  "Fase 1: Auditoría y corrección de fricciones",
+                  "Fase 2: Ejecución estructurada sin atajos",
+                  "Fase 3: Escala predecible y retención a largo plazo",
+                ],
+          footerText:
+            targetLanguage === "pt" ? "Passo 3: Execução" : targetLanguage === "en" ? "Step 3: Execution" : "Paso 3: Ejecución",
         },
         {
           slideNumber: 5,
           isCta: true,
-          title: "¿Quieres la Guía Completa en PDF?",
-          subtitle: "Recibe la plantilla de trabajo lista para aplicar",
-          content: [
-            `Comenta "${leadMagnetKeyword}" en esta publicación`,
-            "Te la enviamos directamente por mensaje privado",
-          ],
-          footerText: "Recurso Exclusivo",
+          title: ctaSlideTitle,
+          subtitle:
+            targetLanguage === "pt"
+              ? includeLeadMagnet
+                ? "Receba o modelo pronto para aplicar"
+                : "Compartilhe sua visão nos comentários"
+              : targetLanguage === "en"
+              ? includeLeadMagnet
+                ? "Get the ready-to-use template"
+                : "Share your take in the comments"
+              : includeLeadMagnet
+              ? "Recibe la plantilla de trabajo lista para aplicar"
+              : "Comparte tu perspectiva en los comentarios",
+          content: ctaSlideBullets,
+          footerText:
+            targetLanguage === "pt" ? "Vamos conversar" : targetLanguage === "en" ? "Let's discuss" : includeLeadMagnet ? "Recurso Exclusivo" : "Conversemos",
         },
       ],
-      suggestedHashtags: [`#${topicTag}`, `#${words[0] || 'Estrategia'}`, "#Innovacion", "#Liderazgo"],
+      suggestedHashtags: [`#${topicTag}`, `#${words[0] || "Estrategia"}`, targetLanguage === "en" ? "#Leadership" : "#Liderazgo"],
     };
   }
 
   if (format === "image") {
+    const closingImage =
+      targetLanguage === "pt"
+        ? includeLeadMagnet
+          ? `Comente "${leadMagnetKeyword}" abaixo e envio o recurso completo em PDF por mensagem.`
+          : `Qual desses 3 pontos faz mais diferença hoje em ${cleanTopic}?`
+        : targetLanguage === "en"
+        ? includeLeadMagnet
+          ? `Comment "${leadMagnetKeyword}" below and I'll send the full PDF resource.`
+          : `Which of these 3 levers matters most for your team in ${cleanTopic}?`
+        : includeLeadMagnet
+        ? `Comenta "${leadMagnetKeyword}" abajo y te comparto el recurso completo en PDF sin costo.`
+        : `¿Cuál de estos 3 pilares priorizarías hoy en ${cleanTopic}?`;
+
+    const imageBody =
+      targetLanguage === "pt"
+        ? `Em ${cleanTopic}, a diferença entre liderar e ficar para trás está em ter um método claro:\n\n1. Clareza de objetivo: foque nas alavancas de maior impacto.\n2. Execução consistente: priorize sistemas em vez de improviso.\n3. Resultados mensuráveis: ajuste com base em dados reais.\n\nConfira a imagem anexa para aplicar esse framework no seu dia a dia.`
+        : targetLanguage === "en"
+        ? `In ${cleanTopic}, the gap between leaders and laggards comes down to a repeatable method:\n\n1. Clear focus: prioritize the highest-leverage actions.\n2. Consistent execution: trust systems over improvisation.\n3. Measurable outcomes: adjust using real performance data.\n\nCheck the attached visual to apply this framework today.`
+        : `En el sector de ${cleanTopic}, la diferencia entre quienes lideran el mercado y quienes se quedan atrás radica en tener un método comprobado:\n\n1. Claridad de objetivo: Identificar las palancas de mayor impacto en ${cleanTopic}.\n2. Ejecución consistente: Priorizar sistemas sobre la improvisación diaria.\n3. Resultados medibles: Ajustar con base en métricas reales de desempeño.\n\nRevisa la infografía adjunta para aplicar este framework en tu día a día.`;
+
     return {
-      title: `El Nuevo Paradigma en ${cleanTopic}`,
+      title:
+        targetLanguage === "pt"
+          ? `O Novo Padrão em ${cleanTopic}`
+          : targetLanguage === "en"
+          ? `The New Standard in ${cleanTopic}`
+          : `El Nuevo Paradigma en ${cleanTopic}`,
       hook: cleanHook,
-      content: `${cleanHook}
-
-En el sector de ${cleanTopic}, la diferencia entre quienes lideran el mercado y quienes se quedan atrás radica en tener un método comprobado:
-
-1. Claridad de objetivo: Identificar las palancas de mayor impacto en ${cleanTopic}.
-2. Ejecución consistente: Priorizar sistemas sobre la improvisación diaria.
-3. Resultados medibles: Ajustar con base en métricas reales de desempeño.
-
-Revisa la infografía adjunta para aplicar este framework en tu día a día.
-
-Comenta "${leadMagnetKeyword}" abajo y te comparto el recurso completo en PDF sin costo.`,
+      content: `${cleanHook}\n\n${imageBody}\n\n${closingImage}`,
       imagePrompt: `Clean, modern visual breakdown infographic about ${cleanTopic}, minimal executive palette, high-contrast typography, crisp lighting, 8k photorealistic.`,
-      suggestedHashtags: [`#${topicTag}`, `#${words[0] || 'Tendencias'}`, "#Estrategia"],
+      suggestedHashtags: [`#${topicTag}`, `#${words[0] || "Tendencias"}`, targetLanguage === "en" ? "#Strategy" : "#Estrategia"],
     };
   }
 

@@ -7,6 +7,15 @@ export const NON_WESTERN_REGEX =
 export const VIETNAMESE_CHARS_REGEX =
   /[đĐơƠưƯăĂệỆộỘếẾủỦữỮảẢắẮằẰẳẲẵẴặẶốỐồỒổỔỗỖớỚờỜởỞỡỠợỢứỨừỪửỬữỮựỰ]/;
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesTokenBoundary(text: string, token: string): boolean {
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(token)}(?![\\p{L}\\p{N}])`, "iu");
+  return pattern.test(text);
+}
+
 export function isNonWestern(text: string): boolean {
   if (!text) return false;
   return CYRILLIC_REGEX.test(text) || NON_WESTERN_REGEX.test(text) || VIETNAMESE_CHARS_REGEX.test(text);
@@ -242,7 +251,7 @@ export function isJobRelatedPost(text: string, headline: string = ""): boolean {
     "estou aberto a novas oportunidades",
     "estou aberta a novas oportunidades",
     "aberto a novas oportunidades",
-    "aberta a nuevas oportunidades",
+    "aberta a novas oportunidades",
     "buscando recolocação",
     "em busca de recolocação",
     "em busca de recolocacao",
@@ -273,7 +282,7 @@ export function isFreelanceOrServiceSpam(text: string, headline: string = ""): b
   // 1. Detección de moneda de regiones de gig spam (Rupias indias) o esquemas de ingresos
   if (
     lower.includes("₹") ||
-    lower.includes("inr") ||
+    matchesTokenBoundary(lower, "inr") ||
     lower.includes("earning potential") ||
     lower.includes("learnandearn") ||
     lower.includes("#learnandearn") ||
@@ -378,10 +387,10 @@ export function isNonTargetGeography(text: string, headline: string = ""): boole
   // Monedas de regiones con alto volumen de gig spam
   if (
     lower.includes("₹") ||
-    lower.includes("inr") ||
-    lower.includes("aed") ||
-    lower.includes("pkr") ||
-    lower.includes("bdt")
+    matchesTokenBoundary(lower, "inr") ||
+    matchesTokenBoundary(lower, "aed") ||
+    matchesTokenBoundary(lower, "pkr") ||
+    matchesTokenBoundary(lower, "bdt")
   ) {
     return true;
   }
@@ -451,7 +460,7 @@ export function isNonTargetGeography(text: string, headline: string = ""): boole
   ];
 
   for (const loc of excludedLocations) {
-    if (lower.includes(loc)) {
+    if (matchesTokenBoundary(lower, loc)) {
       return true;
     }
   }

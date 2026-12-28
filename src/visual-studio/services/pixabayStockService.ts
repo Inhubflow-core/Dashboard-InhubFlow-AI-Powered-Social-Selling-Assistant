@@ -98,9 +98,14 @@ export function createPixabayStockService(
     },
 
     async importPhoto(photo: StockPhoto): Promise<AssetRef> {
+      const rawUrl = photo.preview_url || photo.thumb_url
+      const proxiedUrl =
+        rawUrl && !rawUrl.startsWith('/api/') && !rawUrl.startsWith('data:') && !rawUrl.startsWith('blob:')
+          ? `/api/proxy-image?url=${encodeURIComponent(rawUrl)}`
+          : rawUrl
       const ref: AssetRef = {
         id: newId(),
-        url: photo.preview_url,
+        url: proxiedUrl,
         thumbUrl: photo.thumb_url,
         width: photo.width,
         height: photo.height,

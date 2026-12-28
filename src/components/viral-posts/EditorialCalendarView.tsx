@@ -28,6 +28,15 @@ import { Link } from "@/i18n/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import VisualStudioModal from "./VisualStudioModal";
 
+function toLocalDateKey(input?: string | Date | null): string {
+  if (!input) return "";
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 export default function EditorialCalendarView({
   onTabChange,
@@ -83,7 +92,7 @@ export default function EditorialCalendarView({
       setScheduleEditTime(`${hours}:${minutes}`);
     } else {
       const tomorrow = new Date(Date.now() + 86400000);
-      setScheduleEditDate(tomorrow.toISOString().split("T")[0]);
+      setScheduleEditDate(toLocalDateKey(tomorrow));
       setScheduleEditTime("09:30");
     }
     setScheduleSaveSuccess(false);
@@ -103,10 +112,13 @@ export default function EditorialCalendarView({
     if (!selectedPostDetails || !scheduleEditDate || !scheduleEditTime) return;
     const newScheduledAt = new Date(`${scheduleEditDate}T${scheduleEditTime}:00`).toISOString();
     updatePost(selectedPostDetails.id, {
+      content: editContentText,
       scheduledAt: newScheduledAt,
       status: "scheduled",
     });
-    setSelectedPostDetails((prev) => prev ? { ...prev, scheduledAt: newScheduledAt, status: "scheduled" } : null);
+    setSelectedPostDetails((prev) =>
+      prev ? { ...prev, content: editContentText, scheduledAt: newScheduledAt, status: "scheduled" } : null
+    );
     setScheduleSaveSuccess(true);
     setTimeout(() => setScheduleSaveSuccess(false), 3000);
   };
@@ -144,6 +156,7 @@ export default function EditorialCalendarView({
           account_id: selectedPostDetails.targetAccountId,
           text: effectiveContent,
           attachments,
+          firstComment: selectedPostDetails.firstComment?.trim() || undefined,
         }),
       });
 
@@ -360,12 +373,17 @@ export default function EditorialCalendarView({
   const handleDropOnDay = (dateKey: string) => {
     if (!draggedPostId) return;
     const post = posts.find((p) => p.id === draggedPostId);
-    let timePart = "09:30:00.000Z";
-    if (post?.scheduledAt && post.scheduledAt.includes("T")) {
-      const parts = post.scheduledAt.split("T");
-      if (parts[1]) timePart = parts[1];
+    let hours = 9;
+    let minutes = 30;
+    if (post?.scheduledAt) {
+      const prevDate = new Date(post.scheduledAt);
+      if (!Number.isNaN(prevDate.getTime())) {
+        hours = prevDate.getHours();
+        minutes = prevDate.getMinutes();
+      }
     }
-    const newScheduledDate = `${dateKey}T${timePart}`;
+    const [year, month, day] = dateKey.split("-").map(Number);
+    const newScheduledDate = new Date(year, (month || 1) - 1, day || 1, hours, minutes, 0, 0).toISOString();
     updatePost(draggedPostId, {
       scheduledAt: newScheduledDate,
       status: "scheduled",
@@ -564,8 +582,8 @@ export default function EditorialCalendarView({
             <div className="grid grid-cols-7 gap-px bg-gray-200 dark:bg-gray-800">
               {calendarMonthDays.map((cell, idx) => {
                 const dayPosts = filteredPosts.filter((p) => {
-                  if (!p.scheduledAt) return false;
-                  return p.scheduledAt.startsWith(cell.dateKey);
+                  const targetDate = p.scheduledAt || (p.status === "published" ? p.publishedAt : undefined);
+                  return toLocalDateKey(targetDate) === cell.dateKey;
                 });
                 const isDropTarget = dragOverDateKey === cell.dateKey;
 
@@ -659,8 +677,8 @@ export default function EditorialCalendarView({
                               }`}
                             ></span>
                             <span className="font-bold text-xs opacity-75 shrink-0">
-                              {post.scheduledAt
-                                ? new Date(post.scheduledAt).toLocaleTimeString([], {
+                              {post.scheduledAt || post.publishedAt
+                                ? new Date(post.scheduledAt || post.publishedAt || "").toLocaleTimeString([], {
                                     hour: "2-digit",
                                     minute: "2-digit",
                                   })
@@ -717,8 +735,8 @@ export default function EditorialCalendarView({
               >
             {currentWeekDays.map((day) => {
               const dayPosts = filteredPosts.filter((p) => {
-                if (!p.scheduledAt) return false;
-                return p.scheduledAt.startsWith(day.dateKey);
+                const targetDate = p.scheduledAt || (p.status === "published" ? p.publishedAt : undefined);
+                return toLocalDateKey(targetDate) === day.dateKey;
               });
               const isDropTarget = dragOverDateKey === day.dateKey;
 
@@ -822,8 +840,8 @@ export default function EditorialCalendarView({
 
                         <div className="mt-2 flex items-center justify-between text-xs text-gray-400 border-t border-gray-300 dark:border-gray-700 pt-1.5">
                           <span>
-                            {post.scheduledAt
-                              ? new Date(post.scheduledAt).toLocaleTimeString([], {
+                            {post.scheduledAt || post.publishedAt
+                              ? new Date(post.scheduledAt || post.publishedAt || "").toLocaleTimeString([], {
                                   hour: "2-digit",
                                   minute: "2-digit",
                                 })
@@ -1185,7 +1203,14 @@ export default function EditorialCalendarView({
         <VisualStudioModal
           isOpen={showVisualStudio}
           onClose={() => setShowVisualStudio(false)}
-          initialText={selectedPostDetails.title || selectedPostDetails.content}
+          initialTitle={selectedPostDetails.title}
+          initialSubtitle={editContentText || selectedPostDetails.content}
+          initialText={editContentText || selectedPostDetails.title || selectedPostDetails.content}
+          initialSlides={selectedPostDetails.carouselSlides}
+          authorName={
+            selectedPostDetails.carouselTheme?.authorName ||
+            accountsList.find((acc) => acc.id === selectedPostDetails.targetAccountId)?.name
+          }
           mode={visualStudioMode}
           aspectRatio="4:5"
           onApplyImage={(dataUrl) => {
@@ -1193,12 +1218,20 @@ export default function EditorialCalendarView({
               format: "image",
               coverImage: dataUrl,
               mediaUrl: dataUrl,
+              carouselPdfUrl: undefined,
+              carouselPageCount: undefined,
+              carouselThumbnail: undefined,
+              carouselSlides: undefined,
             });
             setSelectedPostDetails((prev) => prev ? {
               ...prev,
               format: "image",
               coverImage: dataUrl,
               mediaUrl: dataUrl,
+              carouselPdfUrl: undefined,
+              carouselPageCount: undefined,
+              carouselThumbnail: undefined,
+              carouselSlides: undefined,
             } : null);
             setShowVisualStudio(false);
           }}
@@ -1208,6 +1241,8 @@ export default function EditorialCalendarView({
               carouselPdfUrl: result.pdfDataUrl,
               carouselPageCount: result.pageCount,
               carouselThumbnail: result.thumbnail,
+              coverImage: undefined,
+              mediaUrl: undefined,
             });
             setSelectedPostDetails((prev) => prev ? {
               ...prev,
@@ -1215,6 +1250,8 @@ export default function EditorialCalendarView({
               carouselPdfUrl: result.pdfDataUrl,
               carouselPageCount: result.pageCount,
               carouselThumbnail: result.thumbnail,
+              coverImage: undefined,
+              mediaUrl: undefined,
             } : null);
             setShowVisualStudio(false);
           }}
