@@ -114,6 +114,31 @@ export interface VisualStudioModalProps {
   onApplyCarousel?: (result: { pdfDataUrl: string; pageCount: number; thumbnail: string }) => void;
 }
 
+function extractStockKeywords(raw?: string): string {
+  const stopwords = new Set([
+    "para", "como", "esta", "este", "esto", "pero", "porque", "cuando", "donde",
+    "sobre", "entre", "desde", "hasta", "todos", "todas", "todo", "toda", "solo",
+    "más", "mas", "muy", "también", "tambien", "hacer", "hace", "puede", "pueden",
+    "tener", "tiene", "tienen", "eres", "somos", "estás", "estas", "estar", "está",
+    "nuestro", "nuestra", "tu", "tus", "sus", "con", "sin", "por", "del", "las",
+    "los", "una", "uno", "unos", "unas", "que", "qué", "cómo", "cual", "cuál",
+    "the", "and", "for", "that", "this", "with", "from", "your", "have", "will",
+    "what", "when", "where", "how", "why", "who", "are", "was", "were", "into",
+    "about", "more", "most", "just", "only", "can", "you", "our", "they", "them",
+    "uma", "com", "sem", "pela", "pelo", "mais", "como", "para", "sobre", "entre",
+    "isso", "isto", "esse", "essa", "seu", "sua", "seus", "suas", "dos", "das",
+  ]);
+  const words = String(raw || "")
+    .replace(/[*_`#>\[\](){}"'.,!?:;|\\/—–-]+/g, " ")
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 4 && !stopwords.has(w) && !/^\d+$/.test(w));
+
+  const unique = Array.from(new Set(words)).slice(0, 3);
+  return unique.length > 0 ? unique.join(" ") : "business modern office";
+}
+
 function createStudioTextbox(params: {
   name: string;
   left: number;
@@ -270,6 +295,7 @@ export default function VisualStudioModal({
 }: VisualStudioModalProps) {
   const { isSuperAdmin, currentUser } = useAuth();
   const editorRef = useRef<EditorHandle>(null);
+  const autoStockAppliedRef = useRef<string | null>(null);
   
   // 3 Tamaños Principales Oficiales de Publicación en LinkedIn (recupera borrador previo si existe)
   const [aspectRatio, setAspectRatio] = useState<LinkedInAspectRatio>(() => {
@@ -708,6 +734,76 @@ export default function VisualStudioModal({
       cleanup?.();
     };
   }, [isOpen]);
+
+  // Pre-cargar automáticamente un fondo de Stock gratuito (Pixabay/Curado) al abrir desde un post (costo $0 de IA)
+  useEffect(() => {
+    if (!isOpen) return;
+    const hasPostContext = Boolean(initialTitle?.trim() || initialText?.trim() || initialImagePrompt?.trim());
+    if (!hasPostContext) return;
+
+    const contextKey = `${docKey}|${initialTitle || ""}|${initialImagePrompt || ""}|${mode}`;
+    if (autoStockAppliedRef.current === contextKey) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const engine = editorRef.current?.getEngine?.();
+      const doc = engine?.getDocument?.();
+      if (cancelled || !engine || !doc?.pages?.length) return;
+
+      const pagesNeedingBg = doc.pages.filter((p: any) => p?.background?.type !== "image");
+      if (pagesNeedingBg.length === 0) {
+        autoStockAppliedRef.current = contextKey;
+        return;
+      }
+
+      const query = extractStockKeywords(
+        initialImagePrompt || initialTitle || initialSubtitle || initialText
+      );
+
+      try {
+        let res = await fetch(
+          `/api/pixabay?resource=photos&q=${encodeURIComponent(query)}&per_page=8`
+        );
+        let data = res.ok ? await res.json() : null;
+        let items: Array<{ regularUrl?: string; previewUrl?: string }> = Array.isArray(data?.items)
+          ? data.items
+          : [];
+
+        if (items.length === 0) {
+          res = await fetch(
+            `/api/pixabay?resource=photos&q=${encodeURIComponent("business modern office")}&per_page=8`
+          );
+          data = res.ok ? await res.json() : null;
+          items = Array.isArray(data?.items) ? data.items : [];
+        }
+
+        if (cancelled || items.length === 0) return;
+
+        pagesNeedingBg.forEach((page: any, idx: number) => {
+          const picked = items[idx % items.length];
+          const rawUrl = picked?.regularUrl || picked?.previewUrl;
+          if (!rawUrl) return;
+          const proxiedUrl = rawUrl.startsWith("/api/")
+            ? rawUrl
+            : `/api/proxy-image?url=${encodeURIComponent(rawUrl)}`;
+          engine.pages.setBackground(page.id, {
+            type: "image",
+            src: proxiedUrl,
+            fit: "cover",
+          });
+        });
+
+        autoStockAppliedRef.current = contextKey;
+      } catch (err) {
+        console.warn("[VisualStudio] No se pudo pre-cargar imagen de stock:", err);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, docKey, initialTitle, initialSubtitle, initialText, initialImagePrompt, mode]);
 
   // Helper to extract high-res PNG data URL from active canvas
   const getRenderedImageDataUrl = useCallback((): string | null => {

@@ -6,7 +6,7 @@ import {
   Sparkles,
   Wallpaper,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useDocument, useEditor, useEditorState } from "../context";
 import type { PanelProps } from "../panels/registry";
 import ed from "../chrome/ed.module.css";
@@ -46,7 +46,6 @@ const POST_QUICK_PROMPTS = [
 ];
 
 const sessionGalleryStore = new Map<string, AiGeneratedItem[]>();
-const autoTriggeredKeys = new Set<string>();
 
 function detectAspectRatio(width: number, height: number): AiAspectRatio {
   if (!width || !height) return "4:5";
@@ -86,17 +85,6 @@ export function AiImageTab({ close: _close }: PanelProps) {
       meta?.postText?.trim() ||
       meta?.postImagePrompt?.trim()
   );
-
-  const contextKey = useMemo(() => {
-    const raw = [
-      sessionKey,
-      meta?.postTitle || "",
-      meta?.postSubtitle || "",
-      meta?.postImagePrompt || "",
-      doc.pages.length,
-    ].join("|");
-    return raw;
-  }, [sessionKey, meta?.postTitle, meta?.postSubtitle, meta?.postImagePrompt, doc.pages.length]);
 
   const pageSize = editor.pageSizeOf(activePageId);
   const aspectRatio = detectAspectRatio(pageSize.width, pageSize.height);
@@ -286,19 +274,6 @@ export function AiImageTab({ close: _close }: PanelProps) {
       setGeneratingLabel(null);
     }
   }, [doc.pages, generateSingle, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]);
-
-  // Opción 2: Generación automática al abrir la pestaña "Crear con IA" cuando hay contexto de post
-  useEffect(() => {
-    if (!hasPostContext) return;
-    if (autoTriggeredKeys.has(contextKey)) return;
-    autoTriggeredKeys.add(contextKey);
-
-    if (isCarousel) {
-      void generateCarouselSet();
-    } else {
-      void generateSingle();
-    }
-  }, [hasPostContext, contextKey, isCarousel, generateCarouselSet, generateSingle]);
 
   const quickPrompts = aspectRatio === "4:1" ? BANNER_QUICK_PROMPTS : POST_QUICK_PROMPTS;
   const styleLabelMap = useMemo(

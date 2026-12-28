@@ -836,3 +836,41 @@
   background: var(--ed-surface-2);
   color: #0077cc;
 }
+
+/* Stock photo 1-click "Usar como fondo" overlay */
+.stockTileWrap {
+  position: relative;
+}
+
+.stockBgBtn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8);
+  color: #ffffff;
+  font: 600 10px / 1 var(--font-sans);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ed-dur), background var(--ed-dur);
+  backdrop-filter: blur(4px);
+}
+
+.stockTileWrap:hover .stockBgBtn,
+.stockBgBtn:focus-visible {
+  opacity: 1;
+}
+
+.stockBgBtn:hover:not(:disabled) {
+  background: #0099ff;
+}
+
+.stockBgBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

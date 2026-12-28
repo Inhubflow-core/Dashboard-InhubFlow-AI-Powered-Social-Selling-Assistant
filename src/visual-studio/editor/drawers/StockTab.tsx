@@ -1,10 +1,11 @@
+import { Wallpaper } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { isApiError } from '@visual-studio/lib/api'
 import { safeGetItem, safeSetItem } from '@visual-studio/lib/storage'
 import type { AssetRef } from '@visual-studio/types/adapter'
 import type { StockPhoto, StockProviders, StockSkipped } from '@visual-studio/types/api'
 import { I } from '../chrome/icons'
-import { useEditor } from '../context'
+import { useEditor, useEditorState } from '../context'
 import { useAsyncList } from '../hooks/useAsyncList'
 import { useDebounced } from '../hooks/useDebounced'
 import type { PanelProps } from '../panels/registry'
@@ -14,6 +15,25 @@ import styles from './Drawers.module.css'
 
 const STOCK_TAB_KEY = 'doory.stock.tab'
 const ALL = 'all'
+
+function extractStockKeywords(raw?: string): string {
+  const stopwords = new Set([
+    'para', 'como', 'esta', 'este', 'esto', 'pero', 'porque', 'cuando', 'donde',
+    'sobre', 'entre', 'desde', 'hasta', 'todos', 'todas', 'todo', 'toda', 'solo',
+    'mas', 'muy', 'tambien', 'hacer', 'hace', 'puede', 'pueden', 'tener', 'tiene',
+    'tienen', 'eres', 'somos', 'estas', 'estar', 'nuestro', 'nuestra', 'with',
+    'from', 'that', 'this', 'your', 'have', 'will', 'what', 'when', 'where',
+    'about', 'more', 'most', 'just', 'only', 'they', 'them', 'into', 'uma',
+    'pela', 'pelo', 'mais', 'isso', 'isto', 'esse', 'essa', 'seus', 'suas',
+  ])
+  const words = String(raw || '')
+    .replace(/[*_`#>\[\](){}"'.,!?:;|\\/—–-]+/g, ' ')
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 4 && !stopwords.has(w) && !/^\d+$/.test(w))
+  return Array.from(new Set(words)).slice(0, 3).join(' ')
+}
 
 /** Which source tab to open: the one used last in this browser when it is still offered, else the server's default. */
 function initialSource(info: StockProviders): string {
@@ -34,10 +54,13 @@ function stockFailure(error: unknown, label: string | null): string {
  *  imported photo another way (e.g. as the page background) instead of adding it to the page. */
 export function StockTab({ close, onPick }: PanelProps & { onPick?: (ref: AssetRef) => void }) {
   const editor = useEditor()
+  const activePageId = useEditorState((s) => s.activePageId)
   const stock = editor.adapter.services.stock
   const [info, setInfo] = useState<StockProviders | null>(null)
   const [source, setSourceState] = useState('')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() =>
+    extractStockKeywords(editor.meta?.postTitle || editor.meta?.postSubtitle || '')
+  )
   const q = useDebounced(query.trim(), 300)
   const [importing, setImporting] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -80,7 +103,7 @@ export function StockTab({ close, onPick }: PanelProps & { onPick?: (ref: AssetR
       const cursor = source === ALL && current() ? cursors.current.pages.get(page) : undefined
       setFailure(null)
       try {
-        const res = await stock.search(q || 'nature', cursor ?? page, source || undefined)
+        const res = await stock.search(q || 'business', cursor ?? page, source || undefined)
         if (!current()) return { count: 0, next: null, previous: null, results: [] } // dropped by useAsyncList
         if (typeof res.next_page === 'string') cursors.current.pages.set(page + 1, res.next_page)
         const skipped = res.skipped ?? []
@@ -129,6 +152,22 @@ export function StockTab({ close, onPick }: PanelProps & { onPick?: (ref: AssetR
     }
   }
 
+  const setAsBackground = async (photo: StockPhoto, e: React.MouseEvent): Promise<void> => {
+    e.stopPropagation()
+    if (!stock) return
+    setImporting(photo.id)
+    setError(null)
+    try {
+      const ref = await stock.importPhoto(photo)
+      editor.pages.setBackground(activePageId, { type: 'image', src: ref.url, fit: 'cover' })
+      editor.toast('Fondo actualizado', 'info')
+    } catch (err) {
+      setError(isApiError(err) && err.isRateLimited ? t.imageDrawer.stockBusy(label(photo.provider), err.retryAfter) : t.imageDrawer.importFailed)
+    } finally {
+      setImporting(null)
+    }
+  }
+
   const tabs = info ? [...(info.all.length > 1 ? [ALL] : []), ...info.providers.map((p) => p.name)] : []
   // Credit the providers whose photos are on screen.
   const onScreen = new Set(photos.items.map((p) => p.provider))
@@ -165,24 +204,38 @@ export function StockTab({ close, onPick }: PanelProps & { onPick?: (ref: AssetR
       ) : null}
       <div className={styles.photos}>
         {photos.items.map((p, index) => (
-          <button
-            key={`${p.provider}:${p.id}:${index}`}
-            type="button"
-            className={styles.photo}
-            data-testid="stock-photo"
-            aria-label={t.imageDrawer.addPhoto(p.author)}
-            title={t.imageDrawer.photoByOn(p.author, label(p.provider))}
-            disabled={importing !== null}
-            onClick={() => void add(p)}
-          >
-            <img src={p.thumb_url} alt="" loading="lazy" draggable={false} />
-            {source === ALL ? (
-              <span className={styles.badge} data-testid="stock-badge">
-                {label(p.provider)}
-              </span>
+          <div key={`${p.provider}:${p.id}:${index}`} className={styles.stockTileWrap}>
+            <button
+              type="button"
+              className={styles.photo}
+              data-testid="stock-photo"
+              aria-label={t.imageDrawer.addPhoto(p.author)}
+              title={t.imageDrawer.photoByOn(p.author, label(p.provider))}
+              disabled={importing !== null}
+              onClick={() => void add(p)}
+            >
+              <img src={p.thumb_url} alt="" loading="lazy" draggable={false} />
+              {source === ALL ? (
+                <span className={styles.badge} data-testid="stock-badge">
+                  {label(p.provider)}
+                </span>
+              ) : null}
+              <span className={styles.credit}>{t.imageDrawer.photoByOn(p.author, label(p.provider))}</span>
+            </button>
+            {!onPick ? (
+              <button
+                type="button"
+                className={styles.stockBgBtn}
+                disabled={importing !== null}
+                title="Usar esta imagen como fondo de la página"
+                aria-label="Usar esta imagen como fondo"
+                onClick={(e) => void setAsBackground(p, e)}
+              >
+                <Wallpaper size={11} aria-hidden="true" />
+                <span>Fondo</span>
+              </button>
             ) : null}
-            <span className={styles.credit}>{t.imageDrawer.photoByOn(p.author, label(p.provider))}</span>
-          </button>
+          </div>
         ))}
       </div>
       {importing ? (
