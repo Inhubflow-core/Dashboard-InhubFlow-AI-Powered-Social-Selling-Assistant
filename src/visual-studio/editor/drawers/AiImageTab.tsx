@@ -45,6 +45,29 @@ const POST_QUICK_PROMPTS = [
   "Fondo abstracto tecnológico suave para colocar texto",
 ];
 
+const MAX_ATTEMPTS_PER_POST = 5;
+const ATTEMPTS_STORAGE_KEY = "inhubflow_ai_image_attempts_v1";
+
+function readAttemptsMap(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(ATTEMPTS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveAttemptsCount(postKey: string, count: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    const map = readAttemptsMap();
+    map[postKey] = count;
+    localStorage.setItem(ATTEMPTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
 const sessionGalleryStore = new Map<string, AiGeneratedItem[]>();
 
 function detectAspectRatio(width: number, height: number): AiAspectRatio {
@@ -86,6 +109,14 @@ export function AiImageTab({ close: _close }: PanelProps) {
       meta?.postImagePrompt?.trim()
   );
 
+  const postLimitKey = useMemo(
+    () =>
+      (meta?.postTitle || meta?.postText?.slice(0, 80) || meta?.id || "standalone")
+        .trim()
+        .toLowerCase(),
+    [meta?.postTitle, meta?.postText, meta?.id]
+  );
+
   const pageSize = editor.pageSizeOf(activePageId);
   const aspectRatio = detectAspectRatio(pageSize.width, pageSize.height);
   const isCarousel = doc.pages.length > 1;
@@ -95,6 +126,12 @@ export function AiImageTab({ close: _close }: PanelProps) {
   const [items, setItems] = useState<AiGeneratedItem[]>(
     () => sessionGalleryStore.get(sessionKey) || []
   );
+  const [attemptsUsed, setAttemptsUsed] = useState<number>(() => {
+    const map = readAttemptsMap();
+    return Math.min(MAX_ATTEMPTS_PER_POST, Number(map[postLimitKey] || 0));
+  });
+  const limitReached = attemptsUsed >= MAX_ATTEMPTS_PER_POST;
+  const remainingAttempts = Math.max(0, MAX_ATTEMPTS_PER_POST - attemptsUsed);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatingLabel, setGeneratingLabel] = useState<string | null>(null);
   const [regeneratingPageId, setRegeneratingPageId] = useState<string | null>(null);
@@ -139,6 +176,11 @@ export function AiImageTab({ close: _close }: PanelProps) {
 
   const generateSingle = useCallback(
     async (opts?: { overridePrompt?: string; overridePageId?: string; autoSlideIndex?: number }) => {
+      if (attemptsUsed >= MAX_ATTEMPTS_PER_POST) {
+        setError("Has alcanzado el límite máximo de 5 intentos IA para este post.");
+        return;
+      }
+
       const targetPageId = opts?.overridePageId || activePageId;
       const targetPage = doc.pages.find((p) => p.id === targetPageId);
       const slideText = targetPage ? extractPageTextSummary(targetPage) : { title: "", body: "" };
@@ -156,6 +198,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            postKey: postLimitKey,
             prompt: opts?.overridePrompt ?? (prompt.trim() || undefined),
             style,
             aspectRatio,
@@ -170,9 +213,24 @@ export function AiImageTab({ close: _close }: PanelProps) {
         });
 
         const data = await res.json();
+        if (res.status === 429 || data?.code === "AI_LIMIT_REACHED") {
+          setAttemptsUsed(MAX_ATTEMPTS_PER_POST);
+          saveAttemptsCount(postLimitKey, MAX_ATTEMPTS_PER_POST);
+          throw new Error(
+            data?.error || "Has alcanzado el límite máximo de 5 intentos IA para este post."
+          );
+        }
         if (!res.ok || !data?.success || !Array.isArray(data?.images) || data.images.length === 0) {
           throw new Error(data?.error || "No se pudo generar la imagen con IA.");
         }
+
+        const nextUsed =
+          typeof data?.usage?.used === "number"
+            ? Math.min(MAX_ATTEMPTS_PER_POST, data.usage.used)
+            : Math.min(MAX_ATTEMPTS_PER_POST, attemptsUsed + 1);
+        const nextRemaining = Math.max(0, MAX_ATTEMPTS_PER_POST - nextUsed);
+        setAttemptsUsed(nextUsed);
+        saveAttemptsCount(postLimitKey, nextUsed);
 
         const generated: AiGeneratedItem = {
           ...data.images[0],
@@ -186,7 +244,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
             src: generated.dataUrl,
             fit: "cover",
           });
-          editor.toast("Fondo del slide regenerado", "info");
+          editor.toast(`Fondo regenerado · quedan ${nextRemaining} de ${MAX_ATTEMPTS_PER_POST} intentos`, "info");
           const current = sessionGalleryStore.get(sessionKey) || [];
           const next = current.some((x) => x.pageId === opts.overridePageId)
             ? current.map((x) => (x.pageId === opts.overridePageId ? generated : x))
@@ -195,6 +253,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
         } else {
           const current = sessionGalleryStore.get(sessionKey) || [];
           persistItems([generated, ...current]);
+          editor.toast(`Imagen generada · quedan ${nextRemaining} de ${MAX_ATTEMPTS_PER_POST} intentos`, "info");
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error al generar la imagen.");
@@ -204,10 +263,15 @@ export function AiImageTab({ close: _close }: PanelProps) {
         setRegeneratingPageId(null);
       }
     },
-    [activePageId, doc.pages, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]
+    [attemptsUsed, postLimitKey, activePageId, doc.pages, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]
   );
 
   const generateCarouselSet = useCallback(async () => {
+    if (attemptsUsed >= MAX_ATTEMPTS_PER_POST) {
+      setError("Has alcanzado el límite máximo de 5 intentos IA para este post.");
+      return;
+    }
+
     if (doc.pages.length <= 1) {
       await generateSingle();
       return;
@@ -215,10 +279,10 @@ export function AiImageTab({ close: _close }: PanelProps) {
 
     setError(null);
     setIsGenerating(true);
-    setGeneratingLabel(`Generando set visual (${doc.pages.length} slides)...`);
+    setGeneratingLabel(`Generando set visual (${Math.min(doc.pages.length, 5)} slides)...`);
 
     try {
-      const slidesPayload = doc.pages.slice(0, 8).map((page, index) => {
+      const slidesPayload = doc.pages.slice(0, 5).map((page, index) => {
         const text = extractPageTextSummary(page);
         return {
           pageId: page.id,
@@ -232,6 +296,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          postKey: postLimitKey,
           prompt: prompt.trim() || undefined,
           style,
           aspectRatio,
@@ -247,9 +312,24 @@ export function AiImageTab({ close: _close }: PanelProps) {
       });
 
       const data = await res.json();
+      if (res.status === 429 || data?.code === "AI_LIMIT_REACHED") {
+        setAttemptsUsed(MAX_ATTEMPTS_PER_POST);
+        saveAttemptsCount(postLimitKey, MAX_ATTEMPTS_PER_POST);
+        throw new Error(
+          data?.error || "Has alcanzado el límite máximo de 5 intentos IA para este post."
+        );
+      }
       if (!res.ok || !data?.success || !Array.isArray(data?.images) || data.images.length === 0) {
         throw new Error(data?.error || "No se pudo generar el set de imágenes.");
       }
+
+      const nextUsed =
+        typeof data?.usage?.used === "number"
+          ? Math.min(MAX_ATTEMPTS_PER_POST, data.usage.used)
+          : Math.min(MAX_ATTEMPTS_PER_POST, attemptsUsed + 1);
+      const nextRemaining = Math.max(0, MAX_ATTEMPTS_PER_POST - nextUsed);
+      setAttemptsUsed(nextUsed);
+      saveAttemptsCount(postLimitKey, nextUsed);
 
       const generatedList: AiGeneratedItem[] = data.images;
       for (const img of generatedList) {
@@ -266,14 +346,17 @@ export function AiImageTab({ close: _close }: PanelProps) {
         (prev) => !generatedList.some((g) => g.pageId && g.pageId === prev.pageId)
       );
       persistItems([...generatedList, ...existing]);
-      editor.toast(`Set de ${generatedList.length} fondos aplicado al carrusel`, "info");
+      editor.toast(
+        `Set de ${generatedList.length} fondos aplicado · quedan ${nextRemaining} de ${MAX_ATTEMPTS_PER_POST} intentos`,
+        "info"
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al generar el carrusel.");
     } finally {
       setIsGenerating(false);
       setGeneratingLabel(null);
     }
-  }, [doc.pages, generateSingle, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]);
+  }, [attemptsUsed, postLimitKey, doc.pages, generateSingle, prompt, style, aspectRatio, meta, editor, sessionKey, persistItems]);
 
   const quickPrompts = aspectRatio === "4:1" ? BANNER_QUICK_PROMPTS : POST_QUICK_PROMPTS;
   const styleLabelMap = useMemo(
@@ -283,6 +366,36 @@ export function AiImageTab({ close: _close }: PanelProps) {
 
   return (
     <div className={styles.aiWrap}>
+      {/* Contador de intentos IA por post (máximo 5) */}
+      <div className={styles.aiQuotaBox}>
+        <div className={styles.aiQuotaRow}>
+          <span>Intentos IA (este post)</span>
+          <span
+            className={`${styles.aiQuotaCount} ${
+              limitReached
+                ? styles.aiQuotaMax
+                : attemptsUsed >= 4
+                ? styles.aiQuotaWarn
+                : ""
+            }`}
+          >
+            {attemptsUsed} / {MAX_ATTEMPTS_PER_POST}
+          </span>
+        </div>
+        <div className={styles.aiQuotaBar}>
+          <div
+            className={`${styles.aiQuotaFill} ${
+              limitReached
+                ? styles.aiQuotaMax
+                : attemptsUsed >= 4
+                ? styles.aiQuotaWarn
+                : ""
+            }`}
+            style={{ width: `${Math.min(100, (attemptsUsed / MAX_ATTEMPTS_PER_POST) * 100)}%` }}
+          />
+        </div>
+      </div>
+
       {/* Contexto detectado automáticamente desde el post */}
       {hasPostContext ? (
         <div className={styles.aiContextBox}>
@@ -353,7 +466,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
             <button
               type="button"
               className={`${ed.btn} ${ed.primary} ${styles.aiFullBtn}`}
-              disabled={isGenerating}
+              disabled={isGenerating || limitReached}
               onClick={() => void generateCarouselSet()}
             >
               {isGenerating ? (
@@ -364,24 +477,26 @@ export function AiImageTab({ close: _close }: PanelProps) {
               <span>
                 {isGenerating && generatingLabel
                   ? generatingLabel
-                  : `Generar set (${Math.min(doc.pages.length, 8)} slides)`}
+                  : limitReached
+                  ? "Límite alcanzado (5/5)"
+                  : `Generar set (${Math.min(doc.pages.length, 5)} slides)`}
               </span>
             </button>
             <button
               type="button"
               className={`${ed.btn} ${ed.ghost} ${styles.aiFullBtn}`}
-              disabled={isGenerating}
+              disabled={isGenerating || limitReached}
               onClick={() => void generateSingle()}
             >
               <Sparkles size={13} aria-hidden="true" />
-              <span>Solo esta página</span>
+              <span>Solo esta página ({remainingAttempts} disp.)</span>
             </button>
           </>
         ) : (
           <button
             type="button"
             className={`${ed.btn} ${ed.primary} ${styles.aiFullBtn}`}
-            disabled={isGenerating}
+            disabled={isGenerating || limitReached}
             onClick={() => void generateSingle()}
           >
             {isGenerating ? (
@@ -392,11 +507,19 @@ export function AiImageTab({ close: _close }: PanelProps) {
             <span>
               {isGenerating && generatingLabel
                 ? generatingLabel
-                : "Generar imagen IA"}
+                : limitReached
+                ? "Límite alcanzado (5/5)"
+                : `Generar imagen IA (${remainingAttempts} disp.)`}
             </span>
           </button>
         )}
       </div>
+
+      {limitReached ? (
+        <p className={styles.aiLimitNotice} role="status">
+          Límite de 5 intentos IA alcanzado para este post. Puedes elegir una foto en Stock photos o subir una en Uploads.
+        </p>
+      ) : null}
 
       {/* Estado de carga */}
       {isGenerating ? (
@@ -442,7 +565,7 @@ export function AiImageTab({ close: _close }: PanelProps) {
                         className={styles.aiRegenBtn}
                         title="Regenerar solo este slide"
                         aria-label="Regenerar solo este slide"
-                        disabled={isRegeneratingThis || isGenerating}
+                        disabled={isRegeneratingThis || isGenerating || limitReached}
                         onClick={() =>
                           void generateSingle({
                             overridePageId: item.pageId,

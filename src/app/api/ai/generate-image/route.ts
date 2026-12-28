@@ -28,6 +28,9 @@ interface GeneratedImageResult {
   promptUsed: string;
 }
 
+const MAX_AI_ATTEMPTS_PER_POST = 5;
+const postAttemptsStore = new Map<string, number>();
+
 const IMAGE_MODELS = [
   "gemini-3.1-flash-image",
   "gemini-2.5-flash-image",
@@ -277,6 +280,33 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
+    const postContext: PostContextInput | undefined = body?.postContext;
+    const rawPostKey = String(
+      body?.postKey || postContext?.title || body?.prompt || "standalone"
+    )
+      .trim()
+      .toLowerCase()
+      .slice(0, 120);
+    const limitKey = `${auth.sessionUser.id}:${rawPostKey}`;
+    const usedAttempts = postAttemptsStore.get(limitKey) ?? 0;
+
+    if (usedAttempts >= MAX_AI_ATTEMPTS_PER_POST) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "AI_LIMIT_REACHED",
+          error:
+            "Has alcanzado el límite máximo de 5 intentos de generación con IA para este post.",
+          usage: {
+            used: MAX_AI_ATTEMPTS_PER_POST,
+            limit: MAX_AI_ATTEMPTS_PER_POST,
+            remaining: 0,
+          },
+        },
+        { status: 429 }
+      );
+    }
+
     const styleInput = String(body?.style || "photo") as AiImageStyle;
     const style: AiImageStyle =
       styleInput in STYLE_DIRECTIVES ? styleInput : "photo";
@@ -289,12 +319,11 @@ export async function POST(req: NextRequest) {
 
     const mode: "single" | "carousel" =
       body?.mode === "carousel" ? "carousel" : "single";
-    const postContext: PostContextInput | undefined = body?.postContext;
     const userPrompt = typeof body?.prompt === "string" ? body.prompt : undefined;
     const rawSlides: SlideInput[] = Array.isArray(body?.slides) ? body.slides : [];
 
     if (mode === "carousel" && rawSlides.length > 1) {
-      const slides = rawSlides.slice(0, 8);
+      const slides = rawSlides.slice(0, 5);
       const scenePrompts = await generateCarouselArtDirection({
         apiKey,
         slides,
@@ -329,7 +358,18 @@ export async function POST(req: NextRequest) {
         }
       );
 
-      return NextResponse.json({ success: true, images });
+      const nextUsed = usedAttempts + 1;
+      postAttemptsStore.set(limitKey, nextUsed);
+
+      return NextResponse.json({
+        success: true,
+        images,
+        usage: {
+          used: nextUsed,
+          limit: MAX_AI_ATTEMPTS_PER_POST,
+          remaining: Math.max(0, MAX_AI_ATTEMPTS_PER_POST - nextUsed),
+        },
+      });
     }
 
     const baseScene = buildBaseContextPrompt(userPrompt, postContext);
@@ -353,7 +393,18 @@ export async function POST(req: NextRequest) {
       promptUsed: baseScene,
     };
 
-    return NextResponse.json({ success: true, images: [image] });
+    const nextUsed = usedAttempts + 1;
+    postAttemptsStore.set(limitKey, nextUsed);
+
+    return NextResponse.json({
+      success: true,
+      images: [image],
+      usage: {
+        used: nextUsed,
+        limit: MAX_AI_ATTEMPTS_PER_POST,
+        remaining: Math.max(0, MAX_AI_ATTEMPTS_PER_POST - nextUsed),
+      },
+    });
   } catch (err) {
     console.error("[AI Generate Image] Error:", err);
     return NextResponse.json(
