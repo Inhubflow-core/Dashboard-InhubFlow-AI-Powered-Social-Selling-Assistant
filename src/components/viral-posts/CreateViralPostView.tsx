@@ -180,7 +180,49 @@ export default function CreateViralPostView({
   >("auto");
   const [haloReference, setHaloReference] = useState("");
   const [firstComment, setFirstComment] = useState("");
+  const [isGeneratingFirstComment, setIsGeneratingFirstComment] = useState(false);
   const [content, setContent] = useState("");
+
+  const detectedExternalUrl = useMemo(() => {
+    const match = content.match(/https?:\/\/[^\s<>")]+/i);
+    return match ? match[0] : null;
+  }, [content]);
+
+  const handleMoveLinkToFirstComment = useCallback(() => {
+    if (!detectedExternalUrl) return;
+    setContent((prev) =>
+      prev
+        .replace(detectedExternalUrl, "")
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+    );
+    setFirstComment((prev) => {
+      if (prev.includes(detectedExternalUrl)) return prev;
+      return prev.trim()
+        ? `${prev.trim()}\n\n${detectedExternalUrl}`
+        : `Aquí te dejo el enlace mencionado: ${detectedExternalUrl}`;
+    });
+  }, [detectedExternalUrl]);
+
+  const handleSuggestFirstComment = useCallback(async () => {
+    if (content.trim().length < 15) return;
+    setIsGeneratingFirstComment(true);
+    try {
+      const res = await fetch("/api/ai/first-comment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postContent: content, topic }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.comment) {
+        setFirstComment(data.comment);
+      }
+    } catch {}
+    finally {
+      setIsGeneratingFirstComment(false);
+    }
+  }, [content, topic]);
   const [externalText, setExternalText] = useState("");
 
   // Centinela Inbound & Auto-DM
@@ -1236,14 +1278,41 @@ Aquí tienes el framework exacto que usamos para cerrar reuniones cualificadas:
 
               {/* 2c. Primer Comentario Automático (Boost de Alcance) */}
               <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-bold text-slate-800 dark:text-white">
                     Primer comentario automático (Boost de alcance)
                   </label>
-                  <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    Opcional
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleSuggestFirstComment()}
+                    disabled={isGeneratingFirstComment || content.trim().length < 15}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0099ff]/10 px-2.5 py-1 text-[11px] font-bold text-[#0077cc] hover:bg-[#0099ff]/20 disabled:opacity-50 transition dark:text-blue-300"
+                    title="Genera un comentario estratégico para abrir conversación y aumentar el alcance"
+                  >
+                    {isGeneratingFirstComment ? (
+                      <RefreshCw className="size-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-3" />
+                    )}
+                    <span>{isGeneratingFirstComment ? "Pensando..." : "Sugerir con IA"}</span>
+                  </button>
                 </div>
+
+                {detectedExternalUrl && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-300">
+                    <span className="truncate max-w-[260px]">
+                      Enlace detectado en el post (puede bajar el alcance).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleMoveLinkToFirstComment}
+                      className="shrink-0 rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-amber-700 transition"
+                    >
+                      Mover enlace al 1.er comentario
+                    </button>
+                  </div>
+                )}
+
                 <textarea
                   rows={2}
                   value={firstComment}
