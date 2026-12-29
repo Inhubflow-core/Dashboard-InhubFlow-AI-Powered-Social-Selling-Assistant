@@ -1,21 +1,36 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@/i18n/navigation";
-import { ArrowRight, CheckCircle2, Circle, Flame } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle, Flame, Zap } from "lucide-react";
+
+type HabitId = "post" | "signals" | "comments" | "inbox";
+
+interface HabitTaskState {
+  done: boolean;
+  autoDone: boolean;
+  count: number;
+  target: number;
+}
+
+interface DailyHabitsPayload {
+  dateKey: string;
+  tasks: Record<HabitId, HabitTaskState>;
+  streakDays: number;
+  last7Days: Array<{ dateKey: string; complete: boolean }>;
+}
 
 interface DailyGrowthPlannerCardProps {
   queuedPosts: number;
   signalsCount: number;
 }
 
-interface StreakState {
-  completedByDate: Record<string, string[]>;
-}
-
-const STORAGE_KEY = "inhubflow_daily_growth_streak_v1";
-
-const DAILY_TASKS = [
+const DAILY_TASKS: Array<{
+  id: HabitId;
+  title: string;
+  href: string;
+  cta: string;
+}> = [
   {
     id: "post",
     title: "Publicar o agendar 1 post de autoridad",
@@ -49,125 +64,149 @@ function formatDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-function loadState(): StreakState {
-  if (typeof window === "undefined") return { completedByDate: {} };
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && typeof parsed.completedByDate === "object") {
-      return parsed as StreakState;
-    }
-  } catch {}
-  return { completedByDate: {} };
+function getDayLetter(dateKey: string): string {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const labels = ["D", "L", "M", "X", "J", "V", "S"];
+  return labels[dt.getDay()];
 }
+
+const DEFAULT_TASKS: Record<HabitId, HabitTaskState> = {
+  post: { done: false, autoDone: false, count: 0, target: 1 },
+  signals: { done: false, autoDone: false, count: 0, target: 1 },
+  comments: { done: false, autoDone: false, count: 0, target: 3 },
+  inbox: { done: false, autoDone: false, count: 0, target: 1 },
+};
 
 export default function DailyGrowthPlannerCard({
   queuedPosts,
   signalsCount,
 }: DailyGrowthPlannerCardProps) {
   const todayKey = useMemo(() => formatDateKey(new Date()), []);
-  const [state, setState] = useState<StreakState>({ completedByDate: {} });
+  const [data, setData] = useState<DailyHabitsPayload>(() => ({
+    dateKey: todayKey,
+    tasks: DEFAULT_TASKS,
+    streakDays: 0,
+    last7Days: [],
+  }));
+
+  const fetchHabits = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/dashboard/daily-habits?date=${encodeURIComponent(todayKey)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json?.ok && json?.tasks) {
+        setData({
+          dateKey: json.dateKey,
+          tasks: json.tasks,
+          streakDays: Number(json.streakDays || 0),
+          last7Days: Array.isArray(json.last7Days) ? json.last7Days : [],
+        });
+      }
+    } catch {}
+  }, [todayKey]);
 
   useEffect(() => {
-    setState(loadState());
-  }, []);
+    void fetchHabits();
+    const onFocus = () => void fetchHabits();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void fetchHabits();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    const interval = setInterval(() => void fetchHabits(), 45000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(interval);
+    };
+  }, [fetchHabits]);
 
-  const todayDone = state.completedByDate[todayKey] || [];
-  const completedCount = todayDone.length;
-  const pct = Math.round((completedCount / DAILY_TASKS.length) * 100);
-
-  const toggleTask = (taskId: string) => {
-    setState((prev) => {
-      const current = prev.completedByDate[todayKey] || [];
-      const nextToday = current.includes(taskId)
-        ? current.filter((id) => id !== taskId)
-        : [...current, taskId];
-      const nextState: StreakState = {
-        completedByDate: {
-          ...prev.completedByDate,
-          [todayKey]: nextToday,
-        },
-      };
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-        } catch {}
+  const toggleTask = async (taskId: HabitId) => {
+    const current = data.tasks[taskId];
+    const nextDone = !current.done;
+    setData((prev) => ({
+      ...prev,
+      tasks: {
+        ...prev.tasks,
+        [taskId]: { ...prev.tasks[taskId], done: nextDone },
+      },
+    }));
+    try {
+      const res = await fetch("/api/dashboard/daily-habits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date: todayKey, taskId, done: nextDone }),
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json?.ok && json?.tasks) {
+        setData({
+          dateKey: json.dateKey,
+          tasks: json.tasks,
+          streakDays: Number(json.streakDays || 0),
+          last7Days: Array.isArray(json.last7Days) ? json.last7Days : [],
+        });
       }
-      return nextState;
-    });
+    } catch {}
   };
 
-  const streakDays = useMemo(() => {
-    let count = 0;
-    const cursor = new Date();
-    for (let i = 0; i < 60; i++) {
-      const key = formatDateKey(cursor);
-      const done = state.completedByDate[key] || [];
-      if (done.length >= DAILY_TASKS.length) {
-        count++;
-      } else if (i === 0) {
-        // Hoy aún puede completarse sin romper la racha de ayer
-      } else {
-        break;
-      }
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    return count;
-  }, [state.completedByDate]);
+  const completedCount = DAILY_TASKS.filter((t) => data.tasks[t.id]?.done).length;
+  const pct = Math.round((completedCount / DAILY_TASKS.length) * 100);
 
-  const last7Days = useMemo(() => {
-    const out: Array<{ label: string; key: string; complete: boolean; isToday: boolean }> = [];
-    const labels = ["D", "L", "M", "X", "J", "V", "S"];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = formatDateKey(d);
-      const done = state.completedByDate[key] || [];
-      out.push({
-        label: labels[d.getDay()],
-        key,
-        complete: done.length >= DAILY_TASKS.length,
-        isToday: i === 0,
-      });
-    }
-    return out;
-  }, [state.completedByDate]);
+  const daysToRender =
+    data.last7Days.length === 7
+      ? data.last7Days
+      : Array.from({ length: 7 }, (_, idx) => {
+          const d = new Date();
+          d.setDate(d.getDate() - (6 - idx));
+          return { dateKey: formatDateKey(d), complete: false };
+        });
 
   return (
     <div className="rounded-lg border border-gray-300 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-gray-900 dark:text-white">
               Plan Diario de Social Selling
             </h3>
+            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-[#0077cc] dark:bg-blue-950/60 dark:text-blue-300">
+              <Zap className="h-3 w-3" />
+              Automático
+            </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
               <Flame className="h-3.5 w-3.5" />
-              Racha: {streakDays} {streakDays === 1 ? "día" : "días"}
+              Racha: {data.streakDays} {data.streakDays === 1 ? "día" : "días"}
             </span>
           </div>
           <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            Completa tus 4 hábitos diarios para mantener tu visibilidad y flujo de reuniones en LinkedIn.
+            Se marca solo en SQLite al publicar/agendar posts, detectar señales, comentar o responder en Inbox.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1">
-            {last7Days.map((day) => (
-              <div
-                key={day.key}
-                title={day.key}
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold transition ${
-                  day.complete
-                    ? "bg-emerald-500 text-white"
-                    : day.isToday
-                    ? "border-2 border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300"
-                    : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
-                }`}
-              >
-                {day.label}
-              </div>
-            ))}
+            {daysToRender.map((day) => {
+              const isToday = day.dateKey === todayKey;
+              return (
+                <div
+                  key={day.dateKey}
+                  title={day.dateKey}
+                  className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold transition ${
+                    day.complete
+                      ? "bg-emerald-500 text-white"
+                      : isToday
+                      ? "border-2 border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300"
+                      : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                  }`}
+                >
+                  {getDayLetter(day.dateKey)}
+                </div>
+              );
+            })}
           </div>
           <span className="text-xs font-bold text-gray-700 dark:text-gray-200 tabular-nums">
             {completedCount}/{DAILY_TASKS.length} hoy
@@ -184,13 +223,16 @@ export default function DailyGrowthPlannerCard({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {DAILY_TASKS.map((task) => {
-          const checked = todayDone.includes(task.id);
-          const hint =
-            task.id === "post" && queuedPosts > 0
+          const st = data.tasks[task.id] || DEFAULT_TASKS[task.id];
+          const checked = st.done;
+          const progressText =
+            st.count > 0
+              ? `Auto · ${Math.min(st.count, st.target)}/${st.target} hoy`
+              : task.id === "post" && queuedPosts > 0
               ? `${queuedPosts} en cola`
               : task.id === "signals" && signalsCount > 0
               ? `${signalsCount} detectadas`
-              : null;
+              : `0/${st.target} hoy`;
 
           return (
             <div
@@ -203,7 +245,7 @@ export default function DailyGrowthPlannerCard({
             >
               <button
                 type="button"
-                onClick={() => toggleTask(task.id)}
+                onClick={() => void toggleTask(task.id)}
                 className="flex items-start gap-2 text-left"
               >
                 {checked ? (
@@ -221,11 +263,15 @@ export default function DailyGrowthPlannerCard({
                   >
                     {task.title}
                   </p>
-                  {hint && (
-                    <span className="mt-1 inline-block text-[10px] font-medium text-brand-600 dark:text-brand-400">
-                      {hint}
-                    </span>
-                  )}
+                  <span
+                    className={`mt-1 inline-block text-[10px] font-semibold ${
+                      st.autoDone
+                        ? "text-emerald-700 dark:text-emerald-400"
+                        : "text-brand-600 dark:text-brand-400"
+                    }`}
+                  >
+                    {progressText}
+                  </span>
                 </div>
               </button>
               <Link
