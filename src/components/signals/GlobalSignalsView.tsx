@@ -633,7 +633,8 @@ export default function GlobalSignalsView({
       scanFrequency: "daily",
       createdAt: new Date().toISOString(),
       lastScannedPosts: [],
-    };
+      ...(outreachTemplate.trim() ? { outreachTemplate: outreachTemplate.trim() } : {}),
+    } as Level3GlobalMonitor;
 
     addLevel3Monitor(newMonitor);
     const targetList = getOrCreateGlobalList({
@@ -686,6 +687,17 @@ export default function GlobalSignalsView({
         throw new Error(data.message || data.error || data.reason || "Error al conectar con el motor de LinkedIn");
       }
       window.dispatchEvent(new Event("inhubflow:harvest-status-refresh"));
+
+      if (data.pausedByBudget) {
+        setScanFeedback({
+          type: "error",
+          text:
+            data.pauseReason === "queue_full"
+              ? "Despensa llena (50+ leads en cola sin contactar). Cosecha pausada automáticamente para proteger tu cuenta."
+              : "Presupuesto diario seguro de cosecha alcanzado por hoy. Continuará automáticamente mañana.",
+        });
+        return;
+      }
 
       const harvestedLeads: SignalLeadItem[] = (data.items || []).map((lead: any, idx: number) => ({
         id: `sig-lead-g-${Date.now()}-${idx}`,
@@ -1750,6 +1762,68 @@ export default function GlobalSignalsView({
                   ))}
                 </select>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    {t("labelBatchLimit")}
+                  </label>
+                  <div className="grid grid-cols-3 gap-2 mt-1">
+                    {([25, 50, 100] as const).map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() =>
+                          setEditingRule({ ...editingRule, batchLeadLimit: val })
+                        }
+                        className={`py-1.5 px-2 rounded-lg border text-xs font-semibold transition ${
+                          (editingRule.batchLeadLimit || 50) === val
+                            ? "border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 ring-1 ring-brand-500"
+                            : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:border-gray-300"
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                    {tCommon("dailyFrequency")}
+                  </label>
+                  <select
+                    value={editingRule.scanFrequency || "daily"}
+                    onChange={(e) =>
+                      setEditingRule({
+                        ...editingRule,
+                        scanFrequency: e.target.value as Level3GlobalMonitor["scanFrequency"],
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-900 focus:border-brand-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                  >
+                    <option value="daily">{tCommon("freqDailyDesc")}</option>
+                    <option value="manual">{tCommon("freqManualDesc")}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300">
+                  Plantilla de Secuencia Relacional Contextual
+                </label>
+                <textarea
+                  rows={3}
+                  value={(editingRule as unknown as { outreachTemplate?: string }).outreachTemplate || ""}
+                  onChange={(e) =>
+                    setEditingRule({
+                      ...editingRule,
+                      outreachTemplate: e.target.value,
+                    } as Level3GlobalMonitor)
+                  }
+                  className="mt-1 w-full rounded-lg border border-gray-300 p-2.5 text-xs font-mono text-gray-900 focus:border-brand-500 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                />
+              </div>
             </div>
 
             <div className="mt-6 flex justify-end gap-2 border-t border-gray-300 pt-3 dark:border-gray-800">
@@ -1772,7 +1846,11 @@ export default function GlobalSignalsView({
                     targetCountryName: sel ? sel.name : editingRule.targetCountryName,
                     targetCountryFlag: sel ? sel.flag : editingRule.targetCountryFlag,
                     locations: sel ? (sel.keywords.length > 0 ? sel.keywords : [sel.code]) : editingRule.locations,
-                  });
+                    batchLeadLimit: editingRule.batchLeadLimit || 50,
+                    scanFrequency: editingRule.scanFrequency || "daily",
+                    outreachTemplate:
+                      (editingRule as unknown as { outreachTemplate?: string }).outreachTemplate || "",
+                  } as Partial<Level3GlobalMonitor>);
                   setEditingRule(null);
                 }}
                 className="rounded-lg bg-brand-500 px-4 py-1.5 text-xs font-medium text-white hover:bg-brand-600 transition shadow-xs"

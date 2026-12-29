@@ -760,7 +760,13 @@ export default function CampaignsPage() {
         <div className="flex gap-2 overflow-x-auto">
           {campaigns.map((camp) => {
             const isSelected = camp.id === selectedCampaignId;
-            const isLeadMagnet = camp.id.includes("lead_magnet") || camp.id.includes("magnet");
+            const isLeadMagnet = camp.code === "02_lead_magnet" || camp.id.includes("lead_magnet") || camp.id.includes("magnet");
+            const isDirectContact = camp.code === "03_direct_contact" || camp.id.includes("direct");
+            const tabLabel = isLeadMagnet
+              ? t("tabLeadMagnet")
+              : isDirectContact
+                ? camp.name?.replace(/^03\.\s*Secuencia:\s*/i, "") || "Contacto Directo"
+                : t("tabLeadLists");
             return (
               <button
                 key={camp.id}
@@ -777,10 +783,12 @@ export default function CampaignsPage() {
               >
                 {isLeadMagnet ? (
                   <Sparkles className="size-4 shrink-0" />
+                ) : isDirectContact ? (
+                  <UserPlus className="size-4 shrink-0" />
                 ) : (
                   <Layers className="size-4 shrink-0" />
                 )}
-                <span>{camp.id.includes("magnet") ? t("tabLeadMagnet") : t("tabLeadLists")}</span>
+                <span>{tabLabel}</span>
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full font-semibold ${
                     isSelected
@@ -803,7 +811,11 @@ export default function CampaignsPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold text-gray-800 dark:text-white/90">
-                {selectedCampaignId.includes("magnet") ? t("tabLeadMagnet") : t("tabLeadLists")}
+                {activeCampaign.code === "02_lead_magnet" || selectedCampaignId.includes("magnet")
+                  ? t("tabLeadMagnet")
+                  : activeCampaign.code === "03_direct_contact" || selectedCampaignId.includes("direct")
+                    ? activeCampaign.name?.replace(/^03\.\s*Secuencia:\s*/i, "") || "Contacto Directo"
+                    : t("tabLeadLists")}
               </h3>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${

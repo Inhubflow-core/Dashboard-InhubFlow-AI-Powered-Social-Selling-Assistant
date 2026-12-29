@@ -1756,6 +1756,7 @@ export default function CompetitorsSignalRadarView({
                     competitorName: editingMonitor.competitorName,
                     competitorUrl: editingMonitor.competitorUrl,
                     keywordsFilter: editingMonitor.keywordsFilter,
+                    minCommentThreshold: editingMonitor.minCommentThreshold || 20,
                     excludeAuthorEmployees: editingMonitor.excludeAuthorEmployees,
                     interactionTypes: editingMonitor.interactionTypes,
                     outreachTemplate: editingMonitor.outreachTemplate,

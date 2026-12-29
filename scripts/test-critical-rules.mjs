@@ -3007,10 +3007,7 @@ assert(vsModalCode60.includes('handleDownloadPdf'), 'VisualStudioModal permite d
 const viralPageCode60 = fs.readFileSync('src/app/[locale]/(admin)/viral-posts/page.tsx', 'utf8');
 assert(viralPageCode60.includes('type ViralTab = "radar" | "create" | "list" | "calendar"'), 'viral-posts/page.tsx simplificado a exactamente 4 pestañas limpias');
 assert(viralPageCode60.includes('case "personal":') && viralPageCode60.includes('case "composer":') && viralPageCode60.includes('return "create";'), 'resolveTab redirige coherentemente enlaces y marcadores anteriores a "create"');
-
-const personalComposerCode60 = fs.readFileSync('src/components/viral-posts/PersonalPostComposerView.tsx', 'utf8');
-assert(personalComposerCode60.includes('export default function PersonalPostComposerView'), 'PersonalPostComposerView preserva exportación default para retrocompatibilidad');
-assert(personalComposerCode60.includes('<CreateViralPostView {...props} />'), 'PersonalPostComposerView delega transparentemente en CreateViralPostView');
+assert(!fs.existsSync('src/components/viral-posts/PersonalPostComposerView.tsx'), 'PersonalPostComposerView (stub obsoleto sin usos) eliminado limpiamente');
 
 // ==================================================================
 // 61. Planificación de 1 Mes en 1 Clic (12 Posts: Lun, Mié, Vie x 4 semanas)

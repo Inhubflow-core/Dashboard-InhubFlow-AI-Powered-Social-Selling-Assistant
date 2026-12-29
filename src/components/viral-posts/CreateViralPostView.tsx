@@ -183,27 +183,33 @@ export default function CreateViralPostView({
   const [isGeneratingFirstComment, setIsGeneratingFirstComment] = useState(false);
   const [content, setContent] = useState("");
 
-  const detectedExternalUrl = useMemo(() => {
-    const match = content.match(/https?:\/\/[^\s<>")]+/i);
-    return match ? match[0] : null;
+  const detectedExternalUrls = useMemo(() => {
+    const matches = content.match(/https?:\/\/[^\s<>")]+/gi);
+    return matches ? Array.from(new Set(matches)) : [];
   }, [content]);
 
+  const detectedExternalUrl = detectedExternalUrls[0] || null;
+
   const handleMoveLinkToFirstComment = useCallback(() => {
-    if (!detectedExternalUrl) return;
+    if (detectedExternalUrls.length === 0) return;
     setContent((prev) =>
       prev
-        .replace(detectedExternalUrl, "")
+        .replace(/https?:\/\/[^\s<>")]+/gi, "")
         .replace(/[ \t]{2,}/g, " ")
         .replace(/\n{3,}/g, "\n\n")
         .trim()
     );
     setFirstComment((prev) => {
-      if (prev.includes(detectedExternalUrl)) return prev;
+      const missingUrls = detectedExternalUrls.filter((u) => !prev.includes(u));
+      if (missingUrls.length === 0) return prev;
+      const joined = missingUrls.join("\n");
       return prev.trim()
-        ? `${prev.trim()}\n\n${detectedExternalUrl}`
-        : `Aquí te dejo el enlace mencionado: ${detectedExternalUrl}`;
+        ? `${prev.trim()}\n\n${joined}`
+        : missingUrls.length === 1
+        ? `Aquí te dejo el enlace mencionado: ${joined}`
+        : `Aquí te dejo los enlaces mencionados:\n${joined}`;
     });
-  }, [detectedExternalUrl]);
+  }, [detectedExternalUrls]);
 
   const handleSuggestFirstComment = useCallback(async () => {
     if (content.trim().length < 15) return;
@@ -214,12 +220,31 @@ export default function CreateViralPostView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ postContent: content, topic }),
       });
-      const data = await res.json();
-      if (res.ok && data?.comment) {
-        setFirstComment(data.comment);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.comment) {
+        setPublishFeedback({
+          type: "error",
+          message: data?.error || "No se pudo sugerir el primer comentario en este momento.",
+        });
+        setTimeout(() => setPublishFeedback(null), 5000);
+        return;
       }
-    } catch {}
-    finally {
+      setFirstComment((prev) => {
+        const existingUrls = prev.match(/https?:\/\/[^\s<>")]+/gi) || [];
+        const uniqueUrls = Array.from(new Set(existingUrls)).filter(
+          (u) => !String(data.comment).includes(u)
+        );
+        return uniqueUrls.length > 0
+          ? `${String(data.comment).trim()}\n\n${uniqueUrls.join("\n")}`
+          : String(data.comment).trim();
+      });
+    } catch (err: any) {
+      setPublishFeedback({
+        type: "error",
+        message: err?.message || "Error de red al sugerir el primer comentario.",
+      });
+      setTimeout(() => setPublishFeedback(null), 5000);
+    } finally {
       setIsGeneratingFirstComment(false);
     }
   }, [content, topic]);

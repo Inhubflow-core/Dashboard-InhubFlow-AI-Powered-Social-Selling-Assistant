@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
     const campaignId = typeof body.campaignId === "string" ? body.campaignId : undefined;
     const productId = typeof body.productId === "string" ? body.productId : undefined;
     const leadId = typeof body.leadId === "string" ? body.leadId : undefined;
+    const threadId = typeof body.threadId === "string" ? body.threadId : undefined;
 
     if (!inboundText || !config) {
       return NextResponse.json(
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
 
     if (!body?.dryRun) {
       try {
-        const db = getSocialSellingDb();
+        const entityTarget = leadId || threadId || senderName || "lead";
         if (decision.requiresHuman) {
           createNotification(db, {
             workspaceId: auth.workspaceId,
@@ -83,10 +84,14 @@ export async function POST(req: NextRequest) {
             severity: "urgent",
             title: `Handoff IA → Humano: ${senderName || "Prospecto"}`,
             message: inboundText.slice(0, 140),
-            actionUrl: senderName ? `/inbox?leadName=${encodeURIComponent(senderName)}` : "/sdr",
-            entityKey: `handoff:${senderName || "lead"}`,
+            actionUrl: leadId
+              ? `/inbox?leadId=${encodeURIComponent(leadId)}`
+              : senderName
+              ? `/inbox?leadName=${encodeURIComponent(senderName)}`
+              : "/sdr",
+            entityKey: `handoff:${entityTarget}`,
           });
-        } else if (config.mode === "copilot" || config.mode === "approval") {
+        } else if (scoped.config.mode === "copilot" || scoped.config.mode === "approval") {
           createNotification(db, {
             workspaceId: auth.workspaceId,
             targetUserId: auth.effectiveUser.id,
@@ -95,7 +100,7 @@ export async function POST(req: NextRequest) {
             title: "Respuesta SDR lista para aprobar",
             message: `${senderName || "Prospecto"}: ${inboundText.slice(0, 110)}`,
             actionUrl: "/sdr",
-            entityKey: `approval:${senderName || "lead"}`,
+            entityKey: `approval:${entityTarget}`,
           });
         }
       } catch (notifErr) {

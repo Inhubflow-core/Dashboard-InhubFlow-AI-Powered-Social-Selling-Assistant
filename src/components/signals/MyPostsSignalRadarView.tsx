@@ -451,80 +451,91 @@ export default function MyPostsSignalRadarView({
       const dmOutcomeByKey = new Map<string, boolean>();
 
       if (newActionTargets.length > 0 && mon.postUrl) {
-        await Promise.allSettled(
-          newActionTargets.map(async ({ parsed }) => {
-            const firstName = parsed.fullName.split(" ")[0] || "Hola";
-            const leadKey =
-              (parsed.linkedinUrl || "").toLowerCase().trim() ||
-              parsed.fullName.toLowerCase().trim();
+        for (let i = 0; i < newActionTargets.length; i += 1) {
+          const { comment, parsed } = newActionTargets[i];
+          if (i > 0) {
+            // Delay con jitter entre prospectos para evitar ráfagas simultáneas en LinkedIn
+            await new Promise((r) => setTimeout(r, 450 + Math.floor(Math.random() * 550)));
+          }
 
-            if (mon.autoLikeComment) {
+          const firstName = parsed.fullName.split(" ")[0] || "Hola";
+          const leadKey =
+            (parsed.linkedinUrl || "").toLowerCase().trim() ||
+            parsed.fullName.toLowerCase().trim();
+
+          const commentId =
+            typeof comment?.id === "string" && comment.id.trim()
+              ? comment.id.trim()
+              : typeof comment?.social_id === "string" && comment.social_id.trim()
+              ? comment.social_id.trim()
+              : "";
+
+          if (mon.autoLikeComment && commentId && commentId !== mon.postUrl) {
+            await fetch("/api/unipile/signals", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                action: "react",
+                accountId: rawAccId,
+                postId: commentId,
+                reactionType: "like",
+              }),
+            }).catch(() => {});
+          }
+
+          if (publicVariants.length > 0) {
+            const rawVariant =
+              publicVariants[Math.floor(Math.random() * publicVariants.length)];
+            const replyText = interpolateTemplate(
+              rawVariant,
+              firstName,
+              mon.keyword,
+              mon.attachedPdfName
+            );
+            if (replyText.trim()) {
               await fetch("/api/unipile/signals", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  action: "react",
+                  action: "comment",
                   accountId: rawAccId,
                   postId: mon.postUrl,
-                  reactionType: "like",
+                  text: replyText,
                 }),
               }).catch(() => {});
             }
+          }
 
-            if (publicVariants.length > 0) {
-              const rawVariant =
-                publicVariants[Math.floor(Math.random() * publicVariants.length)];
-              const replyText = interpolateTemplate(
-                rawVariant,
-                firstName,
-                mon.keyword,
-                mon.attachedPdfName
-              );
-              if (replyText.trim()) {
-                await fetch("/api/unipile/signals", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    action: "comment",
-                    accountId: rawAccId,
-                    postId: mon.postUrl,
-                    text: replyText,
-                  }),
-                }).catch(() => {});
-              }
+          let dmOk = false;
+          if (mon.nonConnectedNoteTemplate?.trim()) {
+            const dmText = interpolateTemplate(
+              mon.nonConnectedNoteTemplate,
+              firstName,
+              mon.keyword,
+              mon.attachedPdfName
+            );
+            try {
+              const msgRes = await fetch("/api/unipile/messages", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  accountId: rawAccId,
+                  attendeesIds: parsed.authorId ? [parsed.authorId] : undefined,
+                  leadId: parsed.authorId || undefined,
+                  leadName: parsed.fullName,
+                  text: dmText,
+                }),
+              });
+              const msgJson = await msgRes.json().catch(() => ({}));
+              dmOk = msgRes.ok && msgJson.ok !== false;
+            } catch {
+              dmOk = false;
             }
-
-            let dmOk = false;
-            if (mon.nonConnectedNoteTemplate?.trim()) {
-              const dmText = interpolateTemplate(
-                mon.nonConnectedNoteTemplate,
-                firstName,
-                mon.keyword,
-                mon.attachedPdfName
-              );
-              try {
-                const msgRes = await fetch("/api/unipile/messages", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    accountId: rawAccId,
-                    attendeesIds: parsed.authorId ? [parsed.authorId] : undefined,
-                    leadId: parsed.authorId || undefined,
-                    leadName: parsed.fullName,
-                    text: dmText,
-                  }),
-                });
-                const msgJson = await msgRes.json().catch(() => ({}));
-                dmOk = msgRes.ok && msgJson.ok !== false;
-              } catch {
-                dmOk = false;
-              }
-            }
-            if (leadKey) {
-              dmOutcomeByKey.set(leadKey, dmOk);
-            }
-          })
-        );
+          }
+          if (leadKey) {
+            dmOutcomeByKey.set(leadKey, dmOk);
+          }
+        }
       }
 
       const newLeadsToAdd: SignalLeadItem[] = parsedMatches.map(({ comment: c, parsed }, idx: number) => {
@@ -557,11 +568,7 @@ export default function MyPostsSignalRadarView({
           signalLevel: "level_1",
           signalSnippet: `Comentó: "${c.text}"`,
           detectedAt: new Date().toISOString(),
-          status: dmOk
-            ? "dm_sent"
-            : parsed.connectionDegree === "1st"
-            ? "dm_sent"
-            : "invitation_sent",
+          status: dmOk ? "dm_sent" : "new",
           language: detectedLanguage,
           attachedResource: mon.attachedPdfName,
           sourcePostId: mon.postUrl,

@@ -200,12 +200,47 @@ export async function POST(req: NextRequest) {
     let syncedLists = 0;
     let syncedLeads = 0;
     let skippedProtected = 0;
+    let skippedDuplicates = 0;
     const skippedLeadIds: string[] = [];
     const registryWs = resolveRegistryWorkspaceId(db, auth.workspaceId);
-    const existingLeadIdRows = db
-      .prepare("SELECT id FROM crm_leads_360 WHERE workspace_id = ?")
-      .all(auth.workspaceId) as Array<{ id: string }>;
-    const existingLeadIds = new Set(existingLeadIdRows.map((r) => r.id));
+
+    const normalizeLinkedinKey = (raw?: string | null): string => {
+      if (!raw || typeof raw !== "string") return "";
+      const cleaned = raw.trim().toLowerCase().split("?")[0].replace(/\/+$/, "");
+      if (!cleaned) return "";
+      const match = cleaned.match(/linkedin\.com\/in\/([^/]+)/i);
+      return match ? `in:${match[1]}` : cleaned;
+    };
+    const normalizeProviderKey = (raw?: string | null): string => {
+      if (!raw || typeof raw !== "string") return "";
+      const cleaned = raw.trim().toLowerCase();
+      return cleaned ? `pid:${cleaned}` : "";
+    };
+
+    const existingLeadRows = db
+      .prepare("SELECT id, linkedin_url, metadata_json FROM crm_leads_360 WHERE workspace_id = ?")
+      .all(auth.workspaceId) as Array<{
+      id: string;
+      linkedin_url: string | null;
+      metadata_json: string | null;
+    }>;
+    const existingLeadIds = new Set(existingLeadRows.map((r) => r.id));
+    const existingProfileKeys = new Set<string>();
+    for (const r of existingLeadRows) {
+      const urlKey = normalizeLinkedinKey(r.linkedin_url);
+      if (urlKey) existingProfileKeys.add(urlKey);
+      if (r.metadata_json) {
+        try {
+          const parsed = JSON.parse(r.metadata_json) as { linkedinUrl?: string; providerId?: string };
+          const metaUrlKey = normalizeLinkedinKey(parsed.linkedinUrl);
+          if (metaUrlKey) existingProfileKeys.add(metaUrlKey);
+          const pidKey = normalizeProviderKey(parsed.providerId);
+          if (pidKey) existingProfileKeys.add(pidKey);
+        } catch {
+          // ignore malformed metadata
+        }
+      }
+    }
     const postAvatarCacheMap = lookupCachedAvatarsBatch(
       db,
       incomingLeads.map((l) => ({
@@ -240,7 +275,19 @@ export async function POST(req: NextRequest) {
         if (!rawLead || typeof rawLead.id !== "string" || !rawLead.id.trim()) continue;
         const trimmedId = rawLead.id.trim();
         const isNewLead = !existingLeadIds.has(trimmedId);
+        const incomingUrlKey = normalizeLinkedinKey(rawLead.linkedinUrl);
+        const incomingPidKey = normalizeProviderKey(
+          (rawLead as unknown as { providerId?: string }).providerId
+        );
         if (isNewLead) {
+          if (
+            (incomingUrlKey && existingProfileKeys.has(incomingUrlKey)) ||
+            (incomingPidKey && existingProfileKeys.has(incomingPidKey))
+          ) {
+            skippedDuplicates += 1;
+            skippedLeadIds.push(trimmedId);
+            continue;
+          }
           const check = filterProtectedProspects(db, registryWs, [
             {
               linkedinUrl: rawLead.linkedinUrl,
@@ -295,6 +342,8 @@ export async function POST(req: NextRequest) {
           JSON.stringify(lead)
         );
         existingLeadIds.add(trimmedId);
+        if (incomingUrlKey) existingProfileKeys.add(incomingUrlKey);
+        if (incomingPidKey) existingProfileKeys.add(incomingPidKey);
         syncRegistryFromLead(db, registryWs, {
           id: trimmedId,
           fullName: lead.fullName,
@@ -320,6 +369,7 @@ export async function POST(req: NextRequest) {
       syncedLists,
       syncedLeads,
       skippedProtected,
+      skippedDuplicates,
       skippedLeadIds,
     });
   } catch (error: unknown) {
@@ -347,26 +397,67 @@ export async function DELETE(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     let deletedCount = 0;
 
     if (leadId) {
+      const targetLeadId = String(leadId).trim();
+      if (scope.scoped) {
+        const existingLead = db
+          .prepare("SELECT metadata_json FROM crm_leads_360 WHERE id = ? AND workspace_id = ?")
+          .get(targetLeadId, auth.workspaceId) as { metadata_json?: string | null } | undefined;
+        if (existingLead) {
+          let meta: Record<string, unknown> = {};
+          try {
+            meta = existingLead.metadata_json ? JSON.parse(existingLead.metadata_json) : {};
+          } catch {
+            meta = {};
+          }
+          if (!matchesMemberScope(meta, scope)) {
+            return NextResponse.json(
+              { ok: false, error: "No autorizado para eliminar este lead." },
+              { status: 403 }
+            );
+          }
+        }
+      }
       const info = db
         .prepare("DELETE FROM crm_leads_360 WHERE id = ? AND workspace_id = ?")
-        .run(String(leadId).trim(), auth.workspaceId);
+        .run(targetLeadId, auth.workspaceId);
       deletedCount += info.changes;
     }
 
     if (listId) {
-      const tx = db.transaction((targetListId: string) => {
+      const targetListId = String(listId).trim();
+      if (scope.scoped) {
+        const existingList = db
+          .prepare("SELECT metadata_json FROM crm_lead_lists WHERE id = ? AND workspace_id = ?")
+          .get(targetListId, auth.workspaceId) as { metadata_json?: string | null } | undefined;
+        if (existingList) {
+          let meta: Record<string, unknown> = {};
+          try {
+            meta = existingList.metadata_json ? JSON.parse(existingList.metadata_json) : {};
+          } catch {
+            meta = {};
+          }
+          if (!matchesMemberScope(meta, scope)) {
+            return NextResponse.json(
+              { ok: false, error: "No autorizado para eliminar esta lista." },
+              { status: 403 }
+            );
+          }
+        }
+      }
+      const tx = db.transaction((idToDelete: string) => {
         const lInfo = db
           .prepare("DELETE FROM crm_lead_lists WHERE id = ? AND workspace_id = ?")
-          .run(targetListId, auth.workspaceId);
+          .run(idToDelete, auth.workspaceId);
         const cInfo = db
           .prepare("DELETE FROM crm_leads_360 WHERE list_id = ? AND workspace_id = ?")
-          .run(targetListId, auth.workspaceId);
+          .run(idToDelete, auth.workspaceId);
         return lInfo.changes + cInfo.changes;
       });
-      deletedCount += tx(String(listId).trim());
+      deletedCount += tx(targetListId);
     }
 
     return NextResponse.json({ ok: true, deletedCount });

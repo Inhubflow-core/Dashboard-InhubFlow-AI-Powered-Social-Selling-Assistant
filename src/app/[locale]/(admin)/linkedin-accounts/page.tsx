@@ -2,7 +2,7 @@
 import { useTranslations } from "next-intl";
 
 import { useEffect, useState, useMemo } from "react";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import LinkedInAccountCard from "@/components/unipile/LinkedInAccountCard";
 import ConnectLinkedInModal from "@/components/unipile/ConnectLinkedInModal";
@@ -152,6 +152,7 @@ export default function LinkedInAccountsPage() {
 
     // Escuchar evento postMessage cuando el usuario termine la autenticación en ventana emergente
     const handleCallbackMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (event.data?.type === "LINKEDIN_AUTH_SUCCESS") {
         handleSyncAll();
       }
@@ -177,7 +178,9 @@ export default function LinkedInAccountsPage() {
       if ("detail" in event && (event as CustomEvent).detail) {
         payload = (event as CustomEvent).detail;
       } else if ("data" in event && (event as MessageEvent).data) {
-        const msg = (event as MessageEvent).data;
+        const msgEvent = event as MessageEvent;
+        if (msgEvent.origin !== window.location.origin) return;
+        const msg = msgEvent.data;
         if (msg && msg.source === "INHUBFLOW_EXTENSION" && (msg.type === "AUTOCONNECT" || msg.type === "INHUBFLOW_AUTOCONNECT")) {
           payload = msg;
         }
@@ -282,7 +285,9 @@ export default function LinkedInAccountsPage() {
       }
       if (data.accounts && Array.isArray(data.accounts)) {
         data.accounts.forEach((remoteAcc: ConnectedLinkedInAccount) => {
-          addStoredAccount(remoteAcc);
+          if (!isAccountDeleted(remoteAcc.id, remoteAcc.unipileAccountId)) {
+            addStoredAccount(remoteAcc);
+          }
         });
         const visible = getVisibleAccountsForUser(currentUser);
         setAccounts(visible);

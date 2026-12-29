@@ -12,6 +12,15 @@ import {
 const STORAGE_KEY = "inhubflow_inbox_conversations";
 export const INBOX_CHANGE_EVENT = "inhubflow:inbox-updated";
 
+function getConfiguredConversionUrl(): string {
+  try {
+    const cfg = getStoredSdrConfig();
+    return (cfg.bookingLink || cfg.targetUrl || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Busca si un remitente o prospecto pertenece a los leads captados/enrolados en las campañas.
  * Regla de negocio: El Inbox es exclusivamente comercial y solo admite leads provenientes de campañas.
@@ -99,6 +108,7 @@ function getInitialCampaignConversations(): ChatConversation[] {
     .toUpperCase();
 
   const firstName = activeLead.fullName.split(" ")[0] || "contacto";
+  const conversionUrl = getConfiguredConversionUrl();
   const sampleConv: ChatConversation = {
     id: `conv-${activeLead.id}`,
     leadId: activeLead.id,
@@ -117,7 +127,9 @@ function getInitialCampaignConversations(): ChatConversation[] {
     lastMessageTime: activeLead.lastActivityAt || "Reciente",
     aiSuggestions: [
       `Hola ${firstName}, ¿pudiste revisar el material que te compartí? ¿Te viene bien una breve llamada de 15 min esta semana?`,
-      `¡Genial ${firstName}! Te comparto mi enlace de agenda para coordinar directo: https://cal.inhubflow.com/demo-20min`,
+      conversionUrl
+        ? `¡Genial ${firstName}! Te comparto mi enlace de agenda para coordinar directo: ${conversionUrl}`
+        : `¡Genial ${firstName}! ¿Qué día y horario te funciona mejor para una breve llamada esta semana?`,
       `Perfecto ${firstName}, quedo atento a cualquier consulta para ayudarte a implementarlo en tu equipo.`,
     ],
     messages: [
@@ -290,6 +302,7 @@ export function openOrCreateConversationForLead(leadNameOrId: string): {
     .slice(0, 2)
     .toUpperCase();
   const firstName = crmLead.fullName.split(" ")[0] || "contacto";
+  const conversionUrl = getConfiguredConversionUrl();
 
   const created: ChatConversation = {
     id: `conv-${crmLead.id}`,
@@ -311,7 +324,9 @@ export function openOrCreateConversationForLead(leadNameOrId: string): {
     aiSuggestions: [
       `Hola ${firstName}, vi tu actividad reciente en LinkedIn. ¿Cómo están abordando la prospección B2B en ${crmLead.company || "tu equipo"}?`,
       `Hola ${firstName}, te comparto este recurso breve sobre nuestro sistema. ¿Te gustaría revisarlo?`,
-      `¡Hola ${firstName}! Si te hace sentido conversar 15 min esta semana, te dejo mi agenda: https://cal.inhubflow.com/demo-20min`,
+      conversionUrl
+        ? `¡Hola ${firstName}! Si te hace sentido conversar 15 min esta semana, te dejo mi agenda: ${conversionUrl}`
+        : `¡Hola ${firstName}! Si te hace sentido conversar 15 min esta semana, dime qué día y hora te viene bien.`,
     ],
   };
 
@@ -589,23 +604,30 @@ export function addIncomingMessageToConversation(
     }
 
     const detectedLang = sdrDecision.detectedLanguage || "es";
+    const conversionUrl = (sdrConfig.bookingLink || sdrConfig.targetUrl || "").trim();
     let defaultSuggestions: string[];
     if (detectedLang === "pt") {
       defaultSuggestions = [
         sdrDecision.replyDraft || `Olá ${leadFirstName}, obrigado pelo retorno! Com prazer te compartilho os detalhes solicitados.`,
-        `Excelente ${leadFirstName}! Você pode escolher o melhor horário na minha agenda de 20 min: https://cal.inhubflow.com/demo-20min`,
+        conversionUrl
+          ? `Excelente ${leadFirstName}! Você pode escolher o melhor horário na minha agenda de 20 min: ${conversionUrl}`
+          : `Excelente ${leadFirstName}! Qual dia e horário funcionam melhor para uma conversa rápida de 20 min?`,
         `Olá ${leadFirstName}, te envio este breve documento para você avaliar com seu time comercial.`,
       ];
     } else if (detectedLang === "en") {
       defaultSuggestions = [
         sdrDecision.replyDraft || `Hi ${leadFirstName}, thanks for replying! Happy to share the details you requested.`,
-        `Awesome ${leadFirstName}! Feel free to pick a time on my 20-min calendar: https://cal.inhubflow.com/demo-20min`,
+        conversionUrl
+          ? `Awesome ${leadFirstName}! Feel free to pick a time on my 20-min calendar: ${conversionUrl}`
+          : `Awesome ${leadFirstName}! What day and time work best for a quick 20-min chat?`,
         `Hi ${leadFirstName}, sharing this quick overview document for you and your team to review.`,
       ];
     } else {
       defaultSuggestions = [
         sdrDecision.replyDraft || `Hola ${leadFirstName}, gracias por responder. Con gusto te comparto los detalles solicitados.`,
-        `¡Excelente ${leadFirstName}! Puedes elegir el mejor horario directamente en mi calendario de 20 min: https://cal.inhubflow.com/demo-20min`,
+        conversionUrl
+          ? `¡Excelente ${leadFirstName}! Puedes elegir el mejor horario directamente en mi calendario de 20 min: ${conversionUrl}`
+          : `¡Excelente ${leadFirstName}! ¿Qué día y horario te viene mejor para una breve llamada de 20 min?`,
         `Hola ${leadFirstName}, te comparto este breve documento para que revises con tu equipo comercial.`,
       ];
     }
@@ -720,9 +742,12 @@ export function addIncomingMessageToConversation(
     });
   }
 
+  const newLeadConversionUrl = (sdrConfig.bookingLink || sdrConfig.targetUrl || "").trim();
   const defaultSuggestions = [
     sdrDecision.replyDraft || `Hola ${leadFirstName}, gracias por contactarme. ¿Cómo podemos ayudarte con tus objetivos de prospección?`,
-    `¡Excelente ${leadFirstName}! Puedes elegir el mejor horario directamente en mi calendario de 20 min: https://cal.inhubflow.com/demo-20min`,
+    newLeadConversionUrl
+      ? `¡Excelente ${leadFirstName}! Puedes elegir el mejor horario directamente en mi calendario de 20 min: ${newLeadConversionUrl}`
+      : `¡Excelente ${leadFirstName}! ¿Qué día y horario te viene mejor para una breve llamada de 20 min?`,
     `Hola ${leadFirstName}, te adjunto la metodología en PDF para que la evalúes con tu equipo.`,
   ];
 

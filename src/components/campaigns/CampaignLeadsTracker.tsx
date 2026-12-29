@@ -403,19 +403,31 @@ export function CampaignLeadsTracker({
     return Array.from(set);
   }, [leadsTracker]);
 
-  // Filtrado de prospectos (alineado a la secuencia activa)
+  // Filtrado de prospectos (alineado a la secuencia activa: lists vs magnet vs direct_contact)
   const sequenceLeads = useMemo(() => {
     const isMagnetCampaign =
       activeCampaign.code === "02_lead_magnet" ||
       activeCampaign.id.includes("magnet");
+    const isDirectCampaign =
+      activeCampaign.code === "03_direct_contact" ||
+      activeCampaign.id.includes("direct");
     return leadsTracker.filter((l) => {
+      if (activeCampaign.targetListId && l.listId === activeCampaign.targetListId) {
+        return true;
+      }
       const isMagnetLead =
         l.monitorType === "lead_magnet" ||
         /n1|magnet/i.test(l.listId || "") ||
         /lead\s*magnet|mis posts/i.test(l.monitorName || "");
-      return isMagnetCampaign ? isMagnetLead : !isMagnetLead;
+      const isDirectLead =
+        /direct|directo|evento|event/i.test(l.listId || "") ||
+        /direct|directo|evento|event/i.test(l.listName || "") ||
+        /direct|directo|evento|event/i.test(l.monitorName || "");
+      if (isMagnetCampaign) return isMagnetLead;
+      if (isDirectCampaign) return isDirectLead && !isMagnetLead;
+      return !isMagnetLead && !isDirectLead;
     });
-  }, [leadsTracker, activeCampaign.code, activeCampaign.id]);
+  }, [leadsTracker, activeCampaign.code, activeCampaign.id, activeCampaign.targetListId]);
 
   const filteredLeads = useMemo(() => {
     return sequenceLeads.filter((l) => {
@@ -659,9 +671,16 @@ export function CampaignLeadsTracker({
 
     setIsExecutingBatch(true);
     let successCount = 0;
+    const batchErrors: string[] = [];
     let currentList = [...leadsTracker];
 
-    for (const lead of eligible) {
+    for (let i = 0; i < eligible.length; i++) {
+      const lead = eligible[i];
+      if (i > 0) {
+        // Jitter humano de 600–1200ms entre ejecuciones consecutivas del lote
+        const jitterMs = 600 + Math.floor(Math.random() * 601);
+        await new Promise((resolve) => setTimeout(resolve, jitterMs));
+      }
       const stepIndexToRun = lead.currentStepIndex;
       const stepDef = activeCampaign.steps[stepIndexToRun];
       try {
@@ -711,30 +730,63 @@ export function CampaignLeadsTracker({
             onLogGenerated(data.result.log);
           }
         } else if (data.blocked) {
+          const reasonMsg = data.label || data.reason || "Protegido";
+          batchErrors.push(`${lead.fullName}: ${reasonMsg}`);
           currentList = currentList.map((item) =>
             item.id === lead.id
               ? {
                   ...item,
                   status: "failed" as const,
-                  lastActionTitle: `🛡️ Bloqueado: ${data.label || data.reason || "Protegido"}`,
+                  lastActionTitle: `🛡️ Bloqueado: ${reasonMsg}`,
                   lastActionAt: "Ahora mismo",
                 }
               : item
           );
+        } else {
+          const errMsg = data.result?.log?.message || data.error || "Error al ejecutar el paso";
+          batchErrors.push(`${lead.fullName}: ${errMsg}`);
+          currentList = currentList.map((item) =>
+            item.id === lead.id
+              ? {
+                  ...item,
+                  status: "failed" as const,
+                  lastActionTitle: `✗ Error: ${errMsg}`,
+                  lastActionAt: "Ahora mismo",
+                }
+              : item
+          );
+          if (data.result?.log && onLogGenerated) {
+            onLogGenerated(data.result.log);
+          }
         }
-      } catch {
-        // Continuar con el resto del lote
+      } catch (err: any) {
+        const netMsg = err?.message || "Error de red";
+        batchErrors.push(`${lead.fullName}: ${netMsg}`);
+        currentList = currentList.map((item) =>
+          item.id === lead.id
+            ? {
+                ...item,
+                status: "failed" as const,
+                lastActionTitle: `✗ Error de conexión: ${netMsg}`,
+                lastActionAt: "Ahora mismo",
+              }
+            : item
+        );
       }
     }
 
     saveTrackerList(currentList);
     setIsExecutingBatch(false);
+    const errorSuffix =
+      batchErrors.length > 0
+        ? ` · ${batchErrors.length} error(es): ${batchErrors[0]}`
+        : "";
     setRowNotice({
       leadId: "batch",
-      message: `✓ Ejecución en lote completada: ${successCount}/${eligible.length} prospectos avanzaron de paso.`,
-      ok: successCount > 0,
+      message: `${successCount > 0 && batchErrors.length === 0 ? "✓" : "⚠️"} Ejecución en lote: ${successCount}/${eligible.length} prospectos avanzaron${errorSuffix}`,
+      ok: batchErrors.length === 0 && successCount > 0,
     });
-    setTimeout(() => setRowNotice(null), 5000);
+    setTimeout(() => setRowNotice(null), batchErrors.length > 0 ? 8000 : 5000);
   };
 
   return (

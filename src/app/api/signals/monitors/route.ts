@@ -1,4 +1,9 @@
 import { requireAuth } from "@/lib/auth/session";
+import {
+  getMemberScopeContext,
+  matchesMemberScope,
+  stampMemberOwnership,
+} from "@/lib/auth/member-scope";
 import { getSocialSellingDb } from "@/lib/persistence/db";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -72,6 +77,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const level = searchParams.get("level");
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
 
     if (level) {
       if (!VALID_LEVELS.has(level as SignalMonitorLevel)) {
@@ -86,7 +92,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         ok: true,
         level,
-        monitors: rows.map(rowToMonitorPayload),
+        monitors: rows
+          .map(rowToMonitorPayload)
+          .filter((m) => matchesMemberScope(m as Record<string, unknown>, scope)),
       });
     }
 
@@ -96,7 +104,9 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      monitors: rows.map(rowToMonitorPayload),
+      monitors: rows
+        .map(rowToMonitorPayload)
+        .filter((m) => matchesMemberScope(m as Record<string, unknown>, scope)),
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al consultar monitores";
@@ -134,7 +144,12 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
     const nowIso = new Date().toISOString();
+
+    const findExistingStmt = db.prepare(
+      "SELECT metadata_json FROM signal_monitors WHERE id = ? AND workspace_id = ?"
+    );
 
     const upsertStmt = db.prepare(`
       INSERT INTO signal_monitors (
@@ -163,9 +178,31 @@ export async function POST(req: NextRequest) {
     `);
 
     let synced = 0;
+    let skippedForbidden = 0;
     const syncTx = db.transaction((items: Record<string, any>[]) => {
-      for (const mon of items) {
-        if (!mon || typeof mon.id !== "string" || !mon.id.trim()) continue;
+      for (const rawMon of items) {
+        if (!rawMon || typeof rawMon.id !== "string" || !rawMon.id.trim()) continue;
+        const monId = rawMon.id.trim();
+
+        if (scope.scoped) {
+          const existing = findExistingStmt.get(monId, auth.workspaceId) as
+            | { metadata_json?: string | null }
+            | undefined;
+          if (existing) {
+            let existingMeta: Record<string, unknown> = {};
+            try {
+              existingMeta = existing.metadata_json ? JSON.parse(existing.metadata_json) : {};
+            } catch {
+              existingMeta = {};
+            }
+            if (!matchesMemberScope(existingMeta, scope)) {
+              skippedForbidden += 1;
+              continue;
+            }
+          }
+        }
+
+        const mon = stampMemberOwnership(rawMon, scope);
         const title = extractMonitorTitle(level, mon);
         const status = typeof mon.status === "string" && mon.status ? mon.status : "active";
         const leadsCount = extractMonitorLeadsCount(mon);
@@ -174,7 +211,7 @@ export async function POST(req: NextRequest) {
         const createdAt = typeof mon.createdAt === "string" && mon.createdAt ? mon.createdAt : nowIso;
 
         upsertStmt.run(
-          mon.id.trim(),
+          monId,
           auth.workspaceId,
           level,
           title,
@@ -196,6 +233,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       level,
       synced,
+      ...(skippedForbidden > 0 ? { skippedForbidden } : {}),
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al sincronizar monitores";
@@ -225,14 +263,37 @@ export async function DELETE(req: NextRequest) {
     }
 
     const db = getSocialSellingDb();
+    const scope = getMemberScopeContext(db, auth);
+    const trimmedId = id.trim();
+
+    if (scope.scoped) {
+      const existing = db
+        .prepare("SELECT metadata_json FROM signal_monitors WHERE id = ? AND workspace_id = ?")
+        .get(trimmedId, auth.workspaceId) as { metadata_json?: string | null } | undefined;
+      if (existing) {
+        let existingMeta: Record<string, unknown> = {};
+        try {
+          existingMeta = existing.metadata_json ? JSON.parse(existing.metadata_json) : {};
+        } catch {
+          existingMeta = {};
+        }
+        if (!matchesMemberScope(existingMeta, scope)) {
+          return NextResponse.json(
+            { ok: false, error: "No autorizado para eliminar este monitor." },
+            { status: 403 }
+          );
+        }
+      }
+    }
+
     const info = db
       .prepare("DELETE FROM signal_monitors WHERE id = ? AND workspace_id = ?")
-      .run(id.trim(), auth.workspaceId);
+      .run(trimmedId, auth.workspaceId);
 
     return NextResponse.json({
       ok: true,
       deleted: info.changes > 0,
-      id: id.trim(),
+      id: trimmedId,
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Error al eliminar monitor";

@@ -541,7 +541,6 @@ export async function POST(req: Request) {
     };
 
     if (allowedLive) {
-      console.log(`[Posts Search] Ejecutando 1 consulta protegida (principal: "${queriesToRun[0]}")`);
       appendItems(await runSingleSearch(targetAccountId, queriesToRun[0]));
     } else {
       console.warn(`[Posts Search] Cuota segura/cooldown alcanzado para cuenta ${targetAccountId}; usando base curada sin tocar LinkedIn.`);

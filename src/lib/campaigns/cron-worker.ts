@@ -595,6 +595,7 @@ export async function executeLinearCampaignsCronTick(
             }
             if (stepRes.log.status === "delayed" && stepRes.log.details?.waitingConnectionAcceptance) {
               const retryAt = new Date(Date.now() + 86_400_000).toISOString();
+              leadMeta.nextStepAtIso = retryAt;
               leadMeta.nextStepAt = retryAt;
               db.prepare(
                 "UPDATE crm_leads_360 SET metadata_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
@@ -648,6 +649,7 @@ export async function executeLinearCampaignsCronTick(
 
           leadMeta.currentStepIndex = isDone ? matchedCampaign.steps.length : stepRes.nextStepIndex;
           leadMeta.nextStepAtIso = nextStepAtIso;
+          leadMeta.nextStepAt = nextStepAtIso;
           leadMeta.stepHistory = stepRes.newState.history;
           if (stepRes.newState.avatarUrl) {
             leadMeta.avatarUrl = stepRes.newState.avatarUrl;

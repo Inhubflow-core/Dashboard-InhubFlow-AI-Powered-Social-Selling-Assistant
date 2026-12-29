@@ -41,8 +41,14 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getStoredSdrConfig, hydrateSdrStateFromDb, setSdrMode } from "@/lib/sdr/store";
-import type { SdrMode } from "@/lib/sdr/types";
+import {
+  DEFAULT_SDR_CONFIG,
+  getStoredSdrConfig,
+  hydrateSdrStateFromDb,
+  SDR_CHANGE_EVENT,
+  setSdrMode,
+} from "@/lib/sdr/store";
+import type { SdrAgentConfig, SdrMode } from "@/lib/sdr/types";
 import { useTranslations } from "next-intl";
 
 const STAGES = [
@@ -67,7 +73,8 @@ export default function InboxPage() {
   const [isPlayingAudio, setIsPlayingAudio] = useState<string | null>(null);
   const [isSyncingChats, setIsSyncingChats] = useState(false);
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
-  const [sdrMode, setLocalSdrMode] = useState<SdrMode>("copilot");
+  const [sdrConfig, setSdrConfig] = useState<SdrAgentConfig>(DEFAULT_SDR_CONFIG);
+  const sdrMode: SdrMode = sdrConfig.mode;
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeAccount = useMemo(() => getActiveAccountForUser(currentUser), [currentUser]);
@@ -75,7 +82,10 @@ export default function InboxPage() {
   const currentAccountId = (activeAccount as any)?.unipileAccountId || activeAccount?.id || "";
 
   useEffect(() => {
-    setLocalSdrMode(getStoredSdrConfig().mode);
+    const syncSdrConfig = () => {
+      setSdrConfig(getStoredSdrConfig());
+    };
+    syncSdrConfig();
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -114,21 +124,26 @@ export default function InboxPage() {
       }
     });
     void hydrateSdrStateFromDb().then(() => {
-      setLocalSdrMode(getStoredSdrConfig().mode);
+      syncSdrConfig();
     });
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         void hydrateInboxFromDb();
+        void hydrateSdrStateFromDb().then(syncSdrConfig);
       }
     };
 
     window.addEventListener(INBOX_CHANGE_EVENT, syncInbox);
+    window.addEventListener(SDR_CHANGE_EVENT, syncSdrConfig);
     window.addEventListener("storage", syncInbox);
+    window.addEventListener("storage", syncSdrConfig);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener(INBOX_CHANGE_EVENT, syncInbox);
+      window.removeEventListener(SDR_CHANGE_EVENT, syncSdrConfig);
       window.removeEventListener("storage", syncInbox);
+      window.removeEventListener("storage", syncSdrConfig);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
@@ -226,14 +241,37 @@ export default function InboxPage() {
       const res = await fetch(`/api/unipile/messages?accountId=${encodeURIComponent(cleanAccId)}`);
       const data = await res.json();
       const chats = Array.isArray(data?.data) ? data.data : (data?.data?.items || []);
+      const existingConvs = getInboxConversations();
       let imported = 0;
       for (const chat of chats.slice(0, 15)) {
         const sender = chat.name || chat.attendee_name;
-        const lastMsgText = chat.last_message?.text || chat.snippet || "";
-        if (sender && lastMsgText) {
-          addIncomingMessageToConversation(chat.id, lastMsgText, sender);
-          imported++;
-        }
+        const lastMsgObj = chat.last_message;
+        const isOutbound =
+          lastMsgObj?.is_sender === 1 ||
+          lastMsgObj?.is_sender === true ||
+          lastMsgObj?.from_me === true ||
+          lastMsgObj?.sender === "me";
+        if (isOutbound) continue;
+
+        const lastMsgText = String(lastMsgObj?.text || chat.snippet || "").trim();
+        if (!sender || !lastMsgText) continue;
+
+        const lastMsgId = lastMsgObj?.id ? String(lastMsgObj.id) : "";
+        const existingConv = existingConvs.find(
+          (c) =>
+            c.unipileChatId === chat.id ||
+            c.id === chat.id ||
+            c.leadName.toLowerCase().trim() === String(sender).toLowerCase().trim()
+        );
+        const alreadyImported = existingConv?.messages?.some(
+          (m) =>
+            (lastMsgId && m.id === lastMsgId) ||
+            (!m.isSender && m.text.trim() === lastMsgText)
+        );
+        if (alreadyImported) continue;
+
+        addIncomingMessageToConversation(chat.id, lastMsgText, sender);
+        imported++;
       }
       setConversations(getInboxConversations());
       showNotice(
@@ -252,7 +290,6 @@ export default function InboxPage() {
     setMessageInput(suggestion);
   };
 
-  const sdrConfig = useMemo(() => getStoredSdrConfig(), []);
   const isMeetingGoal = sdrConfig.conversionGoalType === "schedule_meeting";
   const isLandingDemoGoal = sdrConfig.conversionGoalType === "send_landing_demo";
 
@@ -285,39 +322,18 @@ export default function InboxPage() {
 
   const handleSendVoiceNote = () => {
     if (!activeConversation) return;
-    const updated = sendMessageToConversation(
-      activeConversation.id,
-      "Te comparto esta breve nota de voz con los detalles:",
-      {
-        name: "Nota_de_voz_SDR.mp3",
-        type: "audio",
-        size: "0:42 seg",
-      },
-      currentSenderName
+    showNotice(
+      "El envío de notas de voz por Unipile aún no está disponible. Envíala directamente desde LinkedIn."
     );
-    setConversations(updated);
-    showNotice("Nota de voz de LinkedIn enviada");
   };
 
   const handleUploadPdfAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !activeConversation) return;
-    const sizeFormatted =
-      file.size > 1024 * 1024
-        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-    const updated = sendMessageToConversation(
-      activeConversation.id,
-      `Te comparto el documento adjunto "${file.name}":`,
-      {
-        name: file.name,
-        type: "pdf",
-        size: sizeFormatted,
-      },
-      currentSenderName
-    );
-    setConversations(updated);
-    showNotice(`Documento "${file.name}" adjuntado y enviado.`);
+    if (file) {
+      showNotice(
+        `El envío de archivos adjuntos (${file.name}) por Unipile aún no está soportado. Comparte un enlace en el mensaje o envíalo desde LinkedIn.`
+      );
+    }
     e.target.value = "";
   };
 
@@ -707,7 +723,11 @@ export default function InboxPage() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => showNotice(`Descargando ${msg.attachment?.name}...`)}
+                          onClick={() =>
+                            showNotice(
+                              "Este archivo no está alojado en el servidor; ábrelo directamente desde LinkedIn."
+                            )
+                          }
                           className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
                             msg.isSender
                               ? "bg-white text-brand-600 hover:bg-white/90"

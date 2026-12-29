@@ -58,9 +58,9 @@ export const INITIAL_PROMOTION_GATES: PromotionGate[] = [
   {
     key: "gate_provider_health",
     label: "Motor de IA (LLM Engine) Activo",
-    description: "Conexión estable con Gemini 3.6 Flash y latencia media de respuesta inferior a 400ms.",
+    description: `Conexión estable con ${DEFAULT_SDR_CONFIG.model} y latencia media de respuesta inferior a 400ms.`,
     passed: true,
-    evidence: "Gemini 3.6 Flash verificado. Latencia promedio: 215ms.",
+    evidence: `${DEFAULT_SDR_CONFIG.model} verificado. Latencia promedio: 215ms.`,
   },
   {
     key: "gate_knowledge_approved",
@@ -234,9 +234,7 @@ export function getStoredPendingActions(accountId?: string): SdrPendingAction[] 
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        list = parsed.filter(
-          (a) => a && !String(a.accountName || "").includes("RobertoOrse Agencia")
-        );
+        list = parsed.filter(Boolean);
       }
     } catch {
       list = INITIAL_PENDING_ACTIONS;
@@ -339,7 +337,7 @@ export function getSdrStats(): SdrStats {
   const avgConf =
     totalDecisions > 0
       ? logs.reduce((acc, curr) => acc + curr.confidence, 0) / totalDecisions
-      : 0.94;
+      : 0;
   const handoffs = logs.filter((l) => l.action === "handoff").length;
   const autonomous = logs.filter((l) => l.status === "executed").length;
 

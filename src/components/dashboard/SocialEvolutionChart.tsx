@@ -4,6 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import { ApexOptions } from "apexcharts";
 import { useTranslations } from "next-intl";
+import { useTheme } from "@/context/ThemeContext";
 import type { EvolutionData } from "@/lib/dashboard/types";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
@@ -20,6 +21,8 @@ export default function SocialEvolutionChart({
   weeklyData,
 }: SocialEvolutionChartProps) {
   const t = useTranslations("dashboard");
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
   const [period, setPeriod] = useState<"monthly" | "weekly">("monthly");
 
   const currentData = period === "monthly" ? monthlyData : weeklyData;
@@ -81,7 +84,7 @@ export default function SocialEvolutionChart({
       },
     },
     grid: {
-      borderColor: "#e5e7eb",
+      borderColor: isDark ? "#1F2937" : "#e5e7eb",
       strokeDashArray: 4,
       xaxis: {
         lines: {
@@ -99,7 +102,7 @@ export default function SocialEvolutionChart({
     },
     tooltip: {
       enabled: true,
-      theme: "light",
+      theme: isDark ? "dark" : "light",
       shared: true,
       intersect: false,
       style: {
@@ -117,7 +120,7 @@ export default function SocialEvolutionChart({
       },
       labels: {
         style: {
-          colors: "#6B7280",
+          colors: isDark ? "#9CA3AF" : "#6B7280",
           fontSize: "12px",
         },
       },
@@ -127,7 +130,7 @@ export default function SocialEvolutionChart({
       forceNiceScale: true,
       labels: {
         style: {
-          colors: "#6B7280",
+          colors: isDark ? "#9CA3AF" : "#6B7280",
           fontSize: "12px",
         },
       },
@@ -137,14 +140,20 @@ export default function SocialEvolutionChart({
     },
   };
 
-  // Calcular totales para los badges de la leyenda superior
-  const kpiSummaries = currentData.series.map((s) => {
-    const total = s.data.reduce((a, b) => a + b, 0);
-    const lastValue = s.data[s.data.length - 1];
+  // Calcular variación real período vs período anterior para los badges de la leyenda superior
+  const kpiSummaries = currentData.series.map((s, idx) => {
+    const lastValue = s.data[s.data.length - 1] ?? 0;
+    const prevValue = s.data.length >= 2 ? (s.data[s.data.length - 2] ?? 0) : 0;
+    const deltaPct =
+      prevValue > 0
+        ? Math.round(((lastValue - prevValue) / prevValue) * 100)
+        : lastValue > 0
+        ? 100
+        : 0;
     return {
-      name: s.name,
-      total,
+      name: t(seriesNameKeys[idx] ?? "charts.evolution.seriesSignals"),
       lastValue,
+      deltaPct,
       color: s.color,
     };
   });
@@ -214,11 +223,9 @@ export default function SocialEvolutionChart({
               </span>
               <span
                 className="text-[11px] font-semibold"
-                style={{ color: kpi.color }}
+                style={{ color: kpi.deltaPct < 0 ? "#e11d48" : kpi.color }}
               >
-                {kpi.total > 0
-                  ? `+${Math.round((kpi.lastValue / kpi.total) * 100)}% tracc.`
-                  : "0%"}
+                {kpi.deltaPct > 0 ? `+${kpi.deltaPct}%` : `${kpi.deltaPct}%`}
               </span>
             </div>
           </div>

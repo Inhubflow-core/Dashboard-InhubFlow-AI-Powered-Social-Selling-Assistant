@@ -34,7 +34,7 @@ function SettingsContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "api-security" ? "api_security" : "workspace";
 
-  const { currentUser, isSuperAdmin, isClientAdmin } = useAuth();
+  const { currentUser, refreshUserData } = useAuth();
   const isMember = currentUser.role === "member";
 
   const [activeTab, setActiveTab] = useState<"workspace" | "api_security">(initialTab);
@@ -43,7 +43,7 @@ function SettingsContent() {
   const workspaceKey = currentUser.id || "workspace_default";
   const [companyName, setCompanyName] = useState("InhubFlow Workspace");
   const [billingEmail, setBillingEmail] = useState(currentUser.email || "");
-  const [timezone, setTimezone] = useState("America/Santiago");
+  const [timezone, setTimezone] = useState("America/Sao_Paulo");
   const [workingStart, setWorkingStart] = useState("09:00");
   const [workingEnd, setWorkingEnd] = useState("18:00");
   const [workingDays, setWorkingDays] = useState(["1", "2", "3", "4", "5"]); // Mon-Fri
@@ -66,6 +66,13 @@ function SettingsContent() {
   const [pwdFeedback, setPwdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
+
+  const showNotice = (text: string, tone: "success" | "error" = "success", durationMs = 3500) => {
+    setNoticeTone(tone);
+    setNotice(text);
+    setTimeout(() => setNotice(null), durationMs);
+  };
 
   useEffect(() => {
     if (typeof navigator !== "undefined") {
@@ -169,7 +176,10 @@ function SettingsContent() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (res.ok && data?.ok && data.settings) {
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "No se pudo guardar la configuración del workspace.");
+      }
+      if (data.settings) {
         try {
           localStorage.setItem(
             `inhubflow_workspace_settings_${workspaceKey}`,
@@ -177,12 +187,16 @@ function SettingsContent() {
           );
         } catch {}
       }
-      setNotice(t("noticeSaved"));
-    } catch {
-      setNotice(t("noticeSaved"));
+      refreshUserData();
+      showNotice(t("noticeSaved"), "success", 3500);
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : "Error de red al guardar la configuración.",
+        "error",
+        4500
+      );
     } finally {
       setIsSaving(false);
-      setTimeout(() => setNotice(null), 3500);
     }
   };
 
@@ -210,13 +224,11 @@ function SettingsContent() {
               JSON.stringify(data.settings)
             );
           } catch {}
-          setNotice(t("apiKeyRegeneratedNotice"));
-          setTimeout(() => setNotice(null), 3000);
+          showNotice(t("apiKeyRegeneratedNotice"), "success", 3000);
           return;
         }
       } catch {}
-      setNotice(t("apiKeyRegenerateError"));
-      setTimeout(() => setNotice(null), 3000);
+      showNotice(t("apiKeyRegenerateError"), "error", 3500);
     }
   };
 
@@ -267,7 +279,13 @@ function SettingsContent() {
       <PageBreadcrumb pageTitle={t("breadcrumbTitle")} />
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+        <div
+          className={`flex items-center gap-2 rounded-lg border p-3.5 text-sm font-medium ${
+            noticeTone === "error"
+              ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              : "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          }`}
+        >
           <CheckCircle2 className="size-4 shrink-0" />
           <span>{notice}</span>
         </div>

@@ -1,16 +1,32 @@
 "use client";
 
 import React, { useState, useEffect, useRef, Suspense } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
-import { Flame, Bot, FileText, Calendar } from "lucide-react";
+import { Flame, Bot, FileText, Calendar, Loader2 } from "lucide-react";
 import { getStoredCreatedPosts, updateStoredCreatedPost } from "@/lib/viral-posts/store";
 import { upsertLevel1MonitorFromPost } from "@/lib/signals/store";
-import ViralRadarView from "@/components/viral-posts/ViralRadarView";
-import CreateViralPostView from "@/components/viral-posts/CreateViralPostView";
-import PostsListView from "@/components/viral-posts/PostsListView";
-import EditorialCalendarView from "@/components/viral-posts/EditorialCalendarView";
+
+const TabLoader = () => (
+  <div className="flex h-64 items-center justify-center">
+    <Loader2 className="size-6 animate-spin text-[#0099ff]" />
+  </div>
+);
+
+const ViralRadarView = dynamic(() => import("@/components/viral-posts/ViralRadarView"), {
+  loading: TabLoader,
+});
+const CreateViralPostView = dynamic(() => import("@/components/viral-posts/CreateViralPostView"), {
+  loading: TabLoader,
+});
+const PostsListView = dynamic(() => import("@/components/viral-posts/PostsListView"), {
+  loading: TabLoader,
+});
+const EditorialCalendarView = dynamic(() => import("@/components/viral-posts/EditorialCalendarView"), {
+  loading: TabLoader,
+});
 
 type ViralTab = "radar" | "create" | "list" | "calendar";
 
@@ -213,13 +229,7 @@ function ViralPostsContent() {
 
 export default function ViralPostsPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-64 items-center justify-center text-sm text-gray-500">
-          
-        </div>
-      }
-    >
+    <Suspense fallback={<TabLoader />}>
       <ViralPostsContent />
     </Suspense>
   );

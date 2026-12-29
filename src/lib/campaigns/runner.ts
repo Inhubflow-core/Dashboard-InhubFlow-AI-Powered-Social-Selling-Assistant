@@ -1389,6 +1389,7 @@ export async function executeLinearSequenceStepForLead(params: {
         console.warn("[Runner] No se pudieron consultar posts propios del prospecto:", err);
       }
 
+      const warmupErrors: string[] = [];
       if (targetPostId) {
         try {
           await unipile.reactToPost({
@@ -1398,6 +1399,8 @@ export async function executeLinearSequenceStepForLead(params: {
           });
           didLikeOwnPost = true;
         } catch (likeErr) {
+          const msg = likeErr instanceof Error ? likeErr.message : String(likeErr);
+          warmupErrors.push(`Like: ${msg}`);
           console.warn("[Runner] Advertencia en like:", likeErr);
         }
 
@@ -1410,6 +1413,8 @@ export async function executeLinearSequenceStepForLead(params: {
             });
             didCommentOwnPost = true;
           } catch (commentErr) {
+            const msg = commentErr instanceof Error ? commentErr.message : String(commentErr);
+            warmupErrors.push(`Comentario: ${msg}`);
             console.warn("[Runner] Advertencia en comentario a post propio:", commentErr);
           }
         }
@@ -1448,6 +1453,8 @@ export async function executeLinearSequenceStepForLead(params: {
             replyText = generatedReply;
           }
         } catch (replyErr) {
+          const msg = replyErr instanceof Error ? replyErr.message : String(replyErr);
+          warmupErrors.push(`Reply: ${msg}`);
           console.warn("[Runner] Advertencia al responder comentario del prospecto:", replyErr);
         }
       }
@@ -1457,6 +1464,31 @@ export async function executeLinearSequenceStepForLead(params: {
       const isDone = nextIndex >= campaign.steps.length;
 
       if (!anyWarmupExecuted) {
+        if (warmupErrors.length > 0) {
+          const errorSummary = warmupErrors.join(" | ");
+          const log: CampaignExecutionLog = {
+            id: generateLogId("log-seq"),
+            campaignId: campaign.id,
+            leadId: leadState.leadId,
+            leadName: leadState.leadName,
+            nodeId: currentStep.id,
+            nodeLabel: currentStep.title,
+            nodeType: currentStep.type,
+            timestamp: new Date().toISOString(),
+            status: "error",
+            message: `Error en Paso ${stepIndex + 1} (${currentStep.title}) para ${leadState.leadName}: ${errorSummary}`,
+            details: { errors: warmupErrors, stepOrder: stepIndex + 1, dryRun: isDry },
+          };
+          recordExecutionLog(log);
+          return {
+            success: false,
+            newState: { ...leadState, state: "failed" },
+            log,
+            isSequenceCompleted: false,
+            nextStepIndex: stepIndex,
+          };
+        }
+
         const log: CampaignExecutionLog = {
           id: generateLogId("log-seq"),
           campaignId: campaign.id,
@@ -1573,8 +1605,8 @@ export async function executeLinearSequenceStepForLead(params: {
 
       let note: string | undefined = undefined;
 
-      // Si la nota incluye {{ai_note}} o no hay plantilla fija y la señal proviene del radar:
-      if (!noteText || noteText.includes("{{ai_note}}") || currentStep.useAiComment) {
+      // Si no hay plantilla personalizada o incluye {{ai_note}}, generar nota inteligente (no sobrescribir connectNote manual con useAiComment)
+      if (!noteText || noteText.includes("{{ai_note}}")) {
         try {
           note = await generateSmartConnectionNote({
             leadName: leadState.leadName,
@@ -1818,6 +1850,26 @@ export async function executeLinearSequenceStepForLead(params: {
         }
       }
 
+      // Detalle de adjunto multimedia: solo anexar enlace http/https si existe; nunca reportar archivo como enviado si no se adjunta en Unipile
+      const hasAttachment = Boolean(currentStep.attachmentType && currentStep.attachmentType !== "none");
+      const rawAttUrl = (currentStep.attachmentUrl || "").trim();
+      const isHttpAttachmentUrl = /^https?:\/\//i.test(rawAttUrl);
+      const attTypeLabels: Record<string, string> = {
+        image: "Imagen",
+        video: "Video",
+        voice_note: "Nota de Voz",
+        document: "Documento PDF",
+      };
+      const attTypeLabel = currentStep.attachmentType ? attTypeLabels[currentStep.attachmentType] || "Archivo" : "Archivo";
+      const attDisplayName = currentStep.attachmentName || resourceName;
+      let attachmentSentAsLink = false;
+      if (hasAttachment && isHttpAttachmentUrl) {
+        if (!messageBody.includes(rawAttUrl)) {
+          messageBody = `${messageBody.trim()}\n\n${attDisplayName}: ${rawAttUrl}`;
+        }
+        attachmentSentAsLink = true;
+      }
+
       if (!isDry) {
         const maxMessages = getEffectiveDailyLimit({
           accountId,
@@ -1900,17 +1952,13 @@ export async function executeLinearSequenceStepForLead(params: {
         incrementAccountPacing(accountId, "dm");
       }
 
-      // Detalle de adjunto multimedia si existe
       let attachmentDetail = "";
-      if (currentStep.attachmentType && currentStep.attachmentType !== "none") {
-        const attTypeLabels: Record<string, string> = {
-          image: "Imagen",
-          video: "Video",
-          voice_note: "Nota de Voz",
-          document: "Documento PDF",
-        };
-        const typeLabel = attTypeLabels[currentStep.attachmentType] || "Archivo";
-        attachmentDetail = ` [+ ${typeLabel}: ${currentStep.attachmentName || resourceName}${currentStep.attachmentSize ? ` (${currentStep.attachmentSize})` : ""}]`;
+      if (hasAttachment) {
+        if (attachmentSentAsLink) {
+          attachmentDetail = ` [Enlace de ${attTypeLabel} incluido en texto: ${attDisplayName}]`;
+        } else {
+          attachmentDetail = ` [Aviso: archivo ${attTypeLabel} "${attDisplayName}" NO fue adjuntado — LinkedIn API solo envió el texto]`;
+        }
       }
 
       const log: CampaignExecutionLog = {

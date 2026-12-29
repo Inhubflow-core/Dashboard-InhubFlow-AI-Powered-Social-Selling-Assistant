@@ -11,7 +11,6 @@ import { useAuth } from "@/context/AuthContext";
 import {
   Users,
   UserSearch,
-  CreditCard,
   ShieldCheck,
   Bot,
   Settings,
@@ -23,15 +22,12 @@ import {
 } from "lucide-react";
 import {
   BoxCubeIcon,
-  CalenderIcon,
   ChevronDownIcon,
   GridIcon,
   HorizontaLDots,
   ListIcon,
   PageIcon,
-  PieChartIcon,
   RadarIcon,
-  PlugInIcon,
   TableIcon,
   UserCircleIcon,
 } from "../icons/index";

@@ -1,5 +1,5 @@
 import { requireAuth } from '@/lib/auth/session';
-import { getMemberScopeContext, isAccountAllowedForAuth } from '@/lib/auth/member-scope';
+import { getMemberScopeContext, isAccountAllowedForAuth, matchesMemberScope } from '@/lib/auth/member-scope';
 import { getSocialSellingDb } from '@/lib/persistence/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { unipile } from '@/lib/unipile/client';
@@ -179,6 +179,59 @@ export async function GET(req: NextRequest) {
     const accountId = searchParams.get('accountId');
 
     if (chatId) {
+      const db = getSocialSellingDb();
+      const memberScope = getMemberScopeContext(db, auth);
+      let isAllowed = unipile.isSandboxMode();
+
+      if (!isAllowed) {
+        const convRow = db
+          .prepare(
+            `SELECT metadata_json FROM inbox_conversations_v2
+             WHERE workspace_id = ? AND (unipile_chat_id = ? OR id = ?)
+             LIMIT 1`
+          )
+          .get(auth.workspaceId, chatId, chatId) as { metadata_json?: string } | undefined;
+
+        if (convRow) {
+          let meta: Record<string, unknown> = {};
+          try {
+            meta = convRow.metadata_json ? JSON.parse(convRow.metadata_json) : {};
+          } catch {
+            meta = {};
+          }
+          isAllowed = matchesMemberScope(meta, memberScope);
+        } else {
+          try {
+            const accounts = await unipile.listAccounts();
+            const accList = Array.isArray(accounts) ? accounts : ((accounts as any).items || []);
+            const allowedAccounts = accList.filter(
+              (a: any) => a?.id && isAccountAllowedForAuth(db, auth, String(a.id))
+            );
+            for (const acc of allowedAccounts) {
+              try {
+                const chatsRes = await unipile.listChats(String(acc.id), 50);
+                const chats = Array.isArray(chatsRes) ? chatsRes : (chatsRes.items || []);
+                if (chats.some((c: any) => String(c?.id) === chatId)) {
+                  isAllowed = true;
+                  break;
+                }
+              } catch {
+                // Continuar revisando siguientes cuentas permitidas
+              }
+            }
+          } catch (err) {
+            console.warn('[api/unipile/messages] Error validando propiedad de chatId:', err);
+          }
+        }
+      }
+
+      if (!isAllowed) {
+        return NextResponse.json(
+          { ok: false, error: 'No tienes permiso para consultar mensajes de este chat.' },
+          { status: 403 }
+        );
+      }
+
       const messages = await unipile.listMessages(chatId);
       return NextResponse.json({ ok: true, data: messages });
     }

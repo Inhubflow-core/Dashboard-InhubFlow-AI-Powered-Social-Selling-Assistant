@@ -43,7 +43,18 @@ export default function TeamManagementPage() {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const showNotice = (text: string, tone: "success" | "error" = "success", durationMs = 3500) => {
+    setNoticeTone(tone);
+    setNotice(text);
+    setTimeout(() => setNotice(null), durationMs);
+  };
+
+  const workspaceScope = currentUser.id || "default";
+  const membersCacheKey = `inhubflow_team_members_${workspaceScope}`;
+  const invitationsCacheKey = `inhubflow_team_invitations_${workspaceScope}`;
 
   // Form State
   const [inviteEmail, setInviteEmail] = useState("");
@@ -63,16 +74,24 @@ export default function TeamManagementPage() {
   const availableTeamSlots = isSuperAdmin ? 999 : Math.max(0, maxTeamAllowed - usedTeamSlots);
   const isTeamCapacityReached = !isSuperAdmin && (isStarterPlan || usedTeamSlots >= maxTeamAllowed);
 
-  const syncTeamToServer = (nextMembers: TeamMember[], nextInvitations: TeamInvitation[]) => {
-    fetch("/api/team", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        workspaceId: currentUser.id || "default",
-        members: nextMembers,
-        invitations: nextInvitations,
-      }),
-    }).catch(() => {});
+  const syncTeamToServer = async (nextMembers: TeamMember[], nextInvitations: TeamInvitation[]) => {
+    try {
+      const res = await fetch("/api/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          workspaceId: workspaceScope,
+          members: nextMembers,
+          invitations: nextInvitations,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showNotice(data?.error || "No se pudo sincronizar el equipo con el servidor.", "error", 4500);
+      }
+    } catch {
+      showNotice("Error de red al sincronizar el equipo con el servidor.", "error", 4500);
+    }
   };
 
   const loadTeamData = () => {
@@ -97,16 +116,13 @@ export default function TeamManagementPage() {
 
         if (remoteMembers.length > 0 || remoteInvitations.length > 0) {
           try {
-            localStorage.setItem("inhubflow_team_members", JSON.stringify(remoteMembers));
-            localStorage.setItem(
-              "inhubflow_team_invitations",
-              JSON.stringify(remoteInvitations)
-            );
+            localStorage.setItem(membersCacheKey, JSON.stringify(remoteMembers));
+            localStorage.setItem(invitationsCacheKey, JSON.stringify(remoteInvitations));
           } catch {}
           setMembers(remoteMembers);
           setInvitations(remoteInvitations);
         } else if (localMembers.length > 0 || localInvitations.length > 0) {
-          syncTeamToServer(localMembers, localInvitations);
+          void syncTeamToServer(localMembers, localInvitations);
         }
       })
       .catch(() => {});
@@ -151,40 +167,53 @@ export default function TeamManagementPage() {
       });
 
       const { localMembers, localInvitations } = loadTeamData();
-      syncTeamToServer(localMembers, localInvitations);
+      void syncTeamToServer(localMembers, localInvitations);
       setIsInviteModalOpen(false);
       setActiveTab("invitations");
       setInviteEmail("");
       setInviteAccountId("");
       setInviteRole("member");
-      setNotice(t("noticeInviteCreated", { email: inviteEmail }));
-      setTimeout(() => setNotice(null), 3500);
+      showNotice(t("noticeInviteCreated", { email: inviteEmail }), "success", 3500);
     } catch (err: any) {
       setFormError(err.message || t("errorInviteGeneric"));
     }
   };
 
-  const handleCancelInvitation = (id: string, email: string) => {
-    if (confirm(`¿Cancelar la invitación pendiente para ${email}?`)) {
+  const handleCancelInvitation = async (id: string, email: string) => {
+    if (!confirm(`¿Cancelar la invitación pendiente para ${email}?`)) return;
+    try {
+      const res = await fetch(`/api/team?kind=invitation&id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showNotice(data?.error || `No se pudo cancelar la invitación de ${email}.`, "error", 4500);
+        return;
+      }
       removeTeamInvitation(id);
-      fetch(`/api/team?kind=invitation&id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(
-        () => {}
-      );
       loadTeamData();
-      setNotice(`Invitación cancelada para ${email}.`);
-      setTimeout(() => setNotice(null), 3000);
+      showNotice(`Invitación cancelada para ${email}.`, "success", 3000);
+    } catch {
+      showNotice(`Error de red al cancelar la invitación de ${email}.`, "error", 4500);
     }
   };
 
-  const handleRemoveMember = (id: string, name: string) => {
-    if (confirm(t("confirmRemoveMember", { name }))) {
+  const handleRemoveMember = async (id: string, name: string) => {
+    if (!confirm(t("confirmRemoveMember", { name }))) return;
+    try {
+      const res = await fetch(`/api/team?kind=member&id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showNotice(data?.error || `No se pudo eliminar a ${name}.`, "error", 4500);
+        return;
+      }
       removeTeamMember(id);
-      fetch(`/api/team?kind=member&id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(
-        () => {}
-      );
       loadTeamData();
-      setNotice(t("noticeMemberRemoved", { name }));
-      setTimeout(() => setNotice(null), 3000);
+      showNotice(t("noticeMemberRemoved", { name }), "success", 3000);
+    } catch {
+      showNotice(`Error de red al eliminar a ${name}.`, "error", 4500);
     }
   };
 
@@ -250,7 +279,13 @@ export default function TeamManagementPage() {
 
       {/* Notificación temporal */}
       {notice && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-3.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
+        <div
+          className={`flex items-center gap-2 rounded-lg border p-3.5 text-sm font-medium ${
+            noticeTone === "error"
+              ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              : "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          }`}
+        >
           <CheckCircle2 className="size-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -546,7 +581,7 @@ export default function TeamManagementPage() {
                             const origin =
                               typeof window !== "undefined"
                                 ? window.location.origin
-                                : "https://app.inhubflow.online";
+                                : "https://inhubflow.online";
                             const directActivateUrl = `${origin}/reset-password?mode=activate&email=${encodeURIComponent(
                               inv.email
                             )}&code=${encodeURIComponent(inv.inviteCode)}`;

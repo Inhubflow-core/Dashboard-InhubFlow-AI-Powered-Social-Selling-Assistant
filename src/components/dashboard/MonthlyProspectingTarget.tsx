@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { ApexOptions } from "apexcharts";
 import { useTranslations } from "next-intl";
+import { useTheme } from "@/context/ThemeContext";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), {
   ssr: false,
@@ -18,6 +19,8 @@ export default function MonthlyProspectingTarget({
   targetMeetings = 20,
 }: MonthlyProspectingTargetProps) {
   const t = useTranslations("dashboard");
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
 
   const progressPercent = Math.min(
     100,
@@ -44,7 +47,7 @@ export default function MonthlyProspectingTarget({
           size: "60%",
         },
         track: {
-          background: "#E4E7EC",
+          background: isDark ? "#1F2937" : "#E4E7EC",
           strokeWidth: "100%",
           margin: 0,
         },
@@ -56,7 +59,7 @@ export default function MonthlyProspectingTarget({
             fontSize: "36px",
             fontWeight: "700",
             offsetY: -20,
-            color: "#111827",
+            color: isDark ? "#F9FAFB" : "#111827",
             formatter: function (val) {
               return val + "%";
             },
@@ -79,7 +82,13 @@ export default function MonthlyProspectingTarget({
     labels: [t("charts.target.targetLabelText")],
   };
 
-  const projectedMeetings = Math.round(scheduledMeetings * 1.35);
+  const now = new Date();
+  const daysElapsed = Math.max(1, now.getDate());
+  const totalDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const projectedMeetings =
+    scheduledMeetings > 0
+      ? Math.round((scheduledMeetings / daysElapsed) * totalDaysInMonth)
+      : 0;
 
   return (
     <div className="rounded-lg border border-gray-300 bg-white p-5 shadow-theme-xs dark:border-gray-800 dark:bg-gray-900 flex flex-col justify-between h-full">

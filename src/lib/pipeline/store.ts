@@ -5,6 +5,49 @@ import { PipelineDeal, PipelineStageId } from "./types";
 
 const DEALS_STORAGE_KEY = "inhubflow_pipeline_deals";
 const DELETED_DEALS_STORAGE_KEY = "inhubflow_pipeline_deleted_deals";
+const INBOX_STORAGE_KEY = "inhubflow_inbox_conversations";
+const INBOX_CHANGE_EVENT = "inhubflow:inbox-updated";
+
+function syncInboxStageFromPipeline(
+  targetLeadId: string,
+  targetStageName: string,
+  targetStageId: PipelineStageId
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const rawInbox = localStorage.getItem(INBOX_STORAGE_KEY);
+    if (!rawInbox) return;
+    const inboxList = JSON.parse(rawInbox);
+    if (!Array.isArray(inboxList)) return;
+
+    let changed = false;
+    const updatedInbox = inboxList.map((conv) => {
+      if (conv && (conv.leadId === targetLeadId || conv.id === `conv-${targetLeadId}`)) {
+        changed = true;
+        return {
+          ...conv,
+          crmStage: targetStageName,
+          crmStageId: targetStageId,
+        };
+      }
+      return conv;
+    });
+
+    if (changed) {
+      localStorage.setItem(INBOX_STORAGE_KEY, JSON.stringify(updatedInbox));
+      window.dispatchEvent(new CustomEvent(INBOX_CHANGE_EVENT));
+      if (typeof fetch === "function") {
+        fetch("/api/inbox", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversations: updatedInbox }),
+        }).catch(() => {});
+      }
+    }
+  } catch (err) {
+    console.warn("[Pipeline] Error sincronizando con Inbox:", err);
+  }
+}
 
 function getDeletedDealIds(): Set<string> {
   if (typeof window === "undefined") return new Set();
@@ -129,15 +172,11 @@ export function getPipelineDeals(): PipelineDeal[] {
 
     let modified = false;
 
-    // Crear mapa de deals existentes por leadId y limpiar valores monetarios residuales
+    // Crear mapa de deals existentes por leadId preservando dealValue opcional
     const dealsByLeadId = new Map<string, PipelineDeal>();
     if (Array.isArray(existingDeals)) {
       existingDeals.forEach((d) => {
         if (d && d.leadId) {
-          if (d.dealValue) {
-            delete d.dealValue;
-            modified = true;
-          }
           dealsByLeadId.set(d.leadId, d);
         }
       });
@@ -247,27 +286,7 @@ export function moveDealStage(dealId: string, targetStageId: PipelineStageId): P
     }
 
     // 2. Sincronizar en Inbox si existe conversación para este lead
-    try {
-      const rawInbox = localStorage.getItem("inhubflow_inbox_conversations");
-      if (rawInbox) {
-        const inboxList = JSON.parse(rawInbox);
-        if (Array.isArray(inboxList)) {
-          const updatedInbox = inboxList.map((conv) => {
-            if (conv.leadId === targetLeadId || conv.id === `conv-${targetLeadId}`) {
-              return {
-                ...conv,
-                crmStage: targetStageName,
-                crmStageId: targetStageId,
-              };
-            }
-            return conv;
-          });
-          localStorage.setItem("inhubflow_inbox_conversations", JSON.stringify(updatedInbox));
-        }
-      }
-    } catch (err) {
-      console.warn("[Pipeline] Error sincronizando con Inbox:", err);
-    }
+    syncInboxStageFromPipeline(targetLeadId, targetStageName, targetStageId);
   }
 
   return updated;
@@ -399,27 +418,7 @@ export function updatePipelineDeal(
       console.warn("[Pipeline] Error sincronizando con LeadStore:", err);
     }
 
-    try {
-      const rawInbox = localStorage.getItem("inhubflow_inbox_conversations");
-      if (rawInbox) {
-        const inboxList = JSON.parse(rawInbox);
-        if (Array.isArray(inboxList)) {
-          const updatedInbox = inboxList.map((conv) => {
-            if (conv.leadId === targetDeal.leadId || conv.id === `conv-${targetDeal.leadId}`) {
-              return {
-                ...conv,
-                crmStage: targetStageName,
-                crmStageId: targetStageId,
-              };
-            }
-            return conv;
-          });
-          localStorage.setItem("inhubflow_inbox_conversations", JSON.stringify(updatedInbox));
-        }
-      }
-    } catch (err) {
-      console.warn("[Pipeline] Error sincronizando con Inbox:", err);
-    }
+    syncInboxStageFromPipeline(targetDeal.leadId, targetStageName, targetStageId);
   }
 
   return updated;

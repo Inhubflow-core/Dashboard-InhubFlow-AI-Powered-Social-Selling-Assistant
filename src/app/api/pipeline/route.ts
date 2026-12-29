@@ -56,9 +56,8 @@ export async function PUT(req: NextRequest) {
     const now = new Date().toISOString();
 
     const tx = db.transaction((items: Array<Record<string, unknown>>) => {
-      if (Array.isArray(body.deals)) {
-        db.prepare("DELETE FROM pipeline_deals_v2 WHERE workspace_id = ?").run(auth.workspaceId);
-      }
+      // Safe upsert only: never wipe the workspace table on array PUT so a stale tab
+      // or empty payload cannot destroy deals. Explicit deletions use DELETE ?id=...
       const stmt = db.prepare(`
         INSERT INTO pipeline_deals_v2 (
           id, workspace_id, lead_id, stage_id, updated_at, payload_json

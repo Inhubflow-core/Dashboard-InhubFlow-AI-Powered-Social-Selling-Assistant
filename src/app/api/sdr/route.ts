@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     const key = String(body.key || "");
     if (!ALLOWED_KEYS.has(key) || body.data === undefined) {
       return NextResponse.json(
-        { ok: false, error: "Se requiere 'key' (config|knowledge|pending|logs) y 'data'." },
+        { ok: false, error: "Se requiere 'key' (config|knowledge|pending|logs|products) y 'data'." },
         { status: 400 }
       );
     }

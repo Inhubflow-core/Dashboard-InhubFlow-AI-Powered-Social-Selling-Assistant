@@ -183,7 +183,7 @@ export default function DailyGrowthPlannerCard({
             </span>
           </div>
           <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            Se marca solo en SQLite al publicar/agendar posts, detectar señales, comentar o responder en Inbox.
+            Se marca automáticamente en tu cuenta al publicar/agendar posts, detectar señales, comentar o responder en Inbox.
           </p>
         </div>
 

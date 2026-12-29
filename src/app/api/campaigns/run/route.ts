@@ -5,7 +5,6 @@ import {
   executeLinearSequenceStepForLead,
   executeAllLinearSequenceStepsForLead,
   getCampaignExecutionLogs,
-  clearCampaignExecutionLogs,
   getAccountDailyPacing,
   hydrateAccountDailyPacing,
   type CampaignExecutionLog,
@@ -368,7 +367,7 @@ export async function POST(req: NextRequest) {
         persistExecutionLogs(result.logs, activeWs);
 
         return NextResponse.json({
-          ok: true,
+          ok: Boolean(result.success),
           mode: "linear_all",
           dryRun: isDryRun,
           result,
@@ -461,7 +460,7 @@ export async function POST(req: NextRequest) {
       if (result.log) persistExecutionLogs([result.log], activeWs);
 
       return NextResponse.json({
-        ok: true,
+        ok: Boolean(result.success),
         mode: "linear_step",
         dryRun: isDryRun,
         result,
@@ -511,7 +510,6 @@ export async function DELETE(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth.ok) return auth.response;
 
-  clearCampaignExecutionLogs();
   try {
     const db = getSocialSellingDb();
     db.prepare("DELETE FROM campaign_execution_logs_v2 WHERE workspace_id = ?").run(auth.workspaceId);

@@ -134,7 +134,6 @@ export async function POST(req: NextRequest) {
         );
 
         if (isEmployee) {
-          console.log(`[sync-photos] Lead ${item.id} (${item.fullName || item.linkedinUrl}) detectado como empleado interno de ${Array.from(candidateTargets).join(", ")}. Marcando para exclusión.`);
           updated[item.id] = {
             isEmployee: true,
           };

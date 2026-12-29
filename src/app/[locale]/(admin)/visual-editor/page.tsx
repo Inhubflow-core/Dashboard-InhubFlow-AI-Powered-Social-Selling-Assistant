@@ -25,7 +25,7 @@ export default function VisualEditorPage() {
   return (
     <VisualStudioModal
       isOpen={true}
-      onClose={() => router.push("/")}
+      onClose={() => router.push("/viral-posts")}
       authorName={currentUser?.name}
     />
   );
