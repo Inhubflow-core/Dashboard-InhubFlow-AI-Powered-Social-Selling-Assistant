@@ -3128,12 +3128,12 @@ assert(globalScanCode.includes('VERIFIED_BRASIL_OUTREACH_POSTS'), 'global/scan i
 assert(globalScanCode.includes('VERIFIED_MEXICO_OUTREACH_POSTS'), 'global/scan incluye publicaciones verificadas de debate para México');
 assert(globalScanCode.includes('VERIFIED_ESPANIA_OUTREACH_POSTS'), 'global/scan incluye publicaciones verificadas de debate para España');
 assert(globalScanCode.includes('getVerifiedDebatePostsForCountry'), 'global/scan implementa selector inteligente de publicaciones por país');
-assert(globalScanCode.includes('Sin interacciones en posts en vivo para'), 'global/scan inyecta decisores verificados de debate comercial cuando leadMap.size es 0');
+assert(globalScanCode.includes('No inyectar leads ficticios') && globalScanCode.includes('filterProtectedProspects'), 'global/scan no inyecta leads ficticios y filtra prospectos protegidos en vivo');
 
 const competitorScanCode = fs.readFileSync('src/app/api/unipile/competitors/scan/route.ts', 'utf8');
 assert(competitorScanCode.includes('Promise.race') && competitorScanCode.includes('3000'), 'competitors/scan protege resolución de perfiles con timeout de 3 segundos');
 assert(competitorScanCode.includes('category: "posts"') && competitorScanCode.includes('keywords: competitorName'), 'competitors/scan recurre a búsqueda de posts si el slug no es un ID numérico');
-assert(competitorScanCode.includes('Sin interacciones directas en publicaciones vivas de'), 'competitors/scan inyecta decisores de debate de mercado si no hay leads en vivo');
+assert(competitorScanCode.includes('filterProtectedProspects') && competitorScanCode.includes('source: "unipile_live"'), 'competitors/scan filtra prospectos protegidos y mantiene fuente estrictamente unipile_live');
 
 console.log("\n--- TEST: Blindaje de Lanzamiento Viral Post Engine (SQLite, Scheduler, Nivel 1, PDF y Slides IA) ---");
 
@@ -3245,10 +3245,10 @@ assert(
 
 const signalsRouteMod2 = fs.readFileSync('src/app/api/unipile/signals/route.ts', 'utf8');
 assert(
-  signalsRouteMod2.includes("cleanAccountId = 'sandbox-account'") &&
+  signalsRouteMod2.includes('resolveWorkspaceUnipileAccountId') &&
     signalsRouteMod2.includes("searchParams.get('limit')") &&
     signalsRouteMod2.includes('normalizedComments.slice(0, limit)'),
-  '/api/unipile/signals soporta sandbox-account en POST y limit en GET'
+  '/api/unipile/signals resuelve cuenta segura del workspace en POST/GET y respeta limit en GET'
 );
 
 const messagesRouteMod2 = fs.readFileSync('src/app/api/unipile/messages/route.ts', 'utf8');
@@ -4119,9 +4119,11 @@ assert(
 // --- Leads: Estado "En Espera" antes de iniciar campaña y ocultamiento de etiqueta "Disponible" ---
 const leadsDirUiCode = fs.readFileSync('src/components/leads/LeadsDirectoryView.tsx', 'utf8');
 const leadsListDetailUiCode = fs.readFileSync('src/app/[locale]/(admin)/leads/lists/[id]/page.tsx', 'utf8');
+const esMessagesJsonForLeads = JSON.parse(fs.readFileSync('src/messages/es.json', 'utf8'));
 assert(
   leadsDirUiCode.includes('stage === "lead_captured"') &&
-    leadsDirUiCode.includes('label: "En Espera"') &&
+    (leadsDirUiCode.includes('label: t("seqWaiting")') || leadsDirUiCode.includes('label: "En Espera"')) &&
+    esMessagesJsonForLeads?.leads?.seqWaiting === 'En Espera' &&
     leadsListDetailUiCode.includes('stage === "lead_captured"') &&
     leadsListDetailUiCode.includes('label: "En Espera"'),
   'LeadsDirectoryView y Detalle de Lista muestran "En Espera" cuando stage === "lead_captured"'
@@ -4206,8 +4208,8 @@ const lemonWebhookBillingCode = fs.readFileSync('src/app/api/webhooks/lemonsquee
 assert(
   billingPortalApiCode.includes('requireAuth(req)') &&
     billingPortalApiCode.includes('customer_portal') &&
-    billingPortalApiCode.includes('inhubflow.lemonsqueezy.com/billing'),
-  'API /api/saas/billing-portal autentica al cliente y resuelve portal oficial de Lemon Squeezy'
+    billingPortalApiCode.includes('LEMONSQUEEZY_BILLING_PORTAL_URL'),
+  'API /api/saas/billing-portal autentica al cliente y resuelve portal oficial de Lemon Squeezy por entorno o API'
 );
 assert(
   plansBillingUiCode.includes('/api/saas/billing-portal') &&
@@ -4234,6 +4236,76 @@ assert(
   subscribersListFilterCode.includes("WHERE role != 'member'") &&
     subscribersListFilterCode.includes('parent_workspace_id IS NULL'),
   'listSaasSubscribers excluye operadores de equipo (role=member) y cuentas hijas en SuperAdmin'
+);
+
+console.log("\n--- TEST: Hoja de Ruta Estratégica B2B (Onboarding, Embudo, Comentar IA, Inscripción Directa, MRR/ARR, SLA, Retiro >14d) ---");
+const onboardingCardCode = fs.readFileSync('src/components/dashboard/OnboardingChecklistCard.tsx', 'utf8');
+const dashboardMainCode = fs.readFileSync('src/components/dashboard/DashboardMainView.tsx', 'utf8');
+assert(
+  onboardingCardCode.includes('inhubflow_onboarding_dismissed_v1_') &&
+    dashboardMainCode.includes('<OnboardingChecklistCard') &&
+    !dashboardMainCode.includes('modules.map('),
+  'OnboardingChecklistCard integrado en DashboardMainView y 6 tarjetas redundantes eliminadas'
+);
+
+const trackerFunnelCode = fs.readFileSync('src/components/campaigns/CampaignLeadsTracker.tsx', 'utf8');
+assert(
+  trackerFunnelCode.includes('acceptanceRate') &&
+    trackerFunnelCode.includes('replyRate') &&
+    trackerFunnelCode.includes('stepDropoff'),
+  'CampaignLeadsTracker calcula métricas de embudo (aceptación, respuesta DM1 y caída por paso)'
+);
+
+const radarCommentCode = fs.readFileSync('src/components/viral-posts/ViralRadarView.tsx', 'utf8');
+assert(
+  radarCommentCode.includes('handleOpenCommentModal') &&
+    radarCommentCode.includes('/api/ai/value-comments') &&
+    radarCommentCode.includes('handlePublishAiComment'),
+  'ViralRadarView integra botón y modal "Comentar con IA" conectado a /api/ai/value-comments y Unipile'
+);
+
+assert(
+  leadsDirUiCode.includes('handleEnrollLeadsInCampaign') &&
+    leadsDirUiCode.includes('inhubflow_campaign_leads_tracker_v2'),
+  'LeadsDirectoryView permite inscripción directa Leads -> Campaña'
+);
+
+const pipelinePageRoadmapCode = fs.readFileSync('src/app/[locale]/(admin)/pipeline/page.tsx', 'utf8');
+assert(
+  pipelinePageRoadmapCode.includes('STAGE_WEIGHTS') &&
+    pipelinePageRoadmapCode.includes('weightedMrr') &&
+    pipelinePageRoadmapCode.includes('weightedArr'),
+  'Pipeline Kanban calcula MRR/ARR ponderado por etapa y soporta dealValue'
+);
+
+const inboxStoreSlaCode = fs.readFileSync('src/lib/inbox/store.ts', 'utf8');
+const inboxPageSlaCode = fs.readFileSync('src/app/[locale]/(admin)/inbox/page.tsx', 'utf8');
+assert(
+  inboxStoreSlaCode.includes('getConversationSlaInfo') &&
+    inboxStoreSlaCode.includes('refreshConversationWithAutonomousSdr') &&
+    inboxStoreSlaCode.includes('/api/sdr/decide') &&
+    inboxPageSlaCode.includes('tabFilter === "sla"'),
+  'Inbox implementa SLA de respuesta y unifica sugerencias con el motor autónomo /api/sdr/decide'
+);
+
+const unipileWithdrawCode = fs.readFileSync('src/lib/unipile/client.ts', 'utf8');
+const cronWithdrawCode = fs.readFileSync('src/lib/campaigns/cron-worker.ts', 'utf8');
+const withdrawApiExists = fs.existsSync('src/app/api/campaigns/withdraw-stale/route.ts');
+assert(
+  unipileWithdrawCode.includes('listSentInvitations') &&
+    unipileWithdrawCode.includes('cancelInvitation') &&
+    cronWithdrawCode.includes('withdrawStaleInvitationsForWorkspace') &&
+    withdrawApiExists,
+  'Retiro automático de invitaciones pendientes >14 días implementado en Unipile, cron y API'
+);
+
+const dailyPlannerI18nCode = fs.readFileSync('src/components/dashboard/DailyGrowthPlannerCard.tsx', 'utf8');
+const profileOptI18nCode = fs.readFileSync('src/components/viral-posts/ProfileOptimizerView.tsx', 'utf8');
+assert(
+  dailyPlannerI18nCode.includes('useTranslations("dashboard.dailyPlanner")') &&
+    profileOptI18nCode.includes('useTranslations("accounts.profileOptimizer")') &&
+    plansBillingUiCode.includes('taxTitle'),
+  'DailyGrowthPlannerCard, ProfileOptimizerView y plans/page.tsx migrados a next-intl'
 );
 
 // Limpieza de base de datos de test

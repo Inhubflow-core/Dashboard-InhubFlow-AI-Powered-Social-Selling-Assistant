@@ -5,11 +5,13 @@ import ProspectAvatar from "@/components/leads/ProspectAvatar";
 import { Link } from "@/i18n/navigation";
 import {
   addIncomingMessageToConversation,
+  getConversationSlaInfo,
   getInboxConversations,
   hydrateInboxFromDb,
   INBOX_CHANGE_EVENT,
   markConversationAsRead,
   openOrCreateConversationForLead,
+  refreshConversationWithAutonomousSdr,
   sendMessageToConversation,
   updateConversationStage,
   setConversationUnipileChatId,
@@ -68,10 +70,11 @@ export default function InboxPage() {
   const [activeConvId, setActiveConvId] = useState<string>("");
   const [filterCampaign, setFilterCampaign] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [tabFilter, setTabFilter] = useState<"all" | "unread">("all");
+  const [tabFilter, setTabFilter] = useState<"all" | "unread" | "sla">("all");
   const [messageInput, setMessageInput] = useState<string>("");
   const [isPlayingAudio, setIsPlayingAudio] = useState<string | null>(null);
   const [isSyncingChats, setIsSyncingChats] = useState(false);
+  const [isRegeneratingSdr, setIsRegeneratingSdr] = useState(false);
   const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
   const [sdrConfig, setSdrConfig] = useState<SdrAgentConfig>(DEFAULT_SDR_CONFIG);
   const sdrMode: SdrMode = sdrConfig.mode;
@@ -161,7 +164,13 @@ export default function InboxPage() {
 
       const matchCampaign = filterCampaign === "all" || c.campaignSource === filterCampaign;
 
-      const matchTab = tabFilter === "all" ? true : c.unread;
+      const sla = getConversationSlaInfo(c);
+      const matchTab =
+        tabFilter === "all"
+          ? true
+          : tabFilter === "unread"
+          ? c.unread
+          : sla.level === "warning" || sla.level === "critical";
 
       return matchSearch && matchCampaign && matchTab;
     });
@@ -170,6 +179,29 @@ export default function InboxPage() {
   const unreadCount = useMemo(() => {
     return conversations.filter((c) => c.unread).length;
   }, [conversations]);
+
+  const slaUrgentCount = useMemo(() => {
+    return conversations.filter((c) => {
+      const sla = getConversationSlaInfo(c);
+      return sla.level === "warning" || sla.level === "critical";
+    }).length;
+  }, [conversations]);
+
+  const handleRegenerateAutonomousSdr = async () => {
+    if (!activeConversation || isRegeneratingSdr) return;
+    setIsRegeneratingSdr(true);
+    try {
+      const res = await refreshConversationWithAutonomousSdr(activeConversation.id);
+      if (res.ok) {
+        setConversations(getInboxConversations());
+        showNotice(t("slaRefreshedOk"));
+      } else {
+        showNotice(t("slaRefreshedErr"));
+      }
+    } finally {
+      setIsRegeneratingSdr(false);
+    }
+  };
 
   const uniqueCampaigns = useMemo(() => {
     return Array.from(new Set(conversations.map((c) => c.campaignSource)));
@@ -480,6 +512,29 @@ export default function InboxPage() {
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setTabFilter("sla")}
+              className={`flex-1 flex items-center justify-center gap-1.5 rounded-lg py-1 text-xs font-medium transition ${
+                tabFilter === "sla"
+                  ? "bg-rose-600 text-white shadow-xs font-semibold"
+                  : "text-gray-600 hover:text-gray-900 dark:text-gray-400"
+              }`}
+            >
+              <span>{t("filterSla")}</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                  tabFilter === "sla"
+                    ? "bg-white text-rose-600"
+                    : slaUrgentCount > 0
+                    ? "bg-rose-500 text-white"
+                    : "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300"
+                }`}
+              >
+                {slaUrgentCount}
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -547,6 +602,29 @@ export default function InboxPage() {
                     <p className={`text-xs mt-1.5 line-clamp-2 leading-relaxed ${conv.unread ? "font-medium text-gray-900 dark:text-gray-100" : "text-gray-600 dark:text-gray-400"}`}>
                       {conv.lastMessage}
                     </p>
+                    {(() => {
+                      const sla = getConversationSlaInfo(conv);
+                      if (sla.level === "replied") return null;
+                      return (
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              sla.level === "critical"
+                                ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                                : sla.level === "warning"
+                                ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            }`}
+                          >
+                            {sla.level === "critical"
+                              ? t("slaCritical", { hours: sla.hoursWaiting })
+                              : sla.level === "warning"
+                              ? t("slaWarning", { hours: sla.hoursWaiting })
+                              : t("slaOk")}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })
@@ -809,9 +887,20 @@ export default function InboxPage() {
                     {t("copilotHeader")}
                   </span>
                 </div>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {t("copilotHint")}
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isRegeneratingSdr}
+                    onClick={() => void handleRegenerateAutonomousSdr()}
+                    className="inline-flex items-center gap-1 rounded-md border border-brand-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 hover:bg-brand-50 disabled:opacity-50 dark:border-brand-800 dark:bg-gray-800 dark:text-brand-300 cursor-pointer"
+                  >
+                    <Sparkles className={`size-3 ${isRegeneratingSdr ? "animate-spin" : ""}`} />
+                    <span>{isRegeneratingSdr ? t("regeneratingSdr") : t("regenerateAutonomousSdr")}</span>
+                  </button>
+                  <span className="hidden sm:inline text-xs text-gray-500 dark:text-gray-400">
+                    {t("copilotHint")}
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2">

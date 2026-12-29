@@ -6,6 +6,7 @@ export interface ChatMessage {
   isSender: boolean;
   text: string;
   timestamp: string;
+  createdAtIso?: string;
   attachment?: {
     name: string;
     type: "pdf" | "audio" | "image";
@@ -29,6 +30,7 @@ export interface ChatConversation {
   crmStageId: string;
   lastMessage: string;
   lastMessageTime: string;
+  lastInboundAtIso?: string;
   unread: boolean;
   aiSuggestions: string[];
   messages: ChatMessage[];

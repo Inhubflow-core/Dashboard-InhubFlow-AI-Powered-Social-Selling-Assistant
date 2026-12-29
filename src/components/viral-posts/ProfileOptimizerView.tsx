@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import ComponentCard from "@/components/common/ComponentCard";
 import { getAuthorVoiceDna, saveAuthorVoiceDna } from "@/lib/viral-posts/voice-dna";
@@ -36,6 +36,7 @@ export default function ProfileOptimizerView({
   accountName,
   accountHeadline,
 }: ProfileOptimizerViewProps = {}) {
+  const t = useTranslations("accounts.profileOptimizer");
   const storageKey = `${STORAGE_PREFIX}${accountId || "default"}`;
   const locale = useLocale();
   const [roleOrNiche, setRoleOrNiche] = useState("");
@@ -133,77 +134,77 @@ export default function ProfileOptimizerView({
     <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
       {/* Formulario Izquierdo */}
       <div className="xl:col-span-5">
-        <ComponentCard title="Tu Perfil como Landing Page (IA)">
+        <ComponentCard title={t("formCardTitle")}>
           <form onSubmit={handleGenerate} className="space-y-4">
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Convierte tu perfil de LinkedIn en una página de conversión usando la fórmula{" "}
+              {t("formIntroPrefix")}{" "}
               <strong className="text-gray-800 dark:text-gray-200">
-                Prueba + Promesa + Para quién
+                {t("formIntroFormula")}
               </strong>
               .
             </p>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Tu rol o nicho principal
+                {t("roleLabel")}
               </label>
               <input
                 type="text"
                 value={roleOrNiche}
                 onChange={(e) => setRoleOrNiche(e.target.value)}
-                placeholder="Ej: Consultor de ventas B2B y Social Selling"
+                placeholder={t("rolePlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                ¿A quién ayudas? (Audiencia ideal / ICP)
+                {t("audienceLabel")}
               </label>
               <input
                 type="text"
                 value={targetAudience}
                 onChange={(e) => setTargetAudience(e.target.value)}
-                placeholder="Ej: Fundadores SaaS y directores comerciales B2B"
+                placeholder={t("audiencePlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Promesa / Transformación que entregas
+                {t("offerLabel")}
               </label>
               <textarea
                 rows={2}
                 value={coreOffer}
                 onChange={(e) => setCoreOffer(e.target.value)}
-                placeholder="Ej: Conseguir 15–25 reuniones calificadas al mes sin cold email masivo"
+                placeholder={t("offerPlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Prueba social / Métricas / Credenciales
+                {t("proofLabel")}
               </label>
               <input
                 type="text"
                 value={proofMetrics}
                 onChange={(e) => setProofMetrics(e.target.value)}
-                placeholder="Ej: +40 empresas B2B asesoradas · +$2M en pipeline generado"
+                placeholder={t("proofPlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Nombre de tu método o sistema (opcional)
+                {t("methodLabel")}
               </label>
               <input
                 type="text"
                 value={uniqueMethod}
                 onChange={(e) => setUniqueMethod(e.target.value)}
-                placeholder="Ej: Sistema Signal-to-Pipeline en 3 pasos"
+                placeholder={t("methodPlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white"
               />
             </div>
@@ -224,12 +225,12 @@ export default function ProfileOptimizerView({
               ) : (
                 <Sparkles className="h-4 w-4" />
               )}
-              <span>{isLoading ? "Optimizando perfil..." : "Optimizar Perfil con IA"}</span>
+              <span>{isLoading ? t("generatingBtn") : t("generateBtn")}</span>
             </button>
 
             {syncedToVoice && (
               <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                ✓ Posicionamiento sincronizado con el ADN de Voz de {accountName || "esta cuenta"}.
+                {t("syncedVoiceNotice", { name: accountName || t("defaultAccountName") })}
               </p>
             )}
           </form>
@@ -242,17 +243,16 @@ export default function ProfileOptimizerView({
           <div className="flex h-full min-h-[360px] flex-col items-center justify-center rounded-xl border border-dashed border-gray-300 bg-white/70 p-8 text-center dark:border-gray-700 dark:bg-gray-900/40">
             <UserCheck className="mb-3 h-10 w-10 text-[#0099ff]" />
             <h3 className="text-sm font-bold text-gray-800 dark:text-white">
-              Listo para optimizar tu perfil de LinkedIn
+              {t("emptyTitle")}
             </h3>
             <p className="mt-1 max-w-md text-xs text-gray-500 dark:text-gray-400">
-              Completa tus datos a la izquierda y recibirás 3 opciones de Titular, copy para tu Banner 4:1,
-              tu sección &ldquo;Acerca de&rdquo; en formato landing page y 3 ideas para Destacados.
+              {t("emptyDesc")}
             </p>
           </div>
         ) : (
           <>
             {/* Titulares */}
-            <ComponentCard title="1. Opciones de Titular (Prueba + Promesa + Para quién)">
+            <ComponentCard title={t("headlinesCardTitle")}>
               <div className="space-y-3">
                 {result.headlines.map((h, idx) => {
                   const key = `hl-${idx}`;
@@ -275,7 +275,7 @@ export default function ProfileOptimizerView({
                           ) : (
                             <Copy className="h-3 w-3" />
                           )}
-                          {copiedKey === key ? "Copiado" : "Copiar"}
+                          {copiedKey === key ? t("copied") : t("copy")}
                         </button>
                       </div>
                       <p className="text-xs font-medium text-gray-900 dark:text-gray-100">
@@ -288,7 +288,7 @@ export default function ProfileOptimizerView({
             </ComponentCard>
 
             {/* Banner Copy + Link directo al Visual Editor */}
-            <ComponentCard title="2. Textos para tu Banner de Perfil (1584 × 396 · 4:1)">
+            <ComponentCard title={t("bannerCardTitle")}>
               <div className="rounded-lg border border-blue-200 bg-slate-900 p-5 text-white dark:border-blue-900/50">
                 <p className="text-base font-extrabold">{result.bannerCopy.headline}</p>
                 <p className="mt-1 text-xs text-slate-300">{result.bannerCopy.subtitle}</p>
@@ -314,21 +314,21 @@ export default function ProfileOptimizerView({
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copiedKey === "banner" ? "Copiado" : "Copiar texto del banner"}
+                  {copiedKey === "banner" ? t("copied") : t("copyBannerBtn")}
                 </button>
                 <Link
                   href="/visual-editor"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#0099ff] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0082db]"
                 >
                   <PanelTop className="h-3.5 w-3.5" />
-                  Diseñar Banner 4:1 en Editor Visual
+                  {t("designBannerBtn")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
             </ComponentCard>
 
             {/* Sección Acerca de */}
-            <ComponentCard title="3. Sección 'Acerca de' (Estructura Landing Page)">
+            <ComponentCard title={t("aboutCardTitle")}>
               <div className="flex justify-end mb-2">
                 <button
                   type="button"
@@ -340,7 +340,7 @@ export default function ProfileOptimizerView({
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copiedKey === "about" ? "Copiado" : "Copiar 'Acerca de'"}
+                  {copiedKey === "about" ? t("copied") : t("copyAboutBtn")}
                 </button>
               </div>
               <div className="whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50/70 p-4 text-xs leading-relaxed text-gray-800 dark:border-gray-800 dark:bg-gray-800/40 dark:text-gray-200">
@@ -349,7 +349,7 @@ export default function ProfileOptimizerView({
             </ComponentCard>
 
             {/* Ideas para Destacados */}
-            <ComponentCard title="4. Qué poner en tu Sección Destacados">
+            <ComponentCard title={t("featuredCardTitle")}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {result.featuredIdeas.map((idea, idx) => (
                   <div

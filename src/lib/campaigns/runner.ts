@@ -1704,12 +1704,16 @@ export async function executeLinearSequenceStepForLead(params: {
           console.warn("[Runner] Advertencia follow:", err);
         }
 
+        let sentInvitationId: string | undefined;
         try {
-          await unipile.sendInvitation({
+          const inviteRes = await unipile.sendInvitation({
             account_id: accountId,
             provider_id: targetProviderId,
             message: note,
           });
+          if (inviteRes?.invitation_id) {
+            sentInvitationId = String(inviteRes.invitation_id);
+          }
         } catch (err: any) {
           const errorMsg = err?.message || String(err);
           const log: CampaignExecutionLog = {
@@ -1736,6 +1740,41 @@ export async function executeLinearSequenceStepForLead(params: {
         }
 
         incrementAccountPacing(accountId, "invitation");
+
+        const sentLog: CampaignExecutionLog = {
+          id: generateLogId("log-seq"),
+          campaignId: campaign.id,
+          leadId: leadState.leadId,
+          leadName: leadState.leadName,
+          nodeId: currentStep.id,
+          nodeLabel: currentStep.title,
+          nodeType: currentStep.type,
+          timestamp: new Date().toISOString(),
+          status: "success",
+          message: `Paso ${stepIndex + 1} (${currentStep.title}): Invitación de conexión enviada a ${leadState.leadName} en LinkedIn${note ? ` con nota personalizada ("${note.slice(0, 40)}...")` : ""}. Cuota hoy: ${pacing.invitationsSent + 1}/${getEffectiveDailyLimit({ accountId, actionType: "connections", baseDailyLimit: campaign.dailyLimits?.maxConnectionsPerDay ?? 20, randomizeWeekly: campaign.randomizeWeeklyPacing !== false })}.`,
+          details: {
+            note,
+            stepOrder: stepIndex + 1,
+            dryRun: isDry,
+            invitationId: sentInvitationId,
+            invitationSentAt: new Date().toISOString(),
+          },
+        };
+        recordExecutionLog(sentLog);
+
+        const nextIndex = stepIndex + 1;
+        const isDone = nextIndex >= campaign.steps.length;
+        return {
+          success: true,
+          newState: {
+            ...leadState,
+            state: isDone ? "completed" : "in_progress",
+            history: [...leadState.history, currentStep.id],
+          },
+          log: sentLog,
+          isSequenceCompleted: isDone,
+          nextStepIndex: nextIndex,
+        };
       }
 
       const log: CampaignExecutionLog = {
@@ -1748,9 +1787,7 @@ export async function executeLinearSequenceStepForLead(params: {
         nodeType: currentStep.type,
         timestamp: new Date().toISOString(),
         status: "success",
-        message: isDry
-          ? `[SIMULACIÓN] Paso ${stepIndex + 1} (${currentStep.title}): Invitación preparada${note ? ` con nota: ("${note.slice(0, 40)}...")` : " sin nota"} para ${leadState.leadName}.`
-          : `Paso ${stepIndex + 1} (${currentStep.title}): Invitación de conexión enviada a ${leadState.leadName} en LinkedIn${note ? ` con nota personalizada ("${note.slice(0, 40)}...")` : ""}. Cuota hoy: ${pacing.invitationsSent + 1}/${getEffectiveDailyLimit({ accountId, actionType: "connections", baseDailyLimit: campaign.dailyLimits?.maxConnectionsPerDay ?? 20, randomizeWeekly: campaign.randomizeWeeklyPacing !== false })}.`,
+        message: `[SIMULACIÓN] Paso ${stepIndex + 1} (${currentStep.title}): Invitación preparada${note ? ` con nota: ("${note.slice(0, 40)}...")` : " sin nota"} para ${leadState.leadName}.`,
         details: { note, stepOrder: stepIndex + 1, dryRun: isDry },
       };
       recordExecutionLog(log);

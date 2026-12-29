@@ -625,6 +625,61 @@ export class UnipileClient {
   }
 
   /**
+   * Lista invitaciones de conexion enviadas pendientes en LinkedIn
+   */
+  async listSentInvitations(
+    accountId: string,
+    limit: number = 50,
+    cursor?: string
+  ): Promise<{
+    items: Array<{
+      id: string;
+      invited_user_id?: string;
+      invited_user?: string;
+      date?: string;
+      parsed_datetime?: string;
+    }>;
+    cursor?: string | null;
+  }> {
+    if (this.isSandboxMode()) {
+      return { items: [], cursor: null };
+    }
+
+    const query = new URLSearchParams({
+      account_id: accountId,
+      limit: String(Math.min(100, Math.max(1, limit))),
+    });
+    if (cursor) query.set('cursor', cursor);
+
+    const res = await this.request<{ items?: any[]; cursor?: string | null }>(
+      `/api/v1/users/invite/sent?${query.toString()}`
+    );
+    return {
+      items: Array.isArray(res?.items) ? res.items : [],
+      cursor: res?.cursor || null,
+    };
+  }
+
+  /**
+   * Retira/cancela una invitacion de conexion pendiente en LinkedIn
+   */
+  async cancelInvitation(
+    invitationId: string,
+    accountId: string
+  ): Promise<{ ok: boolean }> {
+    if (this.isSandboxMode()) {
+      return { ok: true };
+    }
+
+    const query = new URLSearchParams({ account_id: accountId });
+    await this.request<unknown>(
+      `/api/v1/users/invite/${encodeURIComponent(invitationId)}?${query.toString()}`,
+      { method: 'DELETE' }
+    );
+    return { ok: true };
+  }
+
+  /**
    * Envia una solicitud de conexion (invitacion) en LinkedIn
    */
   async sendInvitation(params: UnipileSendInvitationParams): Promise<UnipileSendInvitationResponse> {

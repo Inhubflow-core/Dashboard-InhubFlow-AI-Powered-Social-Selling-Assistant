@@ -277,12 +277,12 @@ export default function PlansPricingPage() {
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || "No se pudieron guardar los datos fiscales.");
+        throw new Error(data.error || t("taxSaveError"));
       }
-      setNotice("Datos fiscales y de facturación actualizados correctamente.");
+      setNotice(t("taxSaveSuccess"));
       setTimeout(() => setNotice(null), 4000);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Error guardando datos fiscales.");
+      setNotice(err instanceof Error ? err.message : t("taxSaveError"));
       setTimeout(() => setNotice(null), 4000);
     } finally {
       setSavingTax(false);
@@ -295,7 +295,12 @@ export default function PlansPricingPage() {
     // Validación de downgrade si tiene más cuentas LinkedIn conectadas que los slots del nuevo plan
     if (!isSuperAdmin && planCfg.slots < capacity.usedSlots) {
       setNotice(
-        `Actualmente tienes ${capacity.usedSlots} cuentas de LinkedIn conectadas y el ${planCfg.name} permite ${planCfg.slots}. Desconecta ${capacity.usedSlots - planCfg.slots} cuenta(s) en Cuentas LinkedIn antes de bajar de plan.`
+        t("downgradeBlockedNotice", {
+          used: capacity.usedSlots,
+          plan: planCfg.name,
+          limit: planCfg.slots,
+          excess: capacity.usedSlots - planCfg.slots,
+        })
       );
       setTimeout(() => setNotice(null), 6500);
       return;
@@ -325,9 +330,7 @@ export default function PlansPricingPage() {
 
     // SuperAdmin: actualización directa para administración o pruebas
     if (!isSuperAdmin) {
-      setNotice(
-        "El cambio de plan online se habilitará al completar la integración de la nueva pasarela de pagos. Si necesitas cambiar de plan hoy, contáctanos desde Soporte."
-      );
+      setNotice(t("onlineChangeDisabledNotice"));
       setTimeout(() => setNotice(null), 5000);
       return;
     }
@@ -491,7 +494,7 @@ export default function PlansPricingPage() {
                     className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 transition"
                   >
                     <CreditCard className="size-3.5 text-[#0099ff]" />
-                    <span>Gestionar facturación vía Soporte</span>
+                    <span>{t("manageBillingSupportBtn")}</span>
                   </Link>
                 ) : (
                   <>
@@ -707,10 +710,10 @@ export default function PlansPricingPage() {
             <FileText className="size-4.5 text-[#0099ff]" />
             <div>
               <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-                Datos Fiscales y de Facturación
+                {t("taxTitle")}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Se utilizan para emitir tus comprobantes y facturas.
+                {t("taxSubtitle")}
               </p>
             </div>
           </div>
@@ -718,49 +721,49 @@ export default function PlansPricingPage() {
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Razón Social / Nombre fiscal
+                {t("taxNameLabel")}
               </label>
               <input
                 type="text"
                 value={billingName}
                 onChange={(e) => setBillingName(e.target.value)}
-                placeholder="Ej. Agencia Growth S.A."
+                placeholder={t("taxNamePlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Tax ID / RUC / CPF / CNPJ / NIF
+                {t("taxIdLabel")}
               </label>
               <input
                 type="text"
                 value={taxId}
                 onChange={(e) => setTaxId(e.target.value)}
-                placeholder="Documento fiscal"
+                placeholder={t("taxIdPlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                País
+                {t("taxCountryLabel")}
               </label>
               <input
                 type="text"
                 value={billingCountry}
                 onChange={(e) => setBillingCountry(e.target.value)}
-                placeholder="Chile, Brasil, México, España..."
+                placeholder={t("taxCountryPlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Dirección fiscal
+                {t("taxAddressLabel")}
               </label>
               <input
                 type="text"
                 value={billingAddress}
                 onChange={(e) => setBillingAddress(e.target.value)}
-                placeholder="Calle, ciudad, código postal"
+                placeholder={t("taxAddressPlaceholder")}
                 className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none focus:border-[#0099ff] focus:bg-white dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
             </div>
@@ -773,7 +776,7 @@ export default function PlansPricingPage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#0099ff] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0088e6] disabled:opacity-60 cursor-pointer"
             >
               <Save className="size-3.5" />
-              <span>{savingTax ? "Guardando..." : "Guardar datos fiscales"}</span>
+              <span>{savingTax ? t("taxSavingBtn") : t("taxSaveBtn")}</span>
             </button>
           </div>
         </form>
@@ -783,28 +786,28 @@ export default function PlansPricingPage() {
             <Receipt className="size-4.5 text-[#0099ff]" />
             <div>
               <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-                Historial de Pagos y Facturas
+                {t("invoicesTitle")}
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Comprobantes y recibos emitidos en tu cuenta.
+                {t("invoicesSubtitle")}
               </p>
             </div>
           </div>
 
           {invoices.length === 0 ? (
             <div className="mt-6 rounded-lg border border-dashed border-gray-200 bg-gray-50/70 p-6 text-center text-xs text-gray-500 dark:border-gray-800 dark:bg-gray-800/30 dark:text-gray-400">
-              Aún no hay facturas registradas en este workspace. Tus próximos cobros aparecerán aquí para descarga directa.
+              {t("invoicesEmpty")}
             </div>
           ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-gray-200 text-[11px] uppercase text-gray-400 dark:border-gray-800">
                   <tr>
-                    <th className="py-2 pr-3">Fecha</th>
-                    <th className="py-2 pr-3">Concepto</th>
-                    <th className="py-2 pr-3">Monto</th>
-                    <th className="py-2 pr-3">Estado</th>
-                    <th className="py-2 text-right">Recibo</th>
+                    <th className="py-2 pr-3">{t("colDate")}</th>
+                    <th className="py-2 pr-3">{t("colDescription")}</th>
+                    <th className="py-2 pr-3">{t("colAmount")}</th>
+                    <th className="py-2 pr-3">{t("colStatus")}</th>
+                    <th className="py-2 text-right">{t("colReceipt")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
@@ -874,26 +877,26 @@ export default function PlansPricingPage() {
             <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-400">
               <AlertTriangle className="size-5" />
               <h3 className="text-base font-bold text-gray-900 dark:text-white">
-                Cancelar suscripción
+                {t("cancelModal.title")}
               </h3>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
-              Tu workspace, leads, historial y configuración del Asistente SDR se mantendrán guardados por si decides volver. Si cancelas, las automatizaciones se detendrán al finalizar tu ciclo actual.
+              {t("cancelModal.desc")}
             </p>
             <div className="mt-4">
               <label className="mb-1 block text-xs font-semibold text-gray-700 dark:text-gray-300">
-                Motivo (opcional)
+                {t("cancelModal.reasonLabel")}
               </label>
               <select
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-xs text-gray-900 outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               >
-                <option value="">Selecciona un motivo...</option>
-                <option value="pause">Pausa temporal de prospección</option>
-                <option value="price">Costo del plan</option>
-                <option value="features">Falta alguna integración</option>
-                <option value="other">Otro motivo</option>
+                <option value="">{t("cancelModal.reasonPlaceholder")}</option>
+                <option value="pause">{t("cancelModal.reasonPause")}</option>
+                <option value="price">{t("cancelModal.reasonPrice")}</option>
+                <option value="features">{t("cancelModal.reasonFeatures")}</option>
+                <option value="other">{t("cancelModal.reasonOther")}</option>
               </select>
             </div>
             <div className="mt-5 flex justify-end gap-2">
@@ -902,7 +905,7 @@ export default function PlansPricingPage() {
                 onClick={() => setIsCancelModalOpen(false)}
                 className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300"
               >
-                Mantener mi plan
+                {t("cancelModal.keepBtn")}
               </button>
               {billingInfo?.paymentProviderConfigured && billingInfo?.customerPortalUrl ? (
                 <button
@@ -914,7 +917,7 @@ export default function PlansPricingPage() {
                   }}
                   className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
                 >
-                  Continuar al portal
+                  {t("cancelModal.continuePortalBtn")}
                 </button>
               ) : (
                 <Link
@@ -922,7 +925,7 @@ export default function PlansPricingPage() {
                   onClick={() => setIsCancelModalOpen(false)}
                   className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
                 >
-                  Solicitar baja en Soporte
+                  {t("cancelModal.requestSupportBtn")}
                 </Link>
               )}
             </div>

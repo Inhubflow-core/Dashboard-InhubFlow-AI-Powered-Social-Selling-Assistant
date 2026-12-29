@@ -33,8 +33,52 @@ import {
   TrendingUp,
   UserCheck,
   Users,
+  DollarSign,
   X,
 } from "lucide-react";
+
+const STAGE_WEIGHTS: Record<PipelineStageId, number> = {
+  lead_captured: 0.05,
+  in_sequence: 0.1,
+  connected_material_sent: 0.2,
+  interested: 0.35,
+  meeting_scheduled: 0.55,
+  proposal_sent: 0.75,
+  closed_won: 1.0,
+  closed_lost: 0,
+};
+
+function parseMonthlyUsdValue(raw?: string): number {
+  if (!raw || typeof raw !== "string") return 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  const isAnnual = /\/(año|ano|yr|year)|anual|annual/i.test(trimmed);
+  const numStr = trimmed.replace(/[^0-9.,]/g, "");
+  if (!numStr) return 0;
+  const normalized =
+    numStr.includes(",") && numStr.includes(".")
+      ? numStr.replace(/,/g, "")
+      : numStr.includes(",")
+      ? numStr.replace(/,/g, numStr.split(",")[1]?.length === 3 ? "" : ".")
+      : numStr;
+  const value = Number.parseFloat(normalized);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return isAnnual ? value / 12 : value;
+}
+
+function formatCurrencyUsd(amount: number): string {
+  return `$${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+function normalizeDealValueInput(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+([.,]\d+)?$/.test(trimmed)) {
+    const val = parseMonthlyUsdValue(trimmed);
+    return val > 0 ? `${formatCurrencyUsd(val)}/mes` : undefined;
+  }
+  return trimmed;
+}
 
 export default function PipelinePage() {
   const t = useTranslations("pipeline");
@@ -47,20 +91,22 @@ export default function PipelinePage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
-  // Modal Crear Oportunidad (sin campos de valores monetarios)
+  // Modal Crear Oportunidad
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newDealName, setNewDealName] = useState("");
   const [newDealTitle, setNewDealTitle] = useState("");
   const [newDealCompany, setNewDealCompany] = useState("");
+  const [newDealValue, setNewDealValue] = useState("");
   const [newDealStage, setNewDealStage] = useState<PipelineStageId>("lead_captured");
   const [newDealCampaign, setNewDealCampaign] = useState("Nivel 1 - Post Lead Magnet SISTEMA");
   const [newDealPriority, setNewDealPriority] = useState<"Alta" | "Media" | "Baja">("Alta");
   const [newDealNotes, setNewDealNotes] = useState("");
 
-  // Modal Editar Oportunidad (sin campos de valores monetarios)
+  // Modal Editar Oportunidad
   const [editingDeal, setEditingDeal] = useState<PipelineDeal | null>(null);
   const [editDealStage, setEditDealStage] = useState<PipelineStageId>("lead_captured");
   const [editDealPriority, setEditDealPriority] = useState<"Alta" | "Media" | "Baja">("Alta");
+  const [editDealValue, setEditDealValue] = useState("");
   const [editDealMeetingDate, setEditDealMeetingDate] = useState("");
   const [editDealNextAction, setEditDealNextAction] = useState("");
   const [editDealNotes, setEditDealNotes] = useState("");
@@ -150,6 +196,30 @@ export default function PipelinePage() {
     return ((wonDealsCount / deals.length) * 100).toFixed(1);
   }, [deals, wonDealsCount]);
 
+  // Métricas ponderadas de ingresos (MRR / ARR ponderado por probabilidad de etapa)
+  const revenueMetrics = useMemo(() => {
+    let weightedMrr = 0;
+    let rawOpenMrr = 0;
+    let wonMrr = 0;
+    for (const d of deals) {
+      const mrr = parseMonthlyUsdValue(d.dealValue);
+      if (mrr <= 0) continue;
+      if (d.stageId === "closed_won") {
+        wonMrr += mrr;
+        weightedMrr += mrr;
+      } else if (d.stageId !== "closed_lost") {
+        rawOpenMrr += mrr;
+        weightedMrr += mrr * (STAGE_WEIGHTS[d.stageId] ?? 0);
+      }
+    }
+    return {
+      weightedMrr,
+      weightedArr: weightedMrr * 12,
+      rawOpenMrr,
+      wonMrr,
+    };
+  }, [deals]);
+
   // Helper para nombre de etapa localizado
   const getStageLocalizedName = (stageId: PipelineStageId, fallbackName: string) => {
     const stageKey = stageId === "closed_won" ? "won" : stageId;
@@ -226,6 +296,7 @@ export default function PipelinePage() {
       company: newDealCompany.trim(),
       location: "Remoto / B2B",
       avatarInitials: initials || "LI",
+      dealValue: normalizeDealValueInput(newDealValue),
       stageId: newDealStage,
       sourceCampaign: newDealCampaign,
       lastActivity: "Creado manualmente en Pipeline",
@@ -239,6 +310,7 @@ export default function PipelinePage() {
     setNewDealName("");
     setNewDealCompany("");
     setNewDealTitle("");
+    setNewDealValue("");
     setNewDealNotes("");
     showToast(t("toastDealCreated"));
   };
@@ -248,6 +320,7 @@ export default function PipelinePage() {
     setEditingDeal(deal);
     setEditDealStage(deal.stageId);
     setEditDealPriority(deal.priority);
+    setEditDealValue(deal.dealValue || "");
     setEditDealMeetingDate(deal.meetingDate || "");
     setEditDealNextAction(deal.nextAction);
     setEditDealNotes(deal.notes || "");
@@ -261,6 +334,7 @@ export default function PipelinePage() {
     const updated = updatePipelineDeal(editingDeal.id, {
       stageId: editDealStage,
       priority: editDealPriority,
+      dealValue: normalizeDealValueInput(editDealValue),
       meetingDate: editDealMeetingDate.trim() || undefined,
       nextAction: editDealNextAction.trim() || editingDeal.nextAction,
       notes: editDealNotes.trim() || undefined,
@@ -339,8 +413,24 @@ export default function PipelinePage() {
         </div>
       </div>
 
-      {/* Tarjetas de Métricas Operativas (100% limpias, sin valores en dólares) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {/* Tarjetas de Métricas Operativas + Pipeline Ponderado MRR/ARR */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="rounded-lg border border-emerald-300/70 bg-emerald-50/40 p-3.5 shadow-2xs dark:border-emerald-900/50 dark:bg-emerald-950/20">
+          <div className="flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-400">
+            <span className="font-semibold uppercase">{t("weightedMrr")}</span>
+            <DollarSign className="size-4 text-emerald-600" />
+          </div>
+          <p className="text-xl font-bold text-gray-900 dark:text-white mt-1 tabular-nums">
+            {formatCurrencyUsd(revenueMetrics.weightedMrr)}
+            <span className="text-xs font-normal text-gray-400">/m</span>
+          </p>
+          <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium mt-0.5 block tabular-nums">
+            {t("weightedArr", {
+              arr: formatCurrencyUsd(revenueMetrics.weightedArr),
+              won: formatCurrencyUsd(revenueMetrics.wonMrr),
+            })}
+          </span>
+        </div>
         <div className="rounded-lg border border-gray-300 bg-white p-3.5 shadow-2xs dark:border-gray-800 dark:bg-gray-900">
           <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
             <span className="font-medium uppercase">{t("totalProspects")}</span>
@@ -484,17 +574,34 @@ export default function PipelinePage() {
                     : ""
                 }`}
               >
-                {/* Cabecera de Columna (Título y Contador de Leads) */}
-                <div className="pb-2.5 mb-2.5 border-b border-gray-300 dark:border-gray-800 flex items-center justify-between">
-                  <h4
-                    className="text-xs font-bold text-gray-900 dark:text-white truncate"
-                    title={localizedStageName}
-                  >
-                    {localizedStageName}
-                  </h4>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-gray-700 shadow-2xs dark:bg-gray-800 dark:text-gray-200">
-                    {stageDeals.length}
-                  </span>
+                {/* Cabecera de Columna (Título, Probabilidad, Subtotal MRR y Contador) */}
+                <div className="pb-2.5 mb-2.5 border-b border-gray-300 dark:border-gray-800 space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <h4
+                      className="text-xs font-bold text-gray-900 dark:text-white truncate"
+                      title={localizedStageName}
+                    >
+                      {localizedStageName}
+                    </h4>
+                    <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold text-gray-700 shadow-2xs dark:bg-gray-800 dark:text-gray-200">
+                      {stageDeals.length}
+                    </span>
+                  </div>
+                  {(() => {
+                    const stageMrr = stageDeals.reduce((sum, d) => sum + parseMonthlyUsdValue(d.dealValue), 0);
+                    const pct = Math.round((STAGE_WEIGHTS[stage.id] ?? 0) * 100);
+                    if (stageMrr <= 0 && pct === 0) return null;
+                    return (
+                      <div className="flex items-center justify-between text-[10px] font-semibold">
+                        <span className="text-gray-400">{pct}% prob.</span>
+                        {stageMrr > 0 && (
+                          <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {formatCurrencyUsd(stageMrr)}/m
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Lista de Tarjetas de la Etapa */}
@@ -544,9 +651,16 @@ export default function PipelinePage() {
                         </div>
                       </div>
 
-                      <div className="text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1 mb-2">
-                        <Building className="size-3 text-gray-400 shrink-0" />
-                        <span className="truncate">{deal.company}</span>
+                      <div className="text-xs font-medium text-gray-700 dark:text-gray-300 flex items-center justify-between gap-2 mb-2">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <Building className="size-3 text-gray-400 shrink-0" />
+                          <span className="truncate">{deal.company}</span>
+                        </div>
+                        {deal.dealValue && (
+                          <span className="shrink-0 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/50 dark:border-emerald-800 dark:text-emerald-300 tabular-nums">
+                            {deal.dealValue}
+                          </span>
+                        )}
                       </div>
 
                       {deal.leadMagnetUsed && (
@@ -696,6 +810,19 @@ export default function PipelinePage() {
                   placeholder="Ej. VP of Sales"
                   value={newDealTitle}
                   onChange={(e) => setNewDealTitle(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-xs focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {t("estimatedMrrLabel")}
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. $2,500/mes"
+                  value={newDealValue}
+                  onChange={(e) => setNewDealValue(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-xs focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 />
               </div>
@@ -881,6 +1008,19 @@ export default function PipelinePage() {
                     <option value="Baja">{t("priorityLow")}</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {t("estimatedMrrLabel")}
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. $2,500/mes"
+                  value={editDealValue}
+                  onChange={(e) => setEditDealValue(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-xs focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                />
               </div>
 
               <div>

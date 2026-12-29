@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
 import { ArrowRight, CheckCircle2, Circle, Flame, Zap } from "lucide-react";
 
@@ -25,50 +26,11 @@ interface DailyGrowthPlannerCardProps {
   signalsCount: number;
 }
 
-const DAILY_TASKS: Array<{
-  id: HabitId;
-  title: string;
-  href: string;
-  cta: string;
-}> = [
-  {
-    id: "post",
-    title: "Publicar o agendar 1 post de autoridad",
-    href: "/viral-posts?tab=create",
-    cta: "Crear post",
-  },
-  {
-    id: "signals",
-    title: "Revisar señales de intención activas",
-    href: "/signals",
-    cta: "Ver señales",
-  },
-  {
-    id: "comments",
-    title: "Dejar 3 comentarios de valor en tu nicho",
-    href: "/signals",
-    cta: "Comentar",
-  },
-  {
-    id: "inbox",
-    title: "Responder conversaciones abiertas en Inbox",
-    href: "/inbox",
-    cta: "Abrir Inbox",
-  },
-];
-
 function formatDateKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
-}
-
-function getDayLetter(dateKey: string): string {
-  const [y, m, d] = dateKey.split("-").map(Number);
-  const dt = new Date(y, m - 1, d);
-  const labels = ["D", "L", "M", "X", "J", "V", "S"];
-  return labels[dt.getDay()];
 }
 
 const DEFAULT_TASKS: Record<HabitId, HabitTaskState> = {
@@ -82,6 +44,55 @@ export default function DailyGrowthPlannerCard({
   queuedPosts,
   signalsCount,
 }: DailyGrowthPlannerCardProps) {
+  const t = useTranslations("dashboard.dailyPlanner");
+  const dayLetters = useMemo(
+    () => [
+      t("daySun"),
+      t("dayMon"),
+      t("dayTue"),
+      t("dayWed"),
+      t("dayThu"),
+      t("dayFri"),
+      t("daySat"),
+    ],
+    [t]
+  );
+  const dailyTasks = useMemo<
+    Array<{ id: HabitId; title: string; href: string; cta: string }>
+  >(
+    () => [
+      {
+        id: "post",
+        title: t("taskPostTitle"),
+        href: "/viral-posts?tab=create",
+        cta: t("taskPostCta"),
+      },
+      {
+        id: "signals",
+        title: t("taskSignalsTitle"),
+        href: "/signals",
+        cta: t("taskSignalsCta"),
+      },
+      {
+        id: "comments",
+        title: t("taskCommentsTitle"),
+        href: "/signals",
+        cta: t("taskCommentsCta"),
+      },
+      {
+        id: "inbox",
+        title: t("taskInboxTitle"),
+        href: "/inbox",
+        cta: t("taskInboxCta"),
+      },
+    ],
+    [t]
+  );
+  const getDayLetter = (dateKey: string): string => {
+    const [y, m, d] = dateKey.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dayLetters[dt.getDay()];
+  };
   const todayKey = useMemo(() => formatDateKey(new Date()), []);
   const [data, setData] = useState<DailyHabitsPayload>(() => ({
     dateKey: todayKey,
@@ -153,8 +164,8 @@ export default function DailyGrowthPlannerCard({
     } catch {}
   };
 
-  const completedCount = DAILY_TASKS.filter((t) => data.tasks[t.id]?.done).length;
-  const pct = Math.round((completedCount / DAILY_TASKS.length) * 100);
+  const completedCount = dailyTasks.filter((task) => data.tasks[task.id]?.done).length;
+  const pct = Math.round((completedCount / dailyTasks.length) * 100);
 
   const daysToRender =
     data.last7Days.length === 7
@@ -171,19 +182,19 @@ export default function DailyGrowthPlannerCard({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-bold text-gray-900 dark:text-white">
-              Plan Diario de Social Selling
+              {t("title")}
             </h3>
             <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-[#0077cc] dark:bg-blue-950/60 dark:text-blue-300">
               <Zap className="h-3 w-3" />
-              Automático
+              {t("autoBadge")}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
               <Flame className="h-3.5 w-3.5" />
-              Racha: {data.streakDays} {data.streakDays === 1 ? "día" : "días"}
+              {t("streakLabel", { count: data.streakDays })}
             </span>
           </div>
           <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-            Se marca automáticamente en tu cuenta al publicar/agendar posts, detectar señales, comentar o responder en Inbox.
+            {t("subtitle")}
           </p>
         </div>
 
@@ -209,7 +220,7 @@ export default function DailyGrowthPlannerCard({
             })}
           </div>
           <span className="text-xs font-bold text-gray-700 dark:text-gray-200 tabular-nums">
-            {completedCount}/{DAILY_TASKS.length} hoy
+            {t("todayProgress", { completed: completedCount, total: dailyTasks.length })}
           </span>
         </div>
       </div>
@@ -222,17 +233,17 @@ export default function DailyGrowthPlannerCard({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {DAILY_TASKS.map((task) => {
+        {dailyTasks.map((task) => {
           const st = data.tasks[task.id] || DEFAULT_TASKS[task.id];
           const checked = st.done;
           const progressText =
             st.count > 0
-              ? `Auto · ${Math.min(st.count, st.target)}/${st.target} hoy`
+              ? t("autoCountToday", { count: Math.min(st.count, st.target), target: st.target })
               : task.id === "post" && queuedPosts > 0
-              ? `${queuedPosts} en cola`
+              ? t("queuedPosts", { count: queuedPosts })
               : task.id === "signals" && signalsCount > 0
-              ? `${signalsCount} detectadas`
-              : `0/${st.target} hoy`;
+              ? t("signalsDetected", { count: signalsCount })
+              : t("zeroCountToday", { target: st.target });
 
           return (
             <div

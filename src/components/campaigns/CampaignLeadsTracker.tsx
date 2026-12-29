@@ -464,6 +464,121 @@ export function CampaignLeadsTracker({
     return { total, inProgress, waiting, completed, replied };
   }, [sequenceLeads]);
 
+  // Métricas de embudo por campaña (tasa de aceptación, respuesta DM1 y caída por paso)
+  const funnelMetrics = useMemo(() => {
+    const steps = activeCampaign.steps || [];
+    const total = sequenceLeads.length;
+    const leadById = new Map(allLeads.map((l) => [l.id, l]));
+    const leadByUrl = new Map(
+      allLeads.filter((l) => l.linkedinUrl).map((l) => [l.linkedinUrl.toLowerCase(), l])
+    );
+    const getCrmLead = (item: LeadCampaignTrackerItem) =>
+      leadById.get(item.id) || (item.linkedinUrl ? leadByUrl.get(item.linkedinUrl.toLowerCase()) : undefined);
+
+    const connectIdx = steps.findIndex(
+      (s) => s.type === "connect" || s.type === "connect_message"
+    );
+    const dm1Idx = steps.findIndex((s) => s.type.startsWith("message_"));
+
+    const acceptedStages = new Set([
+      "connected_material_sent",
+      "active_conversation",
+      "meeting_scheduled",
+      "proposal_presented",
+      "closed_won",
+    ]);
+    const repliedStages = new Set([
+      "active_conversation",
+      "meeting_scheduled",
+      "proposal_presented",
+      "closed_won",
+    ]);
+
+    let invitationsSent = 0;
+    let invitationsAccepted = 0;
+    let dm1Sent = 0;
+    let repliedCount = 0;
+    let completedCount = 0;
+
+    for (const item of sequenceLeads) {
+      const crm = getCrmLead(item);
+      const completedSet = new Set(item.completedStepIndices || []);
+      const passedConnect =
+        connectIdx >= 0 &&
+        (completedSet.has(connectIdx) || item.currentStepIndex > connectIdx);
+      const advancedPastConnect =
+        connectIdx >= 0 &&
+        ((item.completedStepIndices || []).some((i) => i > connectIdx) ||
+          item.status === "completed" ||
+          item.status === "replied" ||
+          (crm ? acceptedStages.has(crm.stage) : false));
+
+      if (passedConnect) {
+        invitationsSent++;
+        if (advancedPastConnect) invitationsAccepted++;
+      }
+
+      const sentDm1 =
+        dm1Idx >= 0
+          ? completedSet.has(dm1Idx) || item.currentStepIndex > dm1Idx
+          : passedConnect;
+      if (sentDm1) dm1Sent++;
+
+      if (item.status === "replied" || (crm && repliedStages.has(crm.stage))) {
+        repliedCount++;
+      }
+      if (item.status === "completed" || (steps.length > 0 && item.currentStepIndex >= steps.length)) {
+        completedCount++;
+      }
+    }
+
+    const acceptanceRate =
+      invitationsSent > 0 ? ((invitationsAccepted / invitationsSent) * 100).toFixed(1) : "0.0";
+    const replyRate =
+      dm1Sent > 0 ? ((repliedCount / dm1Sent) * 100).toFixed(1) : "0.0";
+    const completionRate =
+      total > 0 ? ((completedCount / total) * 100).toFixed(1) : "0.0";
+
+    const stepDropoff = steps.map((step, idx) => {
+      const reachedCount = sequenceLeads.filter(
+        (item) =>
+          (item.completedStepIndices || []).includes(idx) || item.currentStepIndex > idx
+      ).length;
+      const retentionPct = total > 0 ? Math.round((reachedCount / total) * 100) : 0;
+      const prevCount =
+        idx === 0
+          ? total
+          : sequenceLeads.filter(
+              (item) =>
+                (item.completedStepIndices || []).includes(idx - 1) ||
+                item.currentStepIndex > idx - 1
+            ).length;
+      const dropoffPct =
+        prevCount > 0 ? Math.max(0, Math.round(((prevCount - reachedCount) / prevCount) * 100)) : 0;
+      return {
+        index: idx,
+        label: `P${idx + 1}`,
+        title: step.title,
+        reachedCount,
+        retentionPct,
+        dropoffPct,
+      };
+    });
+
+    return {
+      total,
+      invitationsSent,
+      invitationsAccepted,
+      acceptanceRate,
+      dm1Sent,
+      repliedCount,
+      replyRate,
+      completedCount,
+      completionRate,
+      stepDropoff,
+    };
+  }, [sequenceLeads, activeCampaign.steps, allLeads]);
+
   // Función para obtener icono según tipo de paso
   const getStepMiniIcon = (type: SocialStepType) => {
     switch (type) {
@@ -852,6 +967,80 @@ export function CampaignLeadsTracker({
                 {t("tracker.replied")} <strong>{kpiStats.replied}</strong>
               </span>
             )}
+          </div>
+        </div>
+
+        {/* Métricas de Embudo por Campaña (Aceptación, Respuesta DM1 y Caída por Paso) */}
+        <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-800 grid grid-cols-1 lg:grid-cols-12 gap-3">
+          <div className="lg:col-span-5 grid grid-cols-3 gap-2.5">
+            <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/50 dark:border-emerald-900/50 dark:bg-emerald-950/20 p-2.5">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                {t("tracker.funnel.acceptanceLabel")}
+              </span>
+              <span className="mt-0.5 block text-lg font-extrabold text-gray-900 dark:text-white tabular-nums">
+                {funnelMetrics.acceptanceRate}%
+              </span>
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+                {funnelMetrics.invitationsAccepted}/{funnelMetrics.invitationsSent}
+              </span>
+            </div>
+            <div className="rounded-lg border border-brand-200/80 bg-brand-50/50 dark:border-brand-900/50 dark:bg-brand-950/20 p-2.5">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-300">
+                {t("tracker.funnel.replyRateLabel")}
+              </span>
+              <span className="mt-0.5 block text-lg font-extrabold text-gray-900 dark:text-white tabular-nums">
+                {funnelMetrics.replyRate}%
+              </span>
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+                {funnelMetrics.repliedCount}/{funnelMetrics.dm1Sent}
+              </span>
+            </div>
+            <div className="rounded-lg border border-purple-200/80 bg-purple-50/50 dark:border-purple-900/50 dark:bg-purple-950/20 p-2.5">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                {t("tracker.funnel.completionLabel")}
+              </span>
+              <span className="mt-0.5 block text-lg font-extrabold text-gray-900 dark:text-white tabular-nums">
+                {funnelMetrics.completionRate}%
+              </span>
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums">
+                {funnelMetrics.completedCount}/{funnelMetrics.total}
+              </span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 rounded-lg border border-gray-200 bg-gray-50/60 dark:border-gray-800 dark:bg-gray-800/40 p-2.5">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {t("tracker.funnel.dropoffTitle")}
+              </span>
+              <span className="text-[10px] text-gray-400">
+                {t("tracker.funnel.dropoffHint", { total: funnelMetrics.total })}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
+              {funnelMetrics.stepDropoff.map((s) => (
+                <div key={s.label} className="min-w-0" title={`${s.title}: ${s.reachedCount} leads (${s.retentionPct}%)`}>
+                  <div className="flex items-center justify-between text-[10px] font-semibold text-gray-700 dark:text-gray-300 mb-0.5">
+                    <span>{s.label}</span>
+                    <span className="tabular-nums">{s.retentionPct}%</span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#0099ff] transition-all duration-300"
+                      style={{ width: `${s.retentionPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[9px] text-gray-400 mt-0.5 tabular-nums">
+                    <span>{s.reachedCount}</span>
+                    {s.index > 0 && s.dropoffPct > 0 ? (
+                      <span className="text-amber-600 dark:text-amber-400">-{s.dropoffPct}%</span>
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 

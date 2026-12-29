@@ -5,8 +5,10 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import ProspectAvatar from "@/components/leads/ProspectAvatar";
 import LeadScoreBadge from "@/components/leads/LeadScoreBadge";
 import LeadLanguageBadge from "@/components/leads/LeadLanguageBadge";
-import { exportLeadsToCsv, useLeadsStore } from "@/lib/leads/store";
+import { exportLeadsToCsv, LEADS_STORE_CHANGE_EVENT, useLeadsStore } from "@/lib/leads/store";
 import type { CrmStage, Lead360Item, SequenceStatus } from "@/lib/leads/types";
+import { getStoredLinearCampaigns } from "@/lib/campaigns/store";
+import type { LinearSequenceCampaign } from "@/lib/campaigns/types";
 import { canonicalPersonKey } from "@/lib/prospects/keys";
 import { Link } from "@/i18n/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -49,6 +51,9 @@ export default function LeadsDirectoryView({
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [bulkStageTarget, setBulkStageTarget] = useState<CrmStage>("in_sequence");
   const [bulkListTarget, setBulkListTarget] = useState<string>("");
+  const [campaigns, setCampaigns] = useState<LinearSequenceCampaign[]>([]);
+  const [bulkCampaignTarget, setBulkCampaignTarget] = useState<string>("");
+  const [enrollNotice, setEnrollNotice] = useState<string | null>(null);
   const [isAddingManualLead, setIsAddingManualLead] = useState(false);
   const [manualFullName, setManualFullName] = useState("");
   const [manualTitle, setManualTitle] = useState("");
@@ -92,7 +97,120 @@ export default function LeadsDirectoryView({
 
   useEffect(() => {
     loadProspectRegistry();
+    const localCampaigns = getStoredLinearCampaigns();
+    setCampaigns(localCampaigns);
+    if (localCampaigns.length > 0) setBulkCampaignTarget(localCampaigns[0].id);
+    fetch("/api/campaigns", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.ok && Array.isArray(data.campaigns) && data.campaigns.length > 0) {
+          setCampaigns(data.campaigns);
+          setBulkCampaignTarget((prev) => prev || data.campaigns[0].id);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleEnrollLeadsInCampaign = (leadIds: string[], campaignId: string) => {
+    const camp = campaigns.find((c) => c.id === campaignId);
+    if (!camp || leadIds.length === 0) return;
+    const idSet = new Set(leadIds);
+    const updatedLeadsForApi: Lead360Item[] = [];
+
+    try {
+      const rawLeads = localStorage.getItem("inhubflow_leads_360");
+      const allStored: Lead360Item[] = rawLeads ? JSON.parse(rawLeads) : leads;
+      const nowLabel = "Ahora mismo";
+      const nextStored = (Array.isArray(allStored) ? allStored : []).map((l) => {
+        if (!idSet.has(l.id)) return l;
+        const targetListId = camp.targetListId || l.listId;
+        const targetListName = camp.targetListName || l.listName;
+        const nextLead: Lead360Item = {
+          ...l,
+          stage: l.stage === "lead_captured" ? "in_sequence" : l.stage,
+          sequenceStatus: "in_progress",
+          listId: targetListId,
+          listName: targetListName,
+          activeCampaignName: camp.name,
+          lastActivityAt: nowLabel,
+          timeline: [
+            {
+              id: `tl-enroll-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              timestamp: nowLabel,
+              title: camp.name,
+              detail: t("enrolledTimelineDetail", { campaign: camp.name }),
+              type: "crm",
+            },
+            ...(l.timeline || []),
+          ],
+        };
+        updatedLeadsForApi.push(nextLead);
+        return nextLead;
+      });
+      localStorage.setItem("inhubflow_leads_360", JSON.stringify(nextStored));
+      window.dispatchEvent(new CustomEvent(LEADS_STORE_CHANGE_EVENT));
+
+      // Sincronizar con CampaignLeadsTracker (inhubflow_campaign_leads_tracker_v2)
+      const trackerKey = "inhubflow_campaign_leads_tracker_v2";
+      const rawTracker = localStorage.getItem(trackerKey);
+      const trackerList: any[] = rawTracker ? JSON.parse(rawTracker) : [];
+      const isMagnet = camp.code === "02_lead_magnet" || camp.id.includes("magnet");
+      const isDirect = camp.code === "03_direct_contact" || camp.id.includes("direct");
+
+      for (const enrolled of updatedLeadsForApi) {
+        const idx = trackerList.findIndex(
+          (item) =>
+            item?.id === enrolled.id ||
+            (enrolled.linkedinUrl && item?.linkedinUrl === enrolled.linkedinUrl)
+        );
+        const listIdResolved =
+          camp.targetListId ||
+          (isMagnet ? "list-n1-magnet" : isDirect ? "list-direct" : enrolled.listId || "list-general");
+        const entry = {
+          id: enrolled.id,
+          fullName: enrolled.fullName,
+          headline: enrolled.title || enrolled.company || "Profesional B2B",
+          company: enrolled.company || "Empresa B2B",
+          location: enrolled.location || t("remoteLabel"),
+          linkedinUrl: enrolled.linkedinUrl,
+          avatarUrl: enrolled.avatarUrl,
+          listId: listIdResolved,
+          listName: camp.targetListName || enrolled.listName || camp.name,
+          monitorName: isDirect ? "Contacto Directo" : enrolled.signalSource || camp.name,
+          monitorType: isMagnet ? "lead_magnet" : "custom",
+          currentStepIndex: 0,
+          completedStepIndices: [],
+          status: "in_progress",
+          lastActionTitle: t("enrolledTrackerAction"),
+          lastActionAt: nowLabel,
+          language: enrolled.language || "es",
+        };
+        if (idx >= 0) {
+          trackerList[idx] = { ...trackerList[idx], ...entry };
+        } else {
+          trackerList.unshift(entry);
+        }
+      }
+      localStorage.setItem(trackerKey, JSON.stringify(trackerList));
+
+      if (updatedLeadsForApi.length > 0 && typeof fetch === "function") {
+        fetch("/api/leads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ leads: updatedLeadsForApi }),
+        }).catch(() => {});
+      }
+
+      setSelectedLeadIds([]);
+      setEnrollNotice(
+        t("enrolledInCampaignNotice", { count: updatedLeadsForApi.length, campaign: camp.name })
+      );
+      setTimeout(() => setEnrollNotice(null), 6000);
+    } catch {
+      setEnrollNotice(t("enrolledErrorNotice"));
+      setTimeout(() => setEnrollNotice(null), 5000);
+    }
+  };
 
   const getRegistryEntry = (lead: Lead360Item) => {
     const key = canonicalPersonKey(
@@ -111,21 +229,21 @@ export default function LeadsDirectoryView({
     if (entry.status === "in_campaign") {
       const prod = entry.activeProductKey
         ? entry.activeProductKey.replace(/-/g, " ")
-        : "Oferta Principal";
+        : t("protection.defaultOffer");
       return {
-        label: `En Campaña · ${prod}`,
+        label: t("protection.inCampaign", { product: prod }),
         color: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300",
       };
     }
     if (entry.status === "in_pipeline") {
       return {
-        label: "Protegido · En Kanban",
+        label: t("protection.inPipeline"),
         color: "bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300",
       };
     }
     if (entry.status === "customer") {
       return {
-        label: "Protegido · Cliente",
+        label: t("protection.customer"),
         color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
       };
     }
@@ -135,7 +253,7 @@ export default function LeadsDirectoryView({
       if (diffMs > 0) {
         const days = Math.max(1, Math.ceil(diffMs / 86_400_000));
         return {
-          label: `Enfriamiento (${days}d)`,
+          label: t("protection.cooldown", { days }),
           color: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
         };
       }
@@ -143,7 +261,7 @@ export default function LeadsDirectoryView({
     }
     if (entry.status === "do_not_contact") {
       return {
-        label: "No Contactar",
+        label: t("protection.doNotContact"),
         color: "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300",
       };
     }
@@ -286,7 +404,7 @@ export default function LeadsDirectoryView({
     switch (status) {
       case "in_progress":
         if (stage === "lead_captured") {
-          return { label: "En Espera", color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" };
+          return { label: t("seqWaiting"), color: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" };
         }
         return { label: t("seqInProgress"), color: "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300" };
       case "replied":
@@ -333,7 +451,7 @@ export default function LeadsDirectoryView({
               onClick={() => setIsAddingManualLead(true)}
               className="rounded-lg border border-brand-500 px-3 py-2 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/20 transition"
             >
-              + Nuevo Lead
+              {t("newLeadBtn")}
             </button>
             <Link
               href="/leads?tab=lists"
@@ -408,10 +526,10 @@ export default function LeadsDirectoryView({
             onChange={(e) => setSelectedLangFilter(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3.5 py-2 text-xs text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
           >
-            <option value="all">Todos los idiomas</option>
-            <option value="es">Español (ES)</option>
-            <option value="pt">Portugués (PT)</option>
-            <option value="en">Inglés (EN)</option>
+            <option value="all">{t("allLanguages")}</option>
+            <option value="es">{t("langEs")}</option>
+            <option value="pt">{t("langPt")}</option>
+            <option value="en">{t("langEn")}</option>
           </select>
         </div>
 
@@ -421,20 +539,54 @@ export default function LeadsDirectoryView({
             onChange={(e) => setSelectedScoreFilter(e.target.value)}
             className="w-full rounded-lg border border-gray-300 px-3.5 py-2 text-xs text-gray-800 focus:border-brand-500 focus:outline-hidden dark:border-gray-700 dark:bg-gray-800 dark:text-white"
           >
-            <option value="all">Todas las puntuaciones</option>
-            <option value="100">🔥 100 (Lead Magnet)</option>
-            <option value="90">🥇 90+ (Comentarios)</option>
-            <option value="80">🥈 80+ (Reacciones)</option>
+            <option value="all">{t("allScores")}</option>
+            <option value="100">{t("score100")}</option>
+            <option value="90">{t("score90")}</option>
+            <option value="80">{t("score80")}</option>
           </select>
         </div>
         </div>
 
+        {enrollNotice && (
+          <div className="border-t border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/30 px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+            <span>{enrollNotice}</span>
+            <Link href="/campaigns" className="underline hover:text-emerald-900 dark:hover:text-emerald-200">
+              {t("viewCampaignsLink")} &rarr;
+            </Link>
+          </div>
+        )}
+
         {selectedLeadIds.length > 0 && (
           <div className="border-t border-brand-200 bg-brand-50/60 dark:border-brand-900/40 dark:bg-brand-950/20 px-6 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="font-bold text-brand-700 dark:text-brand-300">
-              {selectedLeadIds.length} lead(s) seleccionado(s)
+              {t("selectedLeadsCount", { count: selectedLeadIds.length })}
             </span>
             <div className="flex flex-wrap items-center gap-2">
+              {campaigns.length > 0 && (
+                <>
+                  <select
+                    value={bulkCampaignTarget}
+                    onChange={(e) => setBulkCampaignTarget(e.target.value)}
+                    className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-medium dark:border-emerald-800 dark:bg-gray-900 dark:text-white"
+                  >
+                    <option value="">{t("selectCampaignPlaceholder")}</option>
+                    {campaigns.map((camp) => (
+                      <option key={camp.id} value={camp.id}>
+                        {camp.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!bulkCampaignTarget}
+                    onClick={() => handleEnrollLeadsInCampaign(selectedLeadIds, bulkCampaignTarget)}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-40 transition"
+                  >
+                    {t("enrollInCampaignBtn")}
+                  </button>
+                </>
+              )}
+
               <select
                 value={bulkStageTarget}
                 onChange={(e) => setBulkStageTarget(e.target.value as CrmStage)}
@@ -457,7 +609,7 @@ export default function LeadsDirectoryView({
                 }}
                 className="rounded-lg bg-brand-500 px-3 py-1.5 font-semibold text-white hover:bg-brand-600 transition"
               >
-                Aplicar Etapa
+                {t("applyStageBtn")}
               </button>
 
               {lists.length > 0 && (
@@ -467,7 +619,7 @@ export default function LeadsDirectoryView({
                     onChange={(e) => setBulkListTarget(e.target.value)}
                     className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-900 dark:text-white"
                   >
-                    <option value="">Mover a lista...</option>
+                    <option value="">{t("moveToListPlaceholder")}</option>
                     {lists.map((lg) => (
                       <option key={lg.id} value={lg.id}>
                         {lg.name}
@@ -485,7 +637,7 @@ export default function LeadsDirectoryView({
                     }}
                     className="rounded-lg border border-brand-500 px-3 py-1.5 font-semibold text-brand-600 hover:bg-brand-50 disabled:opacity-40 dark:text-brand-400 transition"
                   >
-                    Mover
+                    {t("moveBtn")}
                   </button>
                 </>
               )}
@@ -498,20 +650,20 @@ export default function LeadsDirectoryView({
                 }}
                 className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 transition"
               >
-                Exportar Selección
+                {t("exportSelectionBtn")}
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  if (confirm(`¿Eliminar ${selectedLeadIds.length} lead(s) seleccionado(s)?`)) {
+                  if (confirm(t("confirmBulkDelete", { count: selectedLeadIds.length }))) {
                     bulkDeleteLeads(selectedLeadIds);
                     setSelectedLeadIds([]);
                   }
                 }}
                 className="rounded-lg border border-red-200 bg-white px-3 py-1.5 font-semibold text-red-600 hover:bg-red-50 dark:border-red-900/50 dark:bg-gray-900 dark:text-red-400 transition"
               >
-                Eliminar
+                {t("deleteBtn")}
               </button>
             </div>
           </div>
@@ -585,7 +737,7 @@ export default function LeadsDirectoryView({
                             <p className="text-xs text-gray-400 truncate mt-0.5">
                               {lead.location && !/no especificado/i.test(lead.location)
                                 ? lead.location
-                                : "Remoto"}
+                                : t("remoteLabel")}
                             </p>
                           </div>
                         </div>
@@ -637,19 +789,34 @@ export default function LeadsDirectoryView({
                         </div>
                       </td>
 
-                      {/* Columna: Acciones (Ficha y Chat) */}
-                      <td className="py-3.5 pl-1 pr-1 w-[135px] min-w-[130px] text-right whitespace-nowrap space-x-1.5">
+                      {/* Columna: Acciones (Ficha, Campaña y Chat) */}
+                      <td className="py-3.5 pl-1 pr-1 w-[175px] min-w-[165px] text-right whitespace-nowrap space-x-1">
                         <button
                           type="button"
                           onClick={() => setSelectedLeadFor360(lead)}
-                          className="rounded-lg border border-brand-500 px-2.5 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/20 transition shadow-2xs"
+                          className="rounded-lg border border-brand-500 px-2 py-1 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-950/20 transition shadow-2xs"
                           title={t("viewDetails")}
                         >
                           {t("actionRecord")}
                         </button>
+                        {campaigns.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleEnrollLeadsInCampaign(
+                                [lead.id],
+                                bulkCampaignTarget || campaigns[0].id
+                              )
+                            }
+                            className="rounded-lg border border-emerald-300 bg-emerald-50/70 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300 transition"
+                            title={t("enrollCampaign")}
+                          >
+                            {t("enrollShortBtn")}
+                          </button>
+                        )}
                         <Link
                           href={`/inbox?leadName=${encodeURIComponent(lead.fullName)}`}
-                          className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 transition"
+                          className="rounded-lg border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 transition"
                           title={t("openChatInInbox")}
                         >
                           {t("actionChat")}
@@ -853,7 +1020,22 @@ export default function LeadsDirectoryView({
                 </button>
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {campaigns.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleEnrollLeadsInCampaign(
+                        [selectedLeadFor360.id],
+                        bulkCampaignTarget || campaigns[0].id
+                      );
+                      setSelectedLeadFor360(null);
+                    }}
+                    className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"
+                  >
+                    {t("enrollInCampaignBtn")}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedLeadFor360(null)}
@@ -879,7 +1061,7 @@ export default function LeadsDirectoryView({
           <div className="w-full max-w-lg rounded-lg bg-white p-6 shadow-theme-xl dark:bg-gray-900 border border-gray-300 dark:border-gray-800 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-300 pb-3 dark:border-gray-800">
               <h3 className="text-base font-bold text-gray-900 dark:text-white">
-                Agregar Prospecto Manualmente
+                {t("manualModal.title")}
               </h3>
               <button
                 type="button"
@@ -892,51 +1074,51 @@ export default function LeadsDirectoryView({
 
             <form onSubmit={handleCreateManualLead} className="space-y-3 text-xs">
               <div>
-                <label className="block uppercase text-gray-400 mb-1">Nombre completo *</label>
+                <label className="block uppercase text-gray-400 mb-1">{t("manualModal.fullNameLabel")}</label>
                 <input
                   type="text"
                   required
                   value={manualFullName}
                   onChange={(e) => setManualFullName(e.target.value)}
-                  placeholder="Ej. Laura Mendoza"
+                  placeholder={t("manualModal.fullNamePlaceholder")}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block uppercase text-gray-400 mb-1">Cargo / Titular</label>
+                  <label className="block uppercase text-gray-400 mb-1">{t("manualModal.jobLabel")}</label>
                   <input
                     type="text"
                     value={manualTitle}
                     onChange={(e) => setManualTitle(e.target.value)}
-                    placeholder="Ej. Head of Growth"
+                    placeholder={t("manualModal.jobPlaceholder")}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block uppercase text-gray-400 mb-1">Empresa</label>
+                  <label className="block uppercase text-gray-400 mb-1">{t("manualModal.companyLabel")}</label>
                   <input
                     type="text"
                     value={manualCompany}
                     onChange={(e) => setManualCompany(e.target.value)}
-                    placeholder="Ej. ScaleFlow B2B"
+                    placeholder={t("manualModal.companyPlaceholder")}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block uppercase text-gray-400 mb-1">Ubicación</label>
+                  <label className="block uppercase text-gray-400 mb-1">{t("manualModal.locationLabel")}</label>
                   <input
                     type="text"
                     value={manualLocation}
                     onChange={(e) => setManualLocation(e.target.value)}
-                    placeholder="Ej. Madrid, España"
+                    placeholder={t("manualModal.locationPlaceholder")}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block uppercase text-gray-400 mb-1">Email corporativo</label>
+                  <label className="block uppercase text-gray-400 mb-1">{t("manualModal.emailLabel")}</label>
                   <input
                     type="email"
                     value={manualEmail}
@@ -947,7 +1129,7 @@ export default function LeadsDirectoryView({
                 </div>
               </div>
               <div>
-                <label className="block uppercase text-gray-400 mb-1">URL de LinkedIn</label>
+                <label className="block uppercase text-gray-400 mb-1">{t("manualModal.linkedinLabel")}</label>
                 <input
                   type="url"
                   value={manualLinkedinUrl}
@@ -958,25 +1140,25 @@ export default function LeadsDirectoryView({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block uppercase text-gray-400 mb-1">Idioma</label>
+                  <label className="block uppercase text-gray-400 mb-1">{t("manualModal.languageLabel")}</label>
                   <select
                     value={manualLanguage}
                     onChange={(e) => setManualLanguage(e.target.value as "es" | "pt" | "en")}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   >
-                    <option value="es">Español (ES)</option>
-                    <option value="pt">Portugués (PT)</option>
-                    <option value="en">Inglés (EN)</option>
+                    <option value="es">{t("langEs")}</option>
+                    <option value="pt">{t("langPt")}</option>
+                    <option value="en">{t("langEn")}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block uppercase text-gray-400 mb-1">Lista destino</label>
+                  <label className="block uppercase text-gray-400 mb-1">{t("manualModal.listLabel")}</label>
                   <select
                     value={manualListId}
                     onChange={(e) => setManualListId(e.target.value)}
                     className="w-full rounded-lg border border-gray-300 px-3 py-2 text-gray-800 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   >
-                    <option value="">Alta Manual CRM (sin lista)</option>
+                    <option value="">{t("manualModal.noListOption")}</option>
                     {lists.map((lg) => (
                       <option key={lg.id} value={lg.id}>
                         {lg.name}
@@ -998,7 +1180,7 @@ export default function LeadsDirectoryView({
                   type="submit"
                   className="rounded-lg bg-brand-500 px-5 py-2 font-semibold text-white hover:bg-brand-600 transition"
                 >
-                  Guardar Lead
+                  {t("manualModal.saveBtn")}
                 </button>
               </div>
             </form>

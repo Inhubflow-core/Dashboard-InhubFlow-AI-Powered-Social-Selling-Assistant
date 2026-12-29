@@ -206,6 +206,8 @@ export default function CampaignsPage() {
 
   // Runner y Avisos
   const [isExecutingRunner, setIsExecutingRunner] = useState(false);
+  const [isWithdrawingStale, setIsWithdrawingStale] = useState(false);
+  const [withdrawNotice, setWithdrawNotice] = useState<string | null>(null);
   const [simulatedStepIndex, setSimulatedStepIndex] = useState<number>(0);
   const [runnerLogs, setRunnerLogs] = useState<CampaignExecutionLog[]>([]);
   const [runnerNotice, setRunnerNotice] = useState<string | null>(null);
@@ -2509,6 +2511,66 @@ export default function CampaignsPage() {
                     }
                     className="h-4 w-4 rounded-lg border-emerald-300 text-emerald-600 focus:ring-emerald-500"
                   />
+                </div>
+              </div>
+
+              {/* Higiene Automática de Invitaciones (>14 días) */}
+              <div className="p-3 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20 space-y-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="font-bold text-amber-800 dark:text-amber-300 block">
+                      {t("pacingWithdraw.title")}
+                    </span>
+                    <span className="text-xs text-amber-700/90 dark:text-amber-400 block mt-0.5">
+                      {t("pacingWithdraw.desc")}
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                    {t("pacingWithdraw.badge")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isWithdrawingStale}
+                    onClick={async () => {
+                      setIsWithdrawingStale(true);
+                      setWithdrawNotice(null);
+                      try {
+                        const res = await fetch("/api/campaigns/withdraw-stale", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            accountId: activeAccount?.unipileAccountId || activeAccount?.id || undefined,
+                            maxAgeDays: 14,
+                          }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok || !data?.ok) {
+                          setWithdrawNotice(data?.error || t("pacingWithdraw.error"));
+                        } else {
+                          setWithdrawNotice(
+                            t("pacingWithdraw.success", {
+                              withdrawn: Number(data.withdrawn || 0),
+                              checked: Number(data.checked || 0),
+                            })
+                          );
+                        }
+                      } catch {
+                        setWithdrawNotice(t("pacingWithdraw.error"));
+                      } finally {
+                        setIsWithdrawingStale(false);
+                      }
+                    }}
+                    className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-gray-900 dark:text-amber-300 cursor-pointer"
+                  >
+                    {isWithdrawingStale ? t("pacingWithdraw.running") : t("pacingWithdraw.runBtn")}
+                  </button>
+                  {withdrawNotice && (
+                    <span className="text-[11px] font-medium text-amber-900 dark:text-amber-200 text-right">
+                      {withdrawNotice}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>

@@ -32,7 +32,114 @@ export interface LinearCampaignsCronResult {
   workspacesProcessed: number;
   executedSteps: number;
   completedLeads: number;
+  withdrawnInvitations?: number;
   errors: Array<{ workspaceId: string; leadId: string; error: string }>;
+}
+
+const DEFAULT_MAX_INVITE_AGE_DAYS = 14;
+const MAX_WITHDRAWS_PER_ACCOUNT_PER_TICK = 5;
+
+/**
+ * Retira automáticamente invitaciones de conexión enviadas hace más de `maxAgeDays` días
+ * para mantener saludable el índice de invitaciones pendientes de la cuenta de LinkedIn.
+ */
+export async function withdrawStaleInvitationsForWorkspace(
+  workspaceId: string,
+  healthyAccounts: Array<{ remoteId: string; meta: Record<string, any> }>,
+  maxAgeDays: number = DEFAULT_MAX_INVITE_AGE_DAYS
+): Promise<{ withdrawn: number; checked: number; errors: string[] }> {
+  const db = getSocialSellingDb();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const cutoffMs = maxAgeDays * 86_400_000;
+  let withdrawn = 0;
+  let checked = 0;
+  const errors: string[] = [];
+
+  for (const acc of healthyAccounts) {
+    if (acc.meta?.auto_withdraw_invitations === false) continue;
+    try {
+      const sent = await unipile.listSentInvitations(acc.remoteId, 50);
+      const items = sent.items || [];
+      checked += items.length;
+      let accWithdrawn = 0;
+
+      for (const inv of items) {
+        if (accWithdrawn >= MAX_WITHDRAWS_PER_ACCOUNT_PER_TICK) break;
+        if (!inv?.id) continue;
+        const rawDate = inv.parsed_datetime || inv.date;
+        if (!rawDate) continue;
+        const sentMs = Date.parse(rawDate);
+        if (!Number.isFinite(sentMs) || now - sentMs <= cutoffMs) continue;
+
+        try {
+          if (accWithdrawn > 0) {
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          await unipile.cancelInvitation(inv.id, acc.remoteId);
+          accWithdrawn++;
+          withdrawn++;
+
+          // Actualizar lead si coincide por invitationId o providerId
+          const leadRows = db
+            .prepare("SELECT id, metadata_json FROM crm_leads_360 WHERE workspace_id = ?")
+            .all(workspaceId) as Array<{ id: string; metadata_json: string }>;
+          for (const row of leadRows) {
+            let meta: Record<string, any> = {};
+            try {
+              meta = row.metadata_json ? JSON.parse(row.metadata_json) : {};
+            } catch {
+              continue;
+            }
+            const matchByInv = meta.invitationId && meta.invitationId === inv.id;
+            const matchByProvider =
+              inv.invited_user_id && meta.providerId && meta.providerId === inv.invited_user_id;
+            if (matchByInv || matchByProvider) {
+              meta.invitationWithdrawnAt = nowIso;
+              const timeline = Array.isArray(meta.timeline) ? meta.timeline : [];
+              timeline.unshift({
+                id: `tl-withdraw-${Date.now()}`,
+                timestamp: nowIso,
+                title: `Invitación retirada (>${maxAgeDays} días sin respuesta)`,
+                detail: "Retirada automáticamente para proteger la reputación de tu cuenta de LinkedIn.",
+                type: "crm",
+              });
+              meta.timeline = timeline;
+              db.prepare(
+                "UPDATE crm_leads_360 SET metadata_json = ?, updated_at = ? WHERE id = ? AND workspace_id = ?"
+              ).run(JSON.stringify(meta), nowIso, row.id, workspaceId);
+              break;
+            }
+          }
+        } catch (cancelErr) {
+          errors.push(
+            `${acc.remoteId}/${inv.id}: ${cancelErr instanceof Error ? cancelErr.message : String(cancelErr)}`
+          );
+        }
+      }
+
+      if (accWithdrawn > 0) {
+        try {
+          createNotification(db, {
+            workspaceId,
+            targetAccountId: acc.remoteId,
+            category: "shield_alert",
+            severity: "info",
+            title: "Higiene automática de invitaciones",
+            message: `Se retiraron ${accWithdrawn} invitacion(es) pendiente(s) con más de ${maxAgeDays} días.`,
+            actionUrl: "/campaigns",
+            entityKey: `withdraw:${acc.remoteId}:${nowIso.slice(0, 10)}`,
+          });
+        } catch {}
+      }
+    } catch (listErr) {
+      errors.push(
+        `${acc.remoteId}: ${listErr instanceof Error ? listErr.message : String(listErr)}`
+      );
+    }
+  }
+
+  return { withdrawn, checked, errors };
 }
 
 const globalCampaignCron = globalThis as typeof globalThis & {
@@ -322,6 +429,7 @@ export async function executeLinearCampaignsCronTick(
     const accountStepsUsed = new Map<string, number>();
     let totalExecuted = 0;
     let totalCompleted = 0;
+    let totalWithdrawn = 0;
     const errors: Array<{ workspaceId: string; leadId: string; error: string }> = [];
 
     for (const [ws, campaigns] of campaignsByWs.entries()) {
@@ -337,6 +445,16 @@ export async function executeLinearCampaignsCronTick(
       const registryWs = resolveRegistryWorkspaceId(db, ws);
       const healthyAccounts = getHealthyWorkspaceAccounts(ws, liveByRemoteId);
       if (healthyAccounts.length === 0) continue;
+
+      // Higiene automática: retirar invitaciones pendientes >14 días (no bloqueante)
+      try {
+        const withdrawRes = await withdrawStaleInvitationsForWorkspace(
+          ws,
+          healthyAccounts,
+          DEFAULT_MAX_INVITE_AGE_DAYS
+        );
+        totalWithdrawn += withdrawRes.withdrawn;
+      } catch {}
       const healthyById = new Map(healthyAccounts.map((a) => [a.remoteId, a]));
       const defaultAccInfo = resolveWorkspaceAccountForCampaign(ws, liveByRemoteId) || healthyAccounts[0];
       const hydratedAccounts = new Set<string>();
@@ -657,6 +775,12 @@ export async function executeLinearCampaignsCronTick(
           if (stepRes.newState.providerId && !leadMeta.providerId) {
             leadMeta.providerId = stepRes.newState.providerId;
           }
+          if (stepRes.log.details?.invitationId) {
+            leadMeta.invitationId = String(stepRes.log.details.invitationId);
+          }
+          if (stepRes.log.details?.invitationSentAt) {
+            leadMeta.invitationSentAt = String(stepRes.log.details.invitationSentAt);
+          }
           leadMeta.sequenceStatus = isDone ? "completed" : "in_progress";
           leadMeta.stage = nextStage;
           leadMeta.lastActivityAt = nowIso;
@@ -702,6 +826,7 @@ export async function executeLinearCampaignsCronTick(
       workspacesProcessed: campaignsByWs.size,
       executedSteps: totalExecuted,
       completedLeads: totalCompleted,
+      withdrawnInvitations: totalWithdrawn,
       errors,
     };
   } finally {

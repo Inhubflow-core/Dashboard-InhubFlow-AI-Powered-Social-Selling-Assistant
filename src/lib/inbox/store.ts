@@ -239,9 +239,23 @@ export async function hydrateInboxFromDb(): Promise<ChatConversation[] | null> {
             isSender,
             text: String(m?.text || m?.body || ""),
             timestamp: String(m?.timestamp || m?.sentAt || c.lastMessageAt || "Reciente"),
+            createdAtIso:
+              typeof m?.createdAtIso === "string"
+                ? m.createdAtIso
+                : typeof m?.sentAt === "string" && !Number.isNaN(Date.parse(m.sentAt))
+                ? m.sentAt
+                : undefined,
           };
         });
         const lastMsg = messages[messages.length - 1];
+        const inferredInboundIso =
+          typeof c.lastInboundAtIso === "string"
+            ? c.lastInboundAtIso
+            : lastMsg && !lastMsg.isSender && lastMsg.createdAtIso
+            ? lastMsg.createdAtIso
+            : typeof c.updatedAt === "string" && !Number.isNaN(Date.parse(c.updatedAt))
+            ? c.updatedAt
+            : undefined;
         return {
           ...c,
           id: String(c.id),
@@ -256,6 +270,7 @@ export async function hydrateInboxFromDb(): Promise<ChatConversation[] | null> {
           unread: Boolean(c.unread),
           lastMessage: String(c.lastMessage || lastMsg?.text || ""),
           lastMessageTime: String(c.lastMessageTime || c.lastMessageAt || lastMsg?.timestamp || "Reciente"),
+          lastInboundAtIso: inferredInboundIso,
           aiSuggestions: Array.isArray(c.aiSuggestions) ? c.aiSuggestions : [],
           messages,
         } as ChatConversation;
@@ -354,11 +369,13 @@ export function sendMessageToConversation(
         isSender: true,
         text,
         timestamp: "Ahora",
+        createdAtIso: new Date().toISOString(),
         attachment,
       };
 
       return {
         ...c,
+        unread: false,
         lastMessage: text || (attachment ? `Archivo adjunto: ${attachment.name}` : "Mensaje enviado"),
         lastMessageTime: "Ahora",
         messages: [...c.messages, newMsg],
@@ -528,6 +545,7 @@ export function addIncomingMessageToConversation(
       (senderName && c.leadName.toLowerCase().trim() === senderName.toLowerCase().trim())
   );
 
+  const nowIso = new Date().toISOString();
   const incomingMsg: ChatMessage = {
     id: "msg-in-" + Date.now(),
     senderId: "lead",
@@ -535,6 +553,7 @@ export function addIncomingMessageToConversation(
     isSender: false,
     text,
     timestamp: "Recién recibido",
+    createdAtIso: nowIso,
   };
 
   // CASO 1: Conversación existente en el Inbox
@@ -637,6 +656,7 @@ export function addIncomingMessageToConversation(
       unread: !isAutoPilot,
       lastMessage: lastMsgText,
       lastMessageTime: "Recién recibido",
+      lastInboundAtIso: nowIso,
       crmStage: sdrDecision.intent === "meeting_request" ? "5. Reunion Agendada" : "4. Conversacion Activa / Interesado",
       crmStageId: sdrDecision.intent === "meeting_request" ? "meeting_scheduled" : "interested",
       messages: newMessages,
@@ -648,6 +668,9 @@ export function addIncomingMessageToConversation(
 
     // Regla Stop on Reply: detener la campaña y marcar como respondido en el CRM
     markLeadAsRepliedInCampaign(existing.leadId || existing.leadName, text);
+
+    // Enriquecer respuesta de forma asíncrona con el motor SDR autónomo (/api/sdr/decide)
+    void refreshConversationWithAutonomousSdr(existing.id, text);
 
     return updated;
   }
@@ -767,6 +790,7 @@ export function addIncomingMessageToConversation(
     unread: !isAutoPilot,
     lastMessage: lastMsgText,
     lastMessageTime: "Recién recibido",
+    lastInboundAtIso: nowIso,
     messages: newMessages,
     aiSuggestions: defaultSuggestions,
   };
@@ -777,7 +801,124 @@ export function addIncomingMessageToConversation(
   // Detener la campaña y actualizar etapa a Interesado (Stop on Reply)
   markLeadAsRepliedInCampaign(campaignLead.id, text);
 
+  // Enriquecer respuesta de forma asíncrona con el motor SDR autónomo (/api/sdr/decide)
+  void refreshConversationWithAutonomousSdr(newLeadConv.id, text);
+
   return updated;
+}
+
+export function getConversationSlaInfo(conv: ChatConversation): {
+  level: "critical" | "warning" | "ok" | "replied";
+  hoursWaiting: number;
+} {
+  const lastMsg = conv.messages?.[conv.messages.length - 1];
+  if (lastMsg?.isSender && !conv.unread) {
+    return { level: "replied", hoursWaiting: 0 };
+  }
+
+  let tsMs = NaN;
+  if (conv.lastInboundAtIso) {
+    tsMs = Date.parse(conv.lastInboundAtIso);
+  }
+  if (!Number.isFinite(tsMs) && lastMsg?.createdAtIso) {
+    tsMs = Date.parse(lastMsg.createdAtIso);
+  }
+  if (!Number.isFinite(tsMs) && lastMsg?.timestamp && !Number.isNaN(Date.parse(lastMsg.timestamp))) {
+    tsMs = Date.parse(lastMsg.timestamp);
+  }
+
+  let hoursWaiting = 0;
+  if (Number.isFinite(tsMs)) {
+    hoursWaiting = Math.max(0, Math.floor((Date.now() - tsMs) / 3_600_000));
+  } else {
+    const raw = String(conv.lastMessageTime || "").toLowerCase();
+    const hMatch = raw.match(/(\d+)\s*h/);
+    const dMatch = raw.match(/(\d+)\s*d/);
+    if (dMatch) hoursWaiting = Number(dMatch[1]) * 24;
+    else if (hMatch) hoursWaiting = Number(hMatch[1]);
+  }
+
+  if (hoursWaiting >= 24) return { level: "critical", hoursWaiting };
+  if (hoursWaiting >= 4) return { level: "warning", hoursWaiting };
+  return { level: "ok", hoursWaiting };
+}
+
+/**
+ * Unifica el copiloto del Inbox con el motor autónomo SDR (/api/sdr/decide)
+ * para reemplazar borradores locales por decisiones contextuales con IA real.
+ */
+export async function refreshConversationWithAutonomousSdr(
+  conversationId: string,
+  inboundTextOverride?: string
+): Promise<{ ok: boolean; replyDraft?: string; error?: string }> {
+  if (typeof window === "undefined" || typeof fetch !== "function") {
+    return { ok: false, error: "unavailable" };
+  }
+  const list = getInboxConversations();
+  const conv = list.find((c) => c.id === conversationId);
+  if (!conv) return { ok: false, error: "conversation_not_found" };
+
+  const lastInbound =
+    inboundTextOverride?.trim() ||
+    [...conv.messages].reverse().find((m) => !m.isSender)?.text?.trim() ||
+    conv.lastMessage?.trim();
+  if (!lastInbound) return { ok: false, error: "no_inbound_message" };
+
+  try {
+    const res = await fetch("/api/sdr/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        inboundText: lastInbound,
+        conversationHistory: conv.messages.slice(-8).map((m) => ({
+          sender: m.isSender ? "me" : "lead",
+          text: m.text,
+          timestamp: m.createdAtIso || m.timestamp,
+        })),
+        senderName: conv.leadName,
+        senderCompany: conv.company,
+        senderHeadline: conv.leadTitle,
+        senderLocation: conv.location,
+        leadId: conv.leadId,
+        threadId: conv.id,
+        config: getStoredSdrConfig(),
+        knowledgeSources: getStoredKnowledgeSources(),
+        dryRun: true,
+      }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const replyDraft = data?.decision?.replyDraft?.trim();
+    if (!data?.ok || !replyDraft) {
+      return { ok: false, error: data?.error || "empty_reply" };
+    }
+
+    const latestList = getInboxConversations();
+    const updated = latestList.map((c) => {
+      if (c.id !== conversationId) return c;
+      const rest = (c.aiSuggestions || []).filter((s) => s !== replyDraft).slice(0, 2);
+      const isMeeting = data?.decision?.intent === "meeting_request";
+      return {
+        ...c,
+        aiSuggestions: [replyDraft, ...rest],
+        ...(isMeeting
+          ? {
+              crmStage: "5. Reunion Agendada",
+              crmStageId: "meeting_scheduled",
+            }
+          : {}),
+      };
+    });
+    saveInboxConversations(updated);
+    return { ok: true, replyDraft };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "network_error",
+    };
+  }
 }
 
 export function setConversationUnipileChatId(convId: string, unipileChatId: string): void {

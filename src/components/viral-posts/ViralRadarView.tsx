@@ -362,6 +362,19 @@ export default function ViralRadarView({
   const handleToggleSwipe = useCallback((post: ViralPostTemplate) => {
     setSwipeFilePosts(toggleSwipeFilePost(post));
   }, []);
+  // Estados para modal "Comentar con IA" (puente Etapa 2 -> Etapa 3)
+  const [commentModalPost, setCommentModalPost] = useState<ViralPostTemplate | null>(null);
+  const [commentSuggestions, setCommentSuggestions] = useState<
+    Array<{ id: string; angle: string; angleLabel: string; text: string }>
+  >([]);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [isLoadingCommentAi, setIsLoadingCommentAi] = useState(false);
+  const [isPublishingComment, setIsPublishingComment] = useState(false);
+  const [commentQuota, setCommentQuota] = useState<{ used: number; limit: number } | null>(null);
+  const [commentFeedback, setCommentFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [commentedPostIds, setCommentedPostIds] = useState<Record<string, boolean>>({});
+  const [copiedComment, setCopiedComment] = useState(false);
+
   const [selectedPostForModal, setSelectedPostForModal] = useState<ViralPostTemplate | null>(null);
   const [modalSlideIndex, setModalSlideIndex] = useState(0);
   const [carouselViewMode, setCarouselViewMode] = useState<"pdf" | "cover">("pdf");
@@ -793,6 +806,129 @@ export default function ViralRadarView({
   const handleClosePostModal = () => {
     setSelectedPostForModal(null);
     setIsLoadingModalDocument(false);
+  };
+
+  // Hidratar historial de posts ya comentados y cuota diaria de comentarios de valor
+  useEffect(() => {
+    let cancelled = false;
+    const accQuery = activeAccount?.id ? `?accountId=${encodeURIComponent(activeAccount.id)}` : "";
+    fetch(`/api/ai/value-comments${accQuery}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.ok) return;
+        if (typeof data.dailyCommentsUsed === "number" && typeof data.dailyCommentsLimit === "number") {
+          setCommentQuota({ used: data.dailyCommentsUsed, limit: data.dailyCommentsLimit });
+        }
+        if (Array.isArray(data.commentedPostKeys)) {
+          const map: Record<string, boolean> = {};
+          for (const k of data.commentedPostKeys) map[String(k)] = true;
+          setCommentedPostIds((prev) => ({ ...map, ...prev }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAccount?.id]);
+
+  const requestAiCommentSuggestions = async (post: ViralPostTemplate) => {
+    setIsLoadingCommentAi(true);
+    setCommentFeedback(null);
+    try {
+      const res = await fetch("/api/ai/value-comments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          postText: post.fullContent || post.hook,
+          authorName: post.author,
+          topic: post.topic,
+          accountId: activeAccount?.id || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || t("aiComment.errorGenerate"));
+      }
+      const list = Array.isArray(data.suggestions) ? data.suggestions : [];
+      setCommentSuggestions(list);
+      if (list.length > 0 && list[0]?.text) {
+        setCommentDraft(list[0].text);
+      }
+      if (typeof data.dailyCommentsUsed === "number" && typeof data.dailyCommentsLimit === "number") {
+        setCommentQuota({ used: data.dailyCommentsUsed, limit: data.dailyCommentsLimit });
+      }
+    } catch (err) {
+      setCommentFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : t("aiComment.errorGenerate"),
+      });
+    } finally {
+      setIsLoadingCommentAi(false);
+    }
+  };
+
+  const handleOpenCommentModal = (post: ViralPostTemplate) => {
+    setCommentModalPost(post);
+    setCommentSuggestions([]);
+    setCommentDraft("");
+    setCommentFeedback(null);
+    setCopiedComment(false);
+    void requestAiCommentSuggestions(post);
+  };
+
+  const handleCopyCommentDraft = async () => {
+    if (!commentDraft.trim()) return;
+    try {
+      await navigator.clipboard.writeText(commentDraft.trim());
+      setCopiedComment(true);
+      setTimeout(() => setCopiedComment(false), 1800);
+    } catch {}
+  };
+
+  const handlePublishAiComment = async () => {
+    if (!commentModalPost || !commentDraft.trim()) return;
+    setIsPublishingComment(true);
+    setCommentFeedback(null);
+    try {
+      const postIdToUse =
+        commentModalPost.socialId || commentModalPost.linkedinUrl || commentModalPost.id;
+      const res = await fetch("/api/unipile/signals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "comment",
+          source: "value_comment_assistant",
+          accountId: activeAccount?.id || undefined,
+          postId: postIdToUse,
+          postUrl: commentModalPost.linkedinUrl || undefined,
+          text: commentDraft.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        if (typeof data?.dailyCommentsUsed === "number" && typeof data?.dailyCommentsLimit === "number") {
+          setCommentQuota({ used: data.dailyCommentsUsed, limit: data.dailyCommentsLimit });
+        }
+        throw new Error(data?.error || t("aiComment.errorPublish"));
+      }
+      if (typeof data.dailyCommentsUsed === "number" && typeof data.dailyCommentsLimit === "number") {
+        setCommentQuota({ used: data.dailyCommentsUsed, limit: data.dailyCommentsLimit });
+      }
+      setCommentedPostIds((prev) => ({
+        ...prev,
+        [commentModalPost.id]: true,
+        ...(commentModalPost.socialId ? { [commentModalPost.socialId]: true } : {}),
+        ...(data.commentedPostKey ? { [data.commentedPostKey]: true } : {}),
+      }));
+      setCommentFeedback({ ok: true, text: t("aiComment.publishedSuccess") });
+    } catch (err) {
+      setCommentFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : t("aiComment.errorPublish"),
+      });
+    } finally {
+      setIsPublishingComment(false);
+    }
   };
 
   const formatScheduleDay = (isoDate: string) => {
@@ -1819,12 +1955,28 @@ export default function ViralRadarView({
                   />
                 </div>
 
-                <div className="flex items-center gap-2 pt-2 border-t border-gray-300 dark:border-gray-800">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-300 dark:border-gray-800">
                   <button
                     type="button"
                     onClick={() => handleOpenPostModal(post)}
                     className="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
                   >{t("fullReading")}</button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCommentModal(post)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold transition ${
+                      commentedPostIds[post.id] || (post.socialId && commentedPostIds[post.socialId])
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                        : "border-[#0099ff]/40 bg-[#0099ff]/10 text-[#0077cc] hover:bg-[#0099ff]/20 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300"
+                    }`}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    <span>
+                      {commentedPostIds[post.id] || (post.socialId && commentedPostIds[post.socialId])
+                        ? t("aiComment.commentedBadge")
+                        : t("aiComment.btn")}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1834,7 +1986,7 @@ export default function ViralRadarView({
                           : post;
                       handleModelWithAi(contentToModel);
                     }}
-                    className="flex-1 rounded-lg bg-brand-500 py-2 text-center text-xs font-semibold text-white hover:bg-brand-600 transition shadow-xs"
+                    className="flex-1 rounded-lg bg-brand-500 py-2 px-3 text-center text-xs font-semibold text-white hover:bg-brand-600 transition shadow-xs"
                   >
                     {t("modelWithAi")}
                   </button>
@@ -2301,12 +2453,20 @@ export default function ViralRadarView({
             )}
 
             {/* Botones de Acción */}
-            <div className="flex items-center justify-end gap-2 border-t border-gray-300 pt-4 dark:border-gray-800">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-300 pt-4 dark:border-gray-800">
               <button
                 type="button"
                 onClick={handleClosePostModal}
                 className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 cursor-pointer"
               >{t("backBtn")}</button>
+              <button
+                type="button"
+                onClick={() => handleOpenCommentModal(selectedPostForModal)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#0099ff]/40 bg-[#0099ff]/10 px-4 py-2 text-xs font-semibold text-[#0077cc] hover:bg-[#0099ff]/20 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300 cursor-pointer"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                <span>{t("aiComment.btn")}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -2658,6 +2818,132 @@ export default function ViralRadarView({
                   <ArrowRight className="size-3.5" />
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal: Comentar con IA (puente Post Finder -> Social Selling) */}
+      {commentModalPost && (
+        <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto custom-scrollbar rounded-xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-800 dark:bg-gray-900 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-gray-200 pb-3 dark:border-gray-800">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4 text-[#0099ff]" />
+                    <span>{t("aiComment.modalTitle")}</span>
+                  </h3>
+                  {commentQuota && (
+                    <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-[#0077cc] dark:bg-blue-950/60 dark:text-sky-300 tabular-nums">
+                      {t("aiComment.quotaBadge", { used: commentQuota.used, limit: commentQuota.limit })}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {t("aiComment.modalSubtitle", { author: commentModalPost.author })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCommentModalPost(null)}
+                className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-800/40 dark:text-gray-300 line-clamp-3">
+              {commentModalPost.fullContent || commentModalPost.hook}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-700 dark:text-gray-300">
+                  {t("aiComment.anglesTitle")}
+                </span>
+                <button
+                  type="button"
+                  disabled={isLoadingCommentAi}
+                  onClick={() => void requestAiCommentSuggestions(commentModalPost)}
+                  className="text-[11px] font-semibold text-[#0099ff] hover:underline disabled:opacity-50 cursor-pointer"
+                >
+                  {isLoadingCommentAi ? t("aiComment.generating") : t("aiComment.regenerate")}
+                </button>
+              </div>
+
+              {isLoadingCommentAi ? (
+                <div className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 py-8 text-xs text-gray-500 dark:border-gray-700">
+                  <span className="h-4 w-4 rounded-full border-2 border-[#0099ff]/30 border-t-[#0099ff] animate-spin" />
+                  <span>{t("aiComment.generating")}</span>
+                </div>
+              ) : commentSuggestions.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {commentSuggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setCommentDraft(s.text)}
+                      className={`rounded-lg border p-2.5 text-left transition cursor-pointer ${
+                        commentDraft.trim() === s.text.trim()
+                          ? "border-[#0099ff] bg-[#0099ff]/10 dark:bg-[#0099ff]/15"
+                          : "border-gray-200 bg-white hover:border-[#0099ff]/50 dark:border-gray-700 dark:bg-gray-800/60"
+                      }`}
+                    >
+                      <span className="block text-[10px] font-bold uppercase tracking-wide text-[#0077cc] dark:text-sky-300 mb-1">
+                        {s.angleLabel}
+                      </span>
+                      <p className="text-[11px] leading-snug text-gray-700 dark:text-gray-200 line-clamp-4">
+                        {s.text}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300">
+                {t("aiComment.draftLabel")}
+              </label>
+              <textarea
+                rows={4}
+                value={commentDraft}
+                onChange={(e) => setCommentDraft(e.target.value)}
+                placeholder={t("aiComment.draftPlaceholder")}
+                className="w-full rounded-lg border border-gray-300 bg-white p-3 text-xs leading-relaxed text-gray-900 focus:border-[#0099ff] focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </div>
+
+            {commentFeedback && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  commentFeedback.ok
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    : "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                }`}
+              >
+                {commentFeedback.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 pt-3 dark:border-gray-800">
+              <button
+                type="button"
+                onClick={() => void handleCopyCommentDraft()}
+                disabled={!commentDraft.trim()}
+                className="rounded-lg border border-gray-300 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 cursor-pointer"
+              >
+                {copiedComment ? t("aiComment.copied") : t("aiComment.copyBtn")}
+              </button>
+              <button
+                type="button"
+                disabled={isPublishingComment || !commentDraft.trim()}
+                onClick={() => void handlePublishAiComment()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0099ff] px-4 py-2 text-xs font-bold text-white hover:bg-[#0082db] disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{isPublishingComment ? t("aiComment.publishing") : t("aiComment.publishBtn")}</span>
+              </button>
             </div>
           </div>
         </div>
